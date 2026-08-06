@@ -123,6 +123,10 @@ impl crate::variant::record::Samples for Samples<'_> {
         )
     }
 
+    fn as_text(&self) -> Option<&str> {
+        Some(self.values_src)
+    }
+
     fn iter(
         &self,
     ) -> Box<dyn Iterator<Item = Box<dyn crate::variant::record::samples::Sample + '_>> + '_> {

@@ -63,6 +63,16 @@ where
 {
     write_keys(writer, samples.column_names(header)).map_err(WriteError::InvalidKeys)?;
 
+    // The samples values of a parsed record are already the output.
+    if let Some(src) = samples.as_text() {
+        if !src.is_empty() {
+            write_separator(writer)?;
+            writer.write_all(src.as_bytes()).map_err(WriteError::Io)?;
+        }
+
+        return Ok(());
+    }
+
     let mut actual_sample_count = 0;
 
     for sample in samples.iter() {
