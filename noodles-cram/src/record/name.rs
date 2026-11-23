@@ -1,11 +1,16 @@
 use std::{borrow::Cow, fmt};
 
 use bstr::ByteSlice;
+use lexical_core::FormattedSize;
 
 #[derive(Clone, Eq)]
 pub(crate) enum Name<'c> {
     Borrowed(&'c [u8]),
     Owned(Box<[u8]>),
+    Inline {
+        buf: [u8; u64::FORMATTED_SIZE_DECIMAL],
+        len: usize,
+    },
 }
 
 impl AsRef<[u8]> for Name<'_> {
@@ -13,6 +18,7 @@ impl AsRef<[u8]> for Name<'_> {
         match self {
             Self::Borrowed(buf) => buf,
             Self::Owned(buf) => buf,
+            Self::Inline { buf, len } => &buf[..*len],
         }
     }
 }
@@ -32,6 +38,15 @@ impl<'c> From<Cow<'c, [u8]>> for Name<'c> {
     }
 }
 
+impl From<u64> for Name<'_> {
+    fn from(id: u64) -> Self {
+        let mut buf = [0; u64::FORMATTED_SIZE_DECIMAL];
+        let s = lexical_core::write(id, &mut buf);
+        let len = s.len();
+        Self::Inline { buf, len }
+    }
+}
+
 impl PartialEq for Name<'_> {
     fn eq(&self, other: &Self) -> bool {
         self.as_ref() == other.as_ref()
@@ -46,6 +61,10 @@ mod tests {
     fn test_eq() {
         let borrowed = Name::from(Cow::from(&b"1"[..]));
         let owned = Name::from(Cow::from(b"1".to_vec()));
+        let inline = Name::from(1);
+
         assert_eq!(borrowed, owned);
+        assert_eq!(borrowed, inline);
+        assert_eq!(owned, inline);
     }
 }
