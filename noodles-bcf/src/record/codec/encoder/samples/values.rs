@@ -618,10 +618,10 @@ fn write_string_values<W>(writer: &mut W, values: &[Option<Value<'_>>]) -> io::R
 where
     W: Write,
 {
-    let mut raw_strings = Vec::with_capacity(values.len());
+    let mut max_len: Option<usize> = None;
 
     for value in values {
-        match value {
+        let len = match value {
             Some(Value::String(s)) => {
                 if s.is_empty() || s == "." || s.contains('\0') {
                     return Err(io::Error::new(
@@ -630,7 +630,7 @@ where
                     ));
                 }
 
-                raw_strings.push(Some(s.as_ref()));
+                s.len()
             }
             Some(v) => {
                 return Err(io::Error::new(
@@ -638,11 +638,32 @@ where
                     format!("type mismatch: expected String, got {v:?}"),
                 ));
             }
-            None => raw_strings.push(None),
+            None => 1,
+        };
+
+        max_len = Some(max_len.unwrap_or_default().max(len));
+    }
+
+    let max_len = max_len
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing string values"))?;
+
+    write_type(writer, Some(Type::String(max_len)))?;
+
+    for value in values {
+        match value {
+            Some(Value::String(s)) => {
+                writer.write_all(s.as_bytes())?;
+                write_nul_padding(writer, max_len - s.len())?;
+            }
+            None => {
+                writer.write_all(b".")?;
+                write_nul_padding(writer, max_len - 1)?;
+            }
+            Some(_) => unreachable!(),
         }
     }
 
-    write_raw_string_values(writer, &raw_strings)
+    Ok(())
 }
 
 fn write_string_array_values<W>(writer: &mut W, values: &[Option<Value<'_>>]) -> io::Result<()>
