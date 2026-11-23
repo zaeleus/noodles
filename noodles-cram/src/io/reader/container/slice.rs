@@ -3,6 +3,7 @@ pub mod records;
 
 use std::{borrow::Cow, io, iter, sync::Arc};
 
+use lexical_core::FormattedSize;
 use noodles_core::Position;
 use noodles_fasta as fasta;
 use noodles_sam::{self as sam, alignment::Record as _};
@@ -164,12 +165,14 @@ pub fn read_slice<'c>(src: &mut &'c [u8]) -> io::Result<Slice<'c>> {
 }
 
 fn resolve_mates(records: &mut [Record]) -> io::Result<()> {
+    let mut name_buf = [0; u64::FORMATTED_SIZE_DECIMAL];
+
     for i in 0..records.len() {
         let record = &mut records[i];
 
         if record.name.is_none() {
-            let name = record.id.to_string().into_bytes();
-            record.name = Some(Cow::from(name));
+            let name = lexical_core::write(record.id, &mut name_buf);
+            record.name = Some(Cow::from(name.to_vec()));
         }
 
         let Some(mate_index) = next_mate_index(record, i) else {
