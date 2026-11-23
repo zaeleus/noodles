@@ -498,10 +498,13 @@ fn write_character_values<W>(writer: &mut W, values: &[Option<Value<'_>>]) -> io
 where
     W: Write,
 {
-    let mut raw_strings = Vec::with_capacity(values.len());
+    // TODO: Use `char::MAX_LEN_UTF8` when MSRV >= 1.93.0.
+    const MAX_LEN_UTF8: usize = 4;
+
+    let mut max_len: Option<usize> = None;
 
     for value in values {
-        match value {
+        let len = match value {
             Some(Value::Character(c)) => {
                 if matches!(*c, MISSING | '\0') {
                     return Err(io::Error::new(
@@ -510,7 +513,7 @@ where
                     ));
                 }
 
-                raw_strings.push(Some(String::from(*c)));
+                c.len_utf8()
             }
             Some(v) => {
                 return Err(io::Error::new(
@@ -518,12 +521,32 @@ where
                     format!("type mismatch: expected Character, got {v:?}"),
                 ));
             }
-            None => raw_strings.push(None),
-        }
+            None => 1,
+        };
+
+        max_len = Some(max_len.unwrap_or_default().max(len));
     }
 
-    let string_values: Vec<_> = raw_strings.iter().map(|s| s.as_deref()).collect();
-    write_raw_string_values(writer, &string_values)
+    let max_len = max_len
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing character values"))?;
+
+    write_type(writer, Some(Type::String(max_len)))?;
+
+    for value in values {
+        let mut dst = [NUL; MAX_LEN_UTF8];
+
+        match value {
+            Some(Value::Character(c)) => {
+                c.encode_utf8(&mut dst);
+            }
+            None => dst[0] = b'.',
+            Some(_) => unreachable!(),
+        }
+
+        writer.write_all(&dst[..max_len])?;
+    }
+
+    Ok(())
 }
 
 fn write_character_array_values<W>(writer: &mut W, values: &[Option<Value<'_>>]) -> io::Result<()>
