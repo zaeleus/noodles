@@ -332,9 +332,9 @@ fn get_filtered_data<'r>(
             };
 
             read_group_name = Some(s);
+        } else {
+            data_buf.push((tag, value.try_into()?));
         }
-
-        data_buf.push((tag, value.try_into()?));
     }
 
     Ok((data_buf, read_group_name))
@@ -981,6 +981,30 @@ mod tests {
             len: 1,
         }];
         assert_eq!(actual, expected);
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_get_filtered_data() -> io::Result<()> {
+        use noodles_sam::alignment::record_buf::{Data as DataBuf, data::field::Value as ValueBuf};
+
+        let data = DataBuf::default();
+        let (actual_data_buf, actual_read_group) = get_filtered_data(&&data)?;
+        assert!(actual_data_buf.is_empty());
+        assert!(actual_read_group.is_none());
+
+        let co = (Tag::COMMENT, ValueBuf::from("ndls"));
+        let data: DataBuf = [co.clone()].into_iter().collect();
+        let (actual_data_buf, actual_read_group) = get_filtered_data(&&data)?;
+        assert_eq!(actual_data_buf, [(Tag::COMMENT, ValueBuf::from("ndls"))]);
+        assert!(actual_read_group.is_none());
+
+        let rg = (Tag::READ_GROUP, ValueBuf::from("rg0"));
+        let data: DataBuf = [co, rg].into_iter().collect();
+        let (actual_data_buf, actual_read_group) = get_filtered_data(&&data)?;
+        assert_eq!(actual_data_buf, [(Tag::COMMENT, ValueBuf::from("ndls"))]);
+        assert_eq!(actual_read_group, Some(b"rg0".as_bstr()));
 
         Ok(())
     }

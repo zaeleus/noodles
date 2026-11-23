@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+  * cram/io/writer/record/convert: Filter read group from data ([#440]).
+
+[#440]: https://github.com/zaeleus/noodles/pull/440
+
 ## 0.103.0 - 2026-11-20
 
 ### Changed
