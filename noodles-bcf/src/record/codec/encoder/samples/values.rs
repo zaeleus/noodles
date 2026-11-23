@@ -10,7 +10,7 @@ use noodles_vcf::{
 };
 
 use crate::{
-    io::writer::num::{write_f32_le, write_i8, write_i16_le, write_i32_le, write_u8},
+    io::writer::num::{write_f32_le, write_i8, write_i16_le, write_i32_le},
     record::codec::{
         encoder::value::write_type,
         value::{Float, Int8, Int16, Int32, Type},
@@ -751,12 +751,16 @@ where
     Ok(())
 }
 
-fn write_nul_padding<W>(writer: &mut W, len: usize) -> io::Result<()>
+fn write_nul_padding<W>(writer: &mut W, mut len: usize) -> io::Result<()>
 where
     W: Write,
 {
-    for _ in 0..len {
-        write_u8(writer, NUL)?;
+    const NULS: [u8; 64] = [NUL; 64];
+
+    while len > 0 {
+        let n = len.min(NULS.len());
+        writer.write_all(&NULS[..n])?;
+        len -= n;
     }
 
     Ok(())
