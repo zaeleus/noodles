@@ -130,6 +130,7 @@ impl<'c> Slice<'c> {
         let substitution_matrix = compression_header.preservation_map().substitution_matrix();
 
         let mut records = vec![Record::default(); self.header.record_count()];
+        let mut has_mates = false;
 
         for record in &mut records {
             reader.read_record(record)?;
@@ -145,9 +146,13 @@ impl<'c> Slice<'c> {
 
                 record.substitution_matrix = substitution_matrix.clone();
             }
+
+            has_mates |= record.name.is_none() || record.mate_distance.is_some();
         }
 
-        resolve_mates(&mut records)?;
+        if has_mates {
+            resolve_mates(&mut records)?;
+        }
 
         Ok(records)
     }
