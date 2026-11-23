@@ -10,7 +10,7 @@ use noodles_vcf::{
 };
 
 use crate::{
-    io::writer::num::{write_f32_le, write_i8, write_i16_le, write_i32_le},
+    io::writer::num::{write_f32_le, write_i8, write_i16_le, write_i32_le, write_u8},
     record::codec::{
         encoder::value::write_type,
         value::{Float, Int8, Int16, Int32, Type},
@@ -553,9 +553,13 @@ fn write_character_array_values<W>(writer: &mut W, values: &[Option<Value<'_>>])
 where
     W: Write,
 {
-    let mut raw_strings = Vec::with_capacity(values.len());
+    let mut buf = String::with_capacity(values.len());
+    let mut lens = Vec::with_capacity(values.len());
+    let mut max_len: Option<usize> = None;
 
     for value in values {
+        let start = buf.len();
+
         match value {
             Some(Value::Array(Array::Character(cs))) => {
                 if cs.len() == 0 {
@@ -565,11 +569,9 @@ where
                     ));
                 }
 
-                let mut s = String::new();
-
                 for (i, result) in cs.iter().enumerate() {
                     if i > 0 {
-                        s.push(DELIMITER);
+                        buf.push(DELIMITER);
                     }
 
                     match result? {
@@ -581,13 +583,11 @@ where
                                 ));
                             }
 
-                            s.push(c);
+                            buf.push(c);
                         }
-                        None => s.push(MISSING),
+                        None => buf.push(MISSING),
                     }
                 }
-
-                raw_strings.push(Some(s));
             }
             Some(v) => {
                 return Err(io::Error::new(
@@ -595,12 +595,23 @@ where
                     format!("type mismatch: expected Array(Array::Character), got {v:?}"),
                 ));
             }
-            None => raw_strings.push(None),
+            None => buf.push(MISSING),
         }
+
+        let len = buf.len() - start;
+        lens.push(len);
+
+        max_len = Some(max_len.unwrap_or_default().max(len));
     }
 
-    let string_values: Vec<_> = raw_strings.iter().map(|s| s.as_deref()).collect();
-    write_raw_string_values(writer, &string_values)
+    let max_len = max_len.ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "missing character array values",
+        )
+    })?;
+
+    write_padded_string_values(writer, buf.as_bytes(), &lens, max_len)
 }
 
 fn write_string_values<W>(writer: &mut W, values: &[Option<Value<'_>>]) -> io::Result<()>
@@ -724,6 +735,40 @@ where
 
     write_type(writer, Some(Type::String(max_len)))?;
     writer.write_all(&buf)?;
+
+    Ok(())
+}
+
+fn write_padded_string_values<W>(
+    writer: &mut W,
+    src: &[u8],
+    lens: &[usize],
+    max_len: usize,
+) -> io::Result<()>
+where
+    W: Write,
+{
+    write_type(writer, Some(Type::String(max_len)))?;
+
+    let mut start = 0;
+
+    for &len in lens {
+        let end = start + len;
+        writer.write_all(&src[start..end])?;
+        write_nul_padding(writer, max_len - len)?;
+        start = end;
+    }
+
+    Ok(())
+}
+
+fn write_nul_padding<W>(writer: &mut W, len: usize) -> io::Result<()>
+where
+    W: Write,
+{
+    for _ in 0..len {
+        write_u8(writer, NUL)?;
+    }
 
     Ok(())
 }
