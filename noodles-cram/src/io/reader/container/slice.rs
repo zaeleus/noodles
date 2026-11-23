@@ -121,7 +121,7 @@ impl<'c> Slice<'c> {
         )?;
 
         let slice_reference_sequence = get_slice_reference_sequence(
-            &reference_sequence_repository.clone(),
+            &reference_sequence_repository,
             header,
             compression_header,
             &self.header,
