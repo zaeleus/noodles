@@ -1,5 +1,7 @@
 use std::{borrow::Cow, io};
 
+use bstr::ByteSlice;
+
 use crate::{
     container::{
         block,
@@ -66,12 +68,9 @@ impl<'de> Decode<'de> for ByteArray {
                         )
                     })?;
 
-                let Some(i) = src.iter().position(|&b| b == *stop_byte) else {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidData,
-                        "missing byte array stop byte",
-                    ));
-                };
+                let i = src.as_bstr().find_byte(*stop_byte).ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::InvalidData, "missing byte array stop byte")
+                })?;
 
                 let (buf, rest) = src.split_at(i);
                 *src = &rest[1..];
