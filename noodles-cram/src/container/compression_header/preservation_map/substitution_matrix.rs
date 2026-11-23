@@ -14,6 +14,8 @@ pub const READ_BASES: [[Base; 4]; 5] = [
 pub struct SubstitutionMatrix(pub(crate) [[Base; 4]; 5]);
 
 impl SubstitutionMatrix {
+    pub(crate) const DEFAULT: Self = Self(READ_BASES);
+
     pub fn get(&self, reference_base: Base, code: u8) -> Base {
         let i = reference_base as usize;
         let j = usize::from(code & 0x03);
@@ -32,7 +34,7 @@ impl SubstitutionMatrix {
 
 impl Default for SubstitutionMatrix {
     fn default() -> Self {
-        SubstitutionMatrix(READ_BASES)
+        Self::DEFAULT
     }
 }
 
