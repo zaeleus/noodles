@@ -670,9 +670,13 @@ fn write_string_array_values<W>(writer: &mut W, values: &[Option<Value<'_>>]) ->
 where
     W: Write,
 {
-    let mut raw_strings = Vec::with_capacity(values.len());
+    let mut buf = String::with_capacity(values.len());
+    let mut lens = Vec::with_capacity(values.len());
+    let mut max_len: Option<usize> = None;
 
     for value in values {
+        let start = buf.len();
+
         match value {
             Some(Value::Array(Array::String(vs))) => {
                 if vs.len() == 0 {
@@ -682,11 +686,9 @@ where
                     ));
                 }
 
-                let mut s = String::new();
-
                 for (i, result) in vs.iter().enumerate() {
                     if i > 0 {
-                        s.push(DELIMITER);
+                        buf.push(DELIMITER);
                     }
 
                     match result? {
@@ -698,13 +700,11 @@ where
                                 ));
                             }
 
-                            s.push_str(&t);
+                            buf.push_str(&t);
                         }
-                        None => s.push(MISSING),
+                        None => buf.push(MISSING),
                     }
                 }
-
-                raw_strings.push(Some(s));
             }
             Some(v) => {
                 return Err(io::Error::new(
@@ -712,52 +712,20 @@ where
                     format!("type mismatch: expected Array(Array::String), got {v:?}"),
                 ));
             }
-            None => raw_strings.push(None),
+            None => buf.push(MISSING),
         }
+
+        let len = buf.len() - start;
+        lens.push(len);
+
+        max_len = Some(max_len.unwrap_or_default().max(len));
     }
 
-    let string_values: Vec<_> = raw_strings.iter().map(|s| s.as_deref()).collect();
-    write_raw_string_values(writer, &string_values)
-}
+    let max_len = max_len.ok_or_else(|| {
+        io::Error::new(io::ErrorKind::InvalidInput, "missing string array values")
+    })?;
 
-fn write_raw_string_values<W>(writer: &mut W, values: &[Option<&str>]) -> io::Result<()>
-where
-    W: Write,
-{
-    let max_len = values
-        .iter()
-        .map(|value| match value {
-            Some(s) => s.len(),
-            None => 1,
-        })
-        .max()
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing string values"))?;
-
-    let mut buf = Vec::with_capacity(values.len() * max_len);
-
-    for value in values {
-        match value {
-            Some(s) => {
-                buf.extend(s.bytes());
-
-                if s.len() < max_len {
-                    buf.resize(buf.len() + (max_len - s.len()), NUL);
-                }
-            }
-            None => {
-                buf.push(b'.');
-
-                if 1 < max_len {
-                    buf.resize(buf.len() + (max_len - 1), NUL);
-                }
-            }
-        }
-    }
-
-    write_type(writer, Some(Type::String(max_len)))?;
-    writer.write_all(&buf)?;
-
-    Ok(())
+    write_padded_string_values(writer, buf.as_bytes(), &lens, max_len)
 }
 
 fn write_padded_string_values<W>(
