@@ -25,7 +25,7 @@ pub fn read_byte_encoding(src: &mut &[u8]) -> io::Result<Encoding<Byte>> {
         }
         Kind::Huffman => {
             let (alphabet, bit_lens) = read_huffman_codec(src)?;
-            Ok(Encoding::new(Byte::Huffman { alphabet, bit_lens }))
+            Ok(Encoding::new(Byte::huffman(alphabet, bit_lens)))
         }
         kind => Err(io::Error::new(
             io::ErrorKind::InvalidData,

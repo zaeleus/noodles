@@ -2,6 +2,7 @@ use std::io;
 
 use crate::io::BitReader;
 
+#[derive(Clone, Debug, Eq, PartialEq)]
 struct Level {
     bit_len: u32,
     first_code: u32,
@@ -9,7 +10,7 @@ struct Level {
     offset: usize,
 }
 
-#[derive(Default)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct CanonicalHuffmanDecoder {
     levels: Vec<Level>,
     symbols: Vec<i32>,

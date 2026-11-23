@@ -20,10 +20,21 @@ pub enum Byte {
     Huffman {
         alphabet: Vec<i32>,
         bit_lens: Vec<u32>,
+        decoder: CanonicalHuffmanDecoder,
     },
 }
 
 impl Byte {
+    pub fn huffman(alphabet: Vec<i32>, bit_lens: Vec<u32>) -> Self {
+        let decoder = CanonicalHuffmanDecoder::new(&alphabet, &bit_lens);
+
+        Self::Huffman {
+            alphabet,
+            bit_lens,
+            decoder,
+        }
+    }
+
     pub fn decode_take<'de>(
         &self,
         core_data_reader: &mut BitReader<'de>,
@@ -47,13 +58,13 @@ impl Byte {
 
                 Ok(Cow::from(buf))
             }
-            Self::Huffman { alphabet, bit_lens } => {
+            Self::Huffman {
+                alphabet, decoder, ..
+            } => {
                 if alphabet.len() == 1 {
                     let value = alphabet[0] as u8;
                     Ok(Cow::from(vec![value; len]))
                 } else {
-                    let decoder = CanonicalHuffmanDecoder::new(alphabet, bit_lens);
-
                     (0..len)
                         .map(|_| decoder.decode(core_data_reader).map(|i| i as u8))
                         .collect::<io::Result<Vec<_>>>()
@@ -116,14 +127,7 @@ impl<'de> Decode<'de> for Byte {
 
                 Ok(*n)
             }
-            Self::Huffman { alphabet, bit_lens } => {
-                if alphabet.len() == 1 {
-                    Ok(alphabet[0] as u8)
-                } else {
-                    let decoder = CanonicalHuffmanDecoder::new(alphabet, bit_lens);
-                    decoder.decode(core_data_reader).map(|i| i as u8)
-                }
-            }
+            Self::Huffman { decoder, .. } => decoder.decode(core_data_reader).map(|i| i as u8),
         }
     }
 }
@@ -188,18 +192,12 @@ mod tests {
             b"ndls",
         )?;
         t(
-            &Byte::Huffman {
-                alphabet: vec![0x4e],
-                bit_lens: vec![0],
-            },
+            &Byte::huffman(vec![0x4e], vec![0]),
             4,
             &[0x4e, 0x4e, 0x4e, 0x4e],
         )?;
         t(
-            &Byte::Huffman {
-                alphabet: vec![0x4e, 0x44, 0x4c],
-                bit_lens: vec![1, 2, 2],
-            },
+            &Byte::huffman(vec![0x4e, 0x44, 0x4c], vec![1, 2, 2]),
             4,
             &[0x44, 0x4e, 0x4e, 0x4e],
         )?;
@@ -230,13 +228,7 @@ mod tests {
             }),
             0x0d,
         )?;
-        t(
-            &Encoding::new(Byte::Huffman {
-                alphabet: vec![0x4e],
-                bit_lens: vec![0],
-            }),
-            0x4e,
-        )?;
+        t(&Encoding::new(Byte::huffman(vec![0x4e], vec![0])), 0x4e)?;
 
         Ok(())
     }
