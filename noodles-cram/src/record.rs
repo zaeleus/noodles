@@ -167,7 +167,7 @@ impl sam::alignment::Record for Record<'_> {
 
             Box::new(Sequence::new(
                 reference_sequence,
-                self.substitution_matrix.clone(),
+                &self.substitution_matrix,
                 &self.features,
                 alignment_start,
                 self.read_length,

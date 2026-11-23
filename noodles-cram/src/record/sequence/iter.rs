@@ -33,7 +33,7 @@ impl<'c> ReferenceSequence<'c> {
 
 pub(super) struct Iter<'r, 'c: 'r> {
     reference_sequence: Option<ReferenceSequence<'c>>,
-    substitution_matrix: SubstitutionMatrix,
+    substitution_matrix: &'r SubstitutionMatrix,
     features: WithPositions<'r, 'c>,
     read_length: usize,
     last_reference_position: Position,
@@ -44,7 +44,7 @@ pub(super) struct Iter<'r, 'c: 'r> {
 impl<'r, 'c: 'r> Iter<'r, 'c> {
     pub(super) fn new(
         reference_sequence: Option<&'c [u8]>,
-        substitution_matrix: SubstitutionMatrix,
+        substitution_matrix: &'r SubstitutionMatrix,
         features: &'r [Feature<'c>],
         alignment_start: Position,
         read_length: usize,
@@ -274,9 +274,11 @@ mod tests {
             },
         ];
 
+        let substitution_matrix = SubstitutionMatrix::default();
+
         let iter = Iter::new(
             Some(reference_sequence),
-            SubstitutionMatrix::default(),
+            &substitution_matrix,
             &features,
             Position::MIN,
             9,
@@ -290,7 +292,8 @@ mod tests {
 
     #[test]
     fn test_size_hint() {
-        let iter = Iter::new(None, SubstitutionMatrix::default(), &[], Position::MIN, 4);
+        let substitution_matrix = SubstitutionMatrix::default();
+        let iter = Iter::new(None, &substitution_matrix, &[], Position::MIN, 4);
         assert_eq!(iter.size_hint(), (4, Some(4)));
     }
 }
