@@ -21,6 +21,7 @@ use crate::{
         slice::Header,
     },
     io::BitReader,
+    record::Name,
 };
 
 /// A container slice.
@@ -172,7 +173,7 @@ fn resolve_mates(records: &mut [Record]) -> io::Result<()> {
 
         if record.name.is_none() {
             let name = lexical_core::write(record.id, &mut name_buf);
-            record.name = Some(Cow::from(name.to_vec()));
+            record.name = Some(Name::from(Cow::from(name.to_vec())));
         }
 
         let Some(mate_index) = next_mate_index(record, i) else {

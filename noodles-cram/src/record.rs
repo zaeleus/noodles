@@ -5,6 +5,7 @@ pub(crate) mod data;
 pub(crate) mod feature;
 mod flags;
 mod mate_flags;
+mod name;
 mod quality_scores;
 mod sequence;
 
@@ -23,7 +24,7 @@ use self::{
     quality_scores::QualityScores,
     sequence::Sequence,
 };
-pub(crate) use self::{feature::Feature, flags::Flags, mate_flags::MateFlags};
+pub(crate) use self::{feature::Feature, flags::Flags, mate_flags::MateFlags, name::Name};
 use crate::{
     container::compression_header::preservation_map::SubstitutionMatrix,
     io::reader::container::slice::ReferenceSequence,
@@ -42,7 +43,7 @@ pub struct Record<'c> {
     pub(crate) read_length: usize,
     pub(crate) alignment_start: Option<Position>,
     pub(crate) read_group_id: Option<usize>,
-    pub(crate) name: Option<Cow<'c, [u8]>>,
+    pub(crate) name: Option<Name<'c>>,
     pub(crate) mate_flags: MateFlags,
     pub(crate) mate_reference_sequence_id: Option<usize>,
     pub(crate) mate_alignment_start: Option<Position>,
@@ -98,7 +99,7 @@ impl Default for Record<'_> {
 
 impl sam::alignment::Record for Record<'_> {
     fn name(&self) -> Option<&BStr> {
-        self.name.as_deref().map(|name| name.as_bstr())
+        self.name.as_ref().map(|name| name.as_ref().as_bstr())
     }
 
     fn flags(&self) -> io::Result<sam::alignment::record::Flags> {

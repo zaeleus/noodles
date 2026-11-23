@@ -18,7 +18,7 @@ use crate::{
         },
     },
     io::BitReader,
-    record::{Feature, Flags, MateFlags, feature},
+    record::{Feature, Flags, MateFlags, Name, feature},
 };
 
 #[allow(clippy::enum_variant_names)]
@@ -226,7 +226,7 @@ impl<'c, 'ch: 'c> Records<'c, 'ch> {
         Ok(())
     }
 
-    fn read_name(&mut self) -> io::Result<Option<Cow<'c, [u8]>>> {
+    fn read_name(&mut self) -> io::Result<Option<Name<'c>>> {
         const MISSING: &[u8] = b"*";
 
         self.compression_header
@@ -236,7 +236,7 @@ impl<'c, 'ch: 'c> Records<'c, 'ch> {
             .decode(&mut self.core_data_reader, &mut self.external_data_readers)
             .map(|buf| match &buf[..] {
                 MISSING => None,
-                _ => Some(buf),
+                _ => Some(Name::from(buf)),
             })
     }
 
