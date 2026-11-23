@@ -145,7 +145,7 @@ impl<'c> Slice<'c> {
                     slice_reference_sequence.clone()
                 };
 
-                record.substitution_matrix = substitution_matrix.clone();
+                record.substitution_matrix = substitution_matrix;
             }
 
             has_mates |= record.name.is_none() || record.mate_distance.is_some();

@@ -36,7 +36,7 @@ pub struct Record<'c> {
     pub(crate) id: u64,
     pub(crate) header: Option<&'c sam::Header>,
     pub(crate) reference_sequence: Option<ReferenceSequence<'c>>,
-    pub(crate) substitution_matrix: SubstitutionMatrix,
+    pub(crate) substitution_matrix: &'c SubstitutionMatrix,
     pub(crate) bam_flags: sam::alignment::record::Flags,
     pub(crate) cram_flags: Flags,
     pub(crate) reference_sequence_id: Option<usize>,
@@ -75,7 +75,7 @@ impl Default for Record<'_> {
             id: 0,
             header: None,
             reference_sequence: None,
-            substitution_matrix: SubstitutionMatrix::default(),
+            substitution_matrix: &SubstitutionMatrix::DEFAULT,
             bam_flags: sam::alignment::record::Flags::UNMAPPED,
             cram_flags: Flags::default(),
             reference_sequence_id: None,
@@ -167,7 +167,7 @@ impl sam::alignment::Record for Record<'_> {
 
             Box::new(Sequence::new(
                 reference_sequence,
-                &self.substitution_matrix,
+                self.substitution_matrix,
                 &self.features,
                 alignment_start,
                 self.read_length,
