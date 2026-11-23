@@ -258,17 +258,22 @@ struct TemplateSpan {
 
 impl TemplateSpan {
     fn signed(&self, record: &Record<'_>) -> i32 {
-        let is_positive = match (record.alignment_start, record.alignment_end()) {
-            (Some(start), Some(end)) if start == self.min_start => {
-                if self.min_start_count == 1 || end < self.max_end {
+        let is_positive = if record.alignment_start == Some(self.min_start) {
+            if self.min_start_count == 1 {
+                true
+            } else if let Some(end) = record.alignment_end() {
+                if end < self.max_end {
                     true
                 } else if self.max_end_count > 1 {
                     record.bam_flags.is_first_segment()
                 } else {
                     false
                 }
+            } else {
+                false
             }
-            _ => false,
+        } else {
+            false
         };
 
         if is_positive { self.len } else { -self.len }
