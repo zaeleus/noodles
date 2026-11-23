@@ -1,89 +1,97 @@
-use std::{collections::HashMap, io};
+use std::io;
 
 use crate::io::BitReader;
 
-type CodeBook = HashMap<i32, (i32, u32)>;
+struct Level {
+    bit_len: u32,
+    first_code: u32,
+    count: u32,
+    offset: usize,
+}
 
+#[derive(Default)]
 pub struct CanonicalHuffmanDecoder {
-    code_book_by_len: HashMap<u32, Vec<(i32, i32)>>,
-    sorted_lens: Vec<u32>,
+    levels: Vec<Level>,
+    symbols: Vec<i32>,
 }
 
 impl CanonicalHuffmanDecoder {
     pub fn new(alphabet: &[i32], bit_lens: &[u32]) -> Self {
-        let code_book = build_canonical_code_book(alphabet, bit_lens);
+        let mut pairs: Vec<_> = bit_lens
+            .iter()
+            .copied()
+            .zip(alphabet.iter().copied())
+            .collect();
 
-        let mut code_book_by_len = HashMap::new();
-
-        for (symbol, (code, len)) in code_book {
-            let entries = code_book_by_len.entry(len).or_insert_with(Vec::new);
-            entries.push((symbol, code));
+        if pairs.is_empty() {
+            return Self::default();
         }
 
-        let sorted_lens = {
-            let mut lens: Vec<_> = code_book_by_len.keys().copied().collect();
-            lens.sort_unstable();
-            lens
-        };
+        pairs.sort_unstable();
 
-        Self {
-            code_book_by_len,
-            sorted_lens,
+        let mut levels = Vec::new();
+        let mut symbols = Vec::with_capacity(pairs.len());
+
+        let mut code = 0;
+        let (mut prev_bit_len, _) = pairs[0];
+        let mut level_start = 0;
+        let mut first_code = 0;
+
+        for (i, &(bit_len, symbol)) in pairs.iter().enumerate() {
+            if bit_len > prev_bit_len {
+                levels.push(Level {
+                    bit_len: prev_bit_len,
+                    first_code,
+                    count: (i - level_start) as u32,
+                    offset: level_start,
+                });
+
+                code <<= bit_len - prev_bit_len;
+                prev_bit_len = bit_len;
+                level_start = i;
+                first_code = code;
+            }
+
+            symbols.push(symbol);
+            code += 1;
         }
+
+        levels.push(Level {
+            bit_len: prev_bit_len,
+            first_code,
+            count: (pairs.len() - level_start) as u32,
+            offset: level_start,
+        });
+
+        Self { levels, symbols }
     }
 
     pub fn decode(&self, reader: &mut BitReader<'_>) -> io::Result<i32> {
+        if self.symbols.len() == 1 {
+            return Ok(self.symbols[0]);
+        }
+
         let mut prev_len = 0;
         let mut input_code = 0;
 
-        for &len in &self.sorted_lens {
-            input_code <<= len - prev_len;
+        for level in &self.levels {
+            let delta = level.bit_len - prev_len;
+            input_code = (input_code << delta) | reader.read_u32(delta)?;
 
-            let b = reader.read_i32(len - prev_len)?;
-            input_code |= b;
-
-            let entry = self.code_book_by_len[&len]
-                .iter()
-                .find(|(_, code)| input_code == *code);
-
-            if let Some((symbol, _)) = entry {
-                return Ok(*symbol);
+            if let Some(i) = input_code.checked_sub(level.first_code)
+                && i < level.count
+            {
+                return Ok(self.symbols[level.offset + (i as usize)]);
             }
 
-            prev_len = len;
+            prev_len = level.bit_len;
         }
 
         Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            "could not find symbol",
+            "count not find symbol",
         ))
     }
-}
-
-fn build_canonical_code_book(alphabet: &[i32], bit_lens: &[u32]) -> CodeBook {
-    let sorted_alphabet = {
-        let mut pairs: Vec<_> = alphabet.iter().zip(bit_lens.iter()).collect();
-        pairs.sort_by_key(|&(symbol, bit_len)| (bit_len, symbol));
-        pairs
-    };
-
-    let mut code_book = CodeBook::with_capacity(sorted_alphabet.len());
-
-    let mut code = 0;
-    let mut prev_bit_len = *sorted_alphabet[0].1;
-
-    for (&symbol, &bit_len) in sorted_alphabet {
-        if bit_len > prev_bit_len {
-            code <<= bit_len - prev_bit_len;
-        }
-
-        code_book.insert(symbol, (code, bit_len));
-
-        code += 1;
-        prev_bit_len = bit_len;
-    }
-
-    code_book
 }
 
 #[cfg(test)]
@@ -105,22 +113,5 @@ mod tests {
         assert_eq!(decoder.decode(&mut reader)?, 0x4e);
 
         Ok(())
-    }
-
-    #[test]
-    fn test_build_canonical_code_book() {
-        let symbols = [65, 66, 67, 68, 69, 70];
-        let bit_lens = [1, 3, 3, 3, 4, 4];
-
-        let code_book = build_canonical_code_book(&symbols, &bit_lens);
-
-        assert_eq!(code_book.len(), 6);
-
-        assert_eq!(code_book[&65], (0b0, 1));
-        assert_eq!(code_book[&66], (0b100, 3));
-        assert_eq!(code_book[&67], (0b101, 3));
-        assert_eq!(code_book[&68], (0b110, 3));
-        assert_eq!(code_book[&69], (0b1110, 4));
-        assert_eq!(code_book[&70], (0b1111, 4));
     }
 }

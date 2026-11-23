@@ -22,7 +22,7 @@ impl<'c> BitReader<'c> {
         self.read_u32(len).map(|n| n as i32)
     }
 
-    fn read_u32(&mut self, len: u32) -> io::Result<u32> {
+    pub(crate) fn read_u32(&mut self, len: u32) -> io::Result<u32> {
         if len > MAX_READ_LENGTH {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
