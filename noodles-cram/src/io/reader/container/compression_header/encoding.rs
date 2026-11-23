@@ -46,7 +46,7 @@ pub fn read_integer_encoding(src: &mut &[u8]) -> io::Result<Encoding<Integer>> {
         }
         Kind::Huffman => {
             let (alphabet, bit_lens) = read_huffman_codec(src)?;
-            Ok(Encoding::new(Integer::Huffman { alphabet, bit_lens }))
+            Ok(Encoding::new(Integer::huffman(alphabet, bit_lens)))
         }
         Kind::Beta => {
             let (offset, len) = read_beta_codec(src)?;

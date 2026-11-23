@@ -25,6 +25,7 @@ pub enum Integer {
     Huffman {
         alphabet: Vec<i32>,
         bit_lens: Vec<u32>,
+        decoder: CanonicalHuffmanDecoder,
     },
     Beta {
         offset: i32,
@@ -41,6 +42,18 @@ pub enum Integer {
     Gamma {
         offset: i32,
     },
+}
+
+impl Integer {
+    pub fn huffman(alphabet: Vec<i32>, bit_lens: Vec<u32>) -> Self {
+        let decoder = CanonicalHuffmanDecoder::new(&alphabet, &bit_lens);
+
+        Self::Huffman {
+            alphabet,
+            bit_lens,
+            decoder,
+        }
+    }
 }
 
 impl<'de> Decode<'de> for Integer {
@@ -64,14 +77,7 @@ impl<'de> Decode<'de> for Integer {
 
                 read_itf8(src)
             }
-            Self::Huffman { alphabet, bit_lens } => {
-                if alphabet.len() == 1 {
-                    Ok(alphabet[0])
-                } else {
-                    let decoder = CanonicalHuffmanDecoder::new(alphabet, bit_lens);
-                    decoder.decode(core_data_reader)
-                }
-            }
+            Self::Huffman { decoder, .. } => decoder.decode(core_data_reader),
             Self::Beta { offset, len } => core_data_reader.read_i32(*len).map(|i| i - offset),
             Self::Gamma { offset } => {
                 let mut n = 0;
@@ -152,10 +158,7 @@ mod tests {
         )?;
         t(
             None,
-            &Encoding::new(Integer::Huffman {
-                alphabet: vec![0x4e],
-                bit_lens: vec![0],
-            }),
+            &Encoding::new(Integer::huffman(vec![0x4e], vec![0])),
             0x4e,
         )?;
         t(None, &Encoding::new(Integer::Beta { offset: 1, len: 3 }), 3)?;
