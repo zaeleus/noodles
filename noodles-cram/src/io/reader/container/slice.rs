@@ -167,44 +167,14 @@ fn resolve_mates(records: &mut [Record]) -> io::Result<()> {
             record.name = Some(Cow::from(name));
         }
 
-        if record.mate_distance.is_none() {
+        let Some(mate_index) = next_mate_index(record, i) else {
             continue;
-        }
+        };
 
-        let mut j = i;
-
-        while let Some(mate_index) = next_mate_index(&records[j], j) {
-            let mid = j + 1;
-            let (left, right) = records.split_at_mut(mid);
-
-            let record = &mut left[j];
-            let mate = &mut right[mate_index - mid];
-            set_mate(record, mate);
-
-            if mate.name.is_none() {
-                mate.name = record.name.clone();
-            }
-
-            j = mate_index;
-        }
-
-        let (left, right) = records.split_at_mut(j);
-        let record = &mut right[0];
-        let mate = &mut left[i];
-        set_mate(record, mate);
-
-        // "The TLEN field is positive for the leftmost segment of the template, negative for the
-        // rightmost, and the sign for any middle segment is undefined. If segments cover the same
-        // coordinates then the choice of which is leftmost and rightmost is arbitrary..."
-        let segments =
-            iter::successors(Some(i), |&j| next_mate_index(&records[j], j)).map(|j| &records[j]);
-        let span = calculate_template_span(segments);
-
-        let mut next_index = Some(i);
-
-        while let Some(j) = next_index {
-            records[j].template_length = span.map_or(0, |s| s.signed(&records[j]));
-            next_index = records[j].mate_distance.take().map(|len| j + len + 1);
+        if records[mate_index].mate_distance.is_none() {
+            resolve_mate_pair(records, i, mate_index);
+        } else {
+            resolve_mate_chain(records, i);
         }
     }
 
@@ -213,6 +183,69 @@ fn resolve_mates(records: &mut [Record]) -> io::Result<()> {
 
 fn next_mate_index(record: &Record<'_>, i: usize) -> Option<usize> {
     record.mate_distance.map(|len| i + len + 1)
+}
+
+fn resolve_mate_pair(records: &mut [Record], i: usize, mate_index: usize) {
+    let mid = i + 1;
+    let (left, right) = records.split_at_mut(mid);
+
+    let record = &mut left[i];
+    let mate = &mut right[mate_index - mid];
+
+    record.mate_distance = None;
+
+    set_mate(record, mate);
+    set_mate(mate, record);
+
+    if mate.name.is_none() {
+        mate.name = record.name.clone();
+    }
+
+    if let Some(span) = calculate_template_span([&*record, &*mate]) {
+        record.template_length = span.signed(record);
+        mate.template_length = span.signed(mate);
+    } else {
+        record.template_length = 0;
+        mate.template_length = 0;
+    }
+}
+
+fn resolve_mate_chain(records: &mut [Record], i: usize) {
+    let mut j = i;
+
+    while let Some(mate_index) = next_mate_index(&records[j], j) {
+        let mid = j + 1;
+        let (left, right) = records.split_at_mut(mid);
+
+        let record = &mut left[j];
+        let mate = &mut right[mate_index - mid];
+        set_mate(record, mate);
+
+        if mate.name.is_none() {
+            mate.name = record.name.clone();
+        }
+
+        j = mate_index;
+    }
+
+    let (left, right) = records.split_at_mut(j);
+    let record = &mut right[0];
+    let mate = &mut left[i];
+    set_mate(record, mate);
+
+    // "The TLEN field is positive for the leftmost segment of the template, negative for the
+    // rightmost, and the sign for any middle segment is undefined. If segments cover the same
+    // coordinates then the choice of which is leftmost and rightmost is arbitrary..."
+    let segments =
+        iter::successors(Some(i), |&j| next_mate_index(&records[j], j)).map(|j| &records[j]);
+    let span = calculate_template_span(segments);
+
+    let mut next_index = Some(i);
+
+    while let Some(j) = next_index {
+        records[j].template_length = span.map_or(0, |s| s.signed(&records[j]));
+        next_index = records[j].mate_distance.take().map(|len| j + len + 1);
+    }
 }
 
 fn set_mate(record: &mut Record, mate: &mut Record) {
