@@ -159,12 +159,6 @@ pub fn read_slice<'c>(src: &mut &'c [u8]) -> io::Result<Slice<'c>> {
 }
 
 fn resolve_mates(records: &mut [Record]) -> io::Result<()> {
-    let mut mate_indices: Vec<_> = records
-        .iter()
-        .enumerate()
-        .map(|(i, record)| record.mate_distance.map(|len| i + len + 1))
-        .collect();
-
     for i in 0..records.len() {
         let record = &mut records[i];
 
@@ -173,13 +167,13 @@ fn resolve_mates(records: &mut [Record]) -> io::Result<()> {
             record.name = Some(Cow::from(name));
         }
 
-        if mate_indices[i].is_none() {
+        if record.mate_distance.is_none() {
             continue;
         }
 
         let mut j = i;
 
-        while let Some(mate_index) = mate_indices[j] {
+        while let Some(mate_index) = next_mate_index(&records[j], j) {
             let mid = j + 1;
             let (left, right) = records.split_at_mut(mid);
 
@@ -202,18 +196,23 @@ fn resolve_mates(records: &mut [Record]) -> io::Result<()> {
         // "The TLEN field is positive for the leftmost segment of the template, negative for the
         // rightmost, and the sign for any middle segment is undefined. If segments cover the same
         // coordinates then the choice of which is leftmost and rightmost is arbitrary..."
-        let segments = iter::successors(Some(i), |&j| mate_indices[j]).map(|j| &records[j]);
+        let segments =
+            iter::successors(Some(i), |&j| next_mate_index(&records[j], j)).map(|j| &records[j]);
         let span = calculate_template_span(segments);
 
         let mut next_index = Some(i);
 
         while let Some(j) = next_index {
             records[j].template_length = span.map_or(0, |s| s.signed(&records[j]));
-            next_index = mate_indices[j].take();
+            next_index = records[j].mate_distance.take().map(|len| j + len + 1);
         }
     }
 
     Ok(())
+}
+
+fn next_mate_index(record: &Record<'_>, i: usize) -> Option<usize> {
+    record.mate_distance.map(|len| i + len + 1)
 }
 
 fn set_mate(record: &mut Record, mate: &mut Record) {
