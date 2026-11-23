@@ -130,12 +130,14 @@ impl<'c> Slice<'c> {
 
         let substitution_matrix = compression_header.preservation_map().substitution_matrix();
 
-        let mut records = vec![Record::default(); self.header.record_count()];
+        let record_count = self.header.record_count();
+        let mut records = Vec::with_capacity(record_count);
+
         let mut last_reference_sequence = None;
         let mut has_mates = false;
 
-        for record in &mut records {
-            reader.read_record(record)?;
+        for _ in 0..record_count {
+            let mut record = reader.read_record()?;
 
             record.header = Some(header);
 
@@ -160,6 +162,8 @@ impl<'c> Slice<'c> {
             }
 
             has_mates |= record.name.is_none() || record.mate_distance.is_some();
+
+            records.push(record);
         }
 
         if has_mates {

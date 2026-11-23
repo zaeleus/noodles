@@ -6,19 +6,24 @@ pub use external_data_readers::ExternalDataReaders;
 use std::{borrow::Cow, error, fmt, io};
 
 use noodles_core::Position;
-use noodles_sam as sam;
+use noodles_sam::{
+    self as sam,
+    alignment::record::{MappingQuality, data::field::Tag},
+};
 
 use crate::{
     Record,
     container::{
         CompressionHeader, ReferenceSequenceContext, block,
         compression_header::{
-            Encoding, data_series_encodings::DataSeries, encoding::codec::ByteArray,
-            preservation_map::tag_sets,
+            Encoding,
+            data_series_encodings::DataSeries,
+            encoding::codec::ByteArray,
+            preservation_map::{SubstitutionMatrix, tag_sets},
         },
     },
     io::BitReader,
-    record::{Feature, Flags, MateFlags, Name, feature},
+    record::{Feature, Flags, MateFlags, Name, data::field::Value, feature},
 };
 
 #[allow(clippy::enum_variant_names)]
@@ -77,27 +82,62 @@ impl<'c, 'ch: 'c> Records<'c, 'ch> {
         })
     }
 
-    pub fn read_record(&mut self, record: &mut Record<'c>) -> io::Result<()> {
-        record.id = self.id;
+    pub fn read_record(&mut self) -> io::Result<Record<'c>> {
+        let id = self.id;
 
-        record.bam_flags = self.read_bam_flags()?;
-        record.cram_flags = self.read_cram_flags()?;
+        let mut bam_flags = self.read_bam_flags()?;
+        let cram_flags = self.read_cram_flags()?;
 
-        self.read_positions(record)?;
-        self.read_names(record)?;
-        self.read_mate(record)?;
-        self.read_data(record)?;
+        let (reference_sequence_id, read_length, alignment_start, read_group_id) =
+            self.read_positions()?;
 
-        if record.bam_flags.is_unmapped() {
-            self.read_unmapped_read(record)?;
+        let mut name = self.read_names()?;
+
+        let (
+            mate_flags,
+            mate_reference_sequence_id,
+            mate_alignment_start,
+            template_length,
+            mate_distance,
+        ) = self.read_mate(&mut bam_flags, cram_flags, &mut name)?;
+
+        let data = self.read_data()?;
+
+        let (sequence, features, mapping_quality, quality_scores) = if bam_flags.is_unmapped() {
+            let (sequence, quality_scores) = self.read_unmapped_read(cram_flags, read_length)?;
+            (sequence, Vec::new(), None, quality_scores)
         } else {
-            self.read_mapped_read(record)?;
-        }
+            let (features, mapping_quality, quality_scores) =
+                self.read_mapped_read(cram_flags, read_length)?;
+            (Cow::from(&[]), features, mapping_quality, quality_scores)
+        };
 
         self.id += 1;
-        self.prev_alignment_start = record.alignment_start;
+        self.prev_alignment_start = alignment_start;
 
-        Ok(())
+        Ok(Record {
+            id,
+            header: None,
+            reference_sequence: None,
+            substitution_matrix: &SubstitutionMatrix::DEFAULT,
+            bam_flags,
+            cram_flags,
+            reference_sequence_id,
+            read_length,
+            alignment_start,
+            read_group_id,
+            name,
+            mate_flags,
+            mate_reference_sequence_id,
+            mate_alignment_start,
+            template_length,
+            mate_distance,
+            data,
+            sequence,
+            features,
+            mapping_quality,
+            quality_scores,
+        })
     }
 
     fn read_bam_flags(&mut self) -> io::Result<sam::alignment::record::Flags> {
@@ -124,20 +164,26 @@ impl<'c, 'ch: 'c> Records<'c, 'ch> {
             .map(Flags::from)
     }
 
-    fn read_positions(&mut self, record: &mut Record) -> io::Result<()> {
-        record.reference_sequence_id = match self.reference_sequence_context {
+    #[expect(clippy::type_complexity)]
+    fn read_positions(
+        &mut self,
+    ) -> io::Result<(Option<usize>, usize, Option<Position>, Option<usize>)> {
+        let reference_sequence_id = match self.reference_sequence_context {
             ReferenceSequenceContext::Some(context) => Some(context.reference_sequence_id()),
             ReferenceSequenceContext::None => None,
             ReferenceSequenceContext::Many => self.read_reference_sequence_id()?,
         };
 
         let read_length = self.read_read_length()?;
-        record.read_length = read_length;
+        let alignment_start = self.read_alignment_start()?;
+        let read_group_id = self.read_read_group_id()?;
 
-        record.alignment_start = self.read_alignment_start()?;
-        record.read_group_id = self.read_read_group_id()?;
-
-        Ok(())
+        Ok((
+            reference_sequence_id,
+            read_length,
+            alignment_start,
+            read_group_id,
+        ))
     }
 
     fn read_reference_sequence_id(&mut self) -> io::Result<Option<usize>> {
@@ -215,15 +261,15 @@ impl<'c, 'ch: 'c> Records<'c, 'ch> {
             })
     }
 
-    fn read_names(&mut self, record: &mut Record<'c>) -> io::Result<()> {
+    fn read_names(&mut self) -> io::Result<Option<Name<'c>>> {
         let preservation_map = self.compression_header.preservation_map();
 
         // Missing read names are generated when resolving mates.
         if preservation_map.records_have_names() {
-            record.name = self.read_name()?;
+            self.read_name()
+        } else {
+            Ok(None)
         }
-
-        Ok(())
     }
 
     fn read_name(&mut self) -> io::Result<Option<Name<'c>>> {
@@ -240,33 +286,53 @@ impl<'c, 'ch: 'c> Records<'c, 'ch> {
             })
     }
 
-    fn read_mate(&mut self, record: &mut Record<'c>) -> io::Result<()> {
-        if record.cram_flags.is_detached() {
-            record.mate_flags = self.read_mate_flags()?;
+    #[expect(clippy::type_complexity)]
+    fn read_mate(
+        &mut self,
+        bam_flags: &mut sam::alignment::record::Flags,
+        cram_flags: Flags,
+        name: &mut Option<Name<'c>>,
+    ) -> io::Result<(
+        MateFlags,
+        Option<usize>,
+        Option<Position>,
+        i32,
+        Option<usize>,
+    )> {
+        if cram_flags.is_detached() {
+            let mate_flags = self.read_mate_flags()?;
 
-            if record.mate_flags.is_on_negative_strand() {
-                record.bam_flags |= sam::alignment::record::Flags::MATE_REVERSE_COMPLEMENTED;
+            if mate_flags.is_on_negative_strand() {
+                *bam_flags |= sam::alignment::record::Flags::MATE_REVERSE_COMPLEMENTED;
             }
 
-            if record.mate_flags.is_unmapped() {
-                record.bam_flags |= sam::alignment::record::Flags::MATE_UNMAPPED;
+            if mate_flags.is_unmapped() {
+                *bam_flags |= sam::alignment::record::Flags::MATE_UNMAPPED;
             }
 
             let preservation_map = self.compression_header.preservation_map();
 
             if !preservation_map.records_have_names() {
-                record.name = self.read_name()?;
+                *name = self.read_name()?;
             }
 
-            record.mate_reference_sequence_id = self.read_mate_reference_sequence_id()?;
+            let mate_reference_sequence_id = self.read_mate_reference_sequence_id()?;
+            let mate_alignment_start = self.read_mate_alignment_start()?;
+            let template_length = self.read_template_length()?;
 
-            record.mate_alignment_start = self.read_mate_alignment_start()?;
-            record.template_length = self.read_template_length()?;
-        } else if record.cram_flags.mate_is_downstream() {
-            record.mate_distance = self.read_mate_distance().map(Some)?;
+            Ok((
+                mate_flags,
+                mate_reference_sequence_id,
+                mate_alignment_start,
+                template_length,
+                None,
+            ))
+        } else if cram_flags.mate_is_downstream() {
+            let mate_distance = self.read_mate_distance()?;
+            Ok((MateFlags::default(), None, None, 0, Some(mate_distance)))
+        } else {
+            Ok((MateFlags::default(), None, None, 0, None))
         }
-
-        Ok(())
     }
 
     fn read_mate_flags(&mut self) -> io::Result<MateFlags> {
@@ -330,7 +396,7 @@ impl<'c, 'ch: 'c> Records<'c, 'ch> {
             })
     }
 
-    fn read_data(&mut self, record: &mut Record<'c>) -> io::Result<()> {
+    fn read_data(&mut self) -> io::Result<Vec<(Tag, Value<'c>)>> {
         let tag_set_id = self.read_tag_set_id()?;
 
         let tag_set = self
@@ -338,17 +404,17 @@ impl<'c, 'ch: 'c> Records<'c, 'ch> {
             .get(tag_set_id)
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "missing tag set"))?;
 
-        record.data.reserve(tag_set.len());
+        let mut data = Vec::with_capacity(tag_set.len());
 
         for (key, encoding) in tag_set {
             let value = encoding
                 .decode(&mut self.core_data_reader, &mut self.external_data_readers)
                 .and_then(|src| self::data::read_value(src, key.ty()))?;
 
-            record.data.push((key.tag(), value));
+            data.push((key.tag(), value));
         }
 
-        Ok(())
+        Ok(data)
     }
 
     fn read_tag_set_id(&mut self) -> io::Result<usize> {
@@ -362,25 +428,32 @@ impl<'c, 'ch: 'c> Records<'c, 'ch> {
             })
     }
 
-    fn read_mapped_read(&mut self, record: &mut Record<'c>) -> io::Result<()> {
+    #[expect(clippy::type_complexity)]
+    fn read_mapped_read(
+        &mut self,
+        cram_flags: Flags,
+        read_length: usize,
+    ) -> io::Result<(Vec<Feature<'c>>, Option<MappingQuality>, Cow<'c, [u8]>)> {
         let feature_count = self.read_feature_count()?;
-        record.features.reserve(feature_count);
+        let mut features = Vec::with_capacity(feature_count);
 
         let mut prev_position = 0;
 
         for _ in 0..feature_count {
             let feature = self.read_feature(prev_position)?;
             prev_position = usize::from(feature.position());
-            record.features.push(feature);
+            features.push(feature);
         }
 
-        record.mapping_quality = self.read_mapping_quality()?;
+        let mapping_quality = self.read_mapping_quality()?;
 
-        if record.cram_flags.quality_scores_are_stored_as_array() {
-            record.quality_scores = self.read_quality_scores(record.read_length)?;
-        }
+        let quality_scores = if cram_flags.quality_scores_are_stored_as_array() {
+            self.read_quality_scores(read_length)?
+        } else {
+            Cow::from(&[])
+        };
 
-        Ok(())
+        Ok((features, mapping_quality, quality_scores))
     }
 
     fn read_feature_count(&mut self) -> io::Result<usize> {
@@ -608,14 +681,21 @@ impl<'c, 'ch: 'c> Records<'c, 'ch> {
             .map(sam::alignment::record::MappingQuality::new)
     }
 
-    fn read_unmapped_read(&mut self, record: &mut Record<'c>) -> io::Result<()> {
-        record.sequence = self.read_sequence(record.read_length)?;
+    #[expect(clippy::type_complexity)]
+    fn read_unmapped_read(
+        &mut self,
+        cram_flags: Flags,
+        read_length: usize,
+    ) -> io::Result<(Cow<'c, [u8]>, Cow<'c, [u8]>)> {
+        let sequence = self.read_sequence(read_length)?;
 
-        if record.cram_flags.quality_scores_are_stored_as_array() {
-            record.quality_scores = self.read_quality_scores(record.read_length)?;
-        }
+        let quality_scores = if cram_flags.quality_scores_are_stored_as_array() {
+            self.read_quality_scores(read_length)?
+        } else {
+            Cow::from(&[])
+        };
 
-        Ok(())
+        Ok((sequence, quality_scores))
     }
 
     fn read_sequence(&mut self, read_length: usize) -> io::Result<Cow<'c, [u8]>> {
