@@ -5,7 +5,7 @@ use std::{borrow::Cow, io, iter, sync::Arc};
 
 use noodles_core::Position;
 use noodles_fasta as fasta;
-use noodles_sam::{self as sam, alignment::Record as _};
+use noodles_sam as sam;
 
 use self::{
     header::read_header,
@@ -131,6 +131,7 @@ impl<'c> Slice<'c> {
         let substitution_matrix = compression_header.preservation_map().substitution_matrix();
 
         let mut records = vec![Record::default(); self.header.record_count()];
+        let mut last_reference_sequence = None;
         let mut has_mates = false;
 
         for record in &mut records {
@@ -140,7 +141,17 @@ impl<'c> Slice<'c> {
 
             if !record.bam_flags.is_unmapped() && !record.cram_flags.sequence_is_missing() {
                 record.reference_sequence = if reference_sequence_context.is_many() {
-                    get_record_reference_sequence(&reference_sequence_repository, header, record)?
+                    let reference_sequence_id = record
+                        .reference_sequence_id
+                        .expect("invalid reference sequence ID");
+
+                    get_record_reference_sequence(
+                        &reference_sequence_repository,
+                        header,
+                        reference_sequence_id,
+                        &mut last_reference_sequence,
+                    )
+                    .map(Some)?
                 } else {
                     slice_reference_sequence.clone()
                 };
@@ -448,15 +459,18 @@ fn get_slice_reference_sequence<'c>(
 fn get_record_reference_sequence<'c>(
     reference_sequence_repository: &fasta::Repository,
     header: &sam::Header,
-    record: &Record<'c>,
-) -> io::Result<Option<ReferenceSequence<'c>>> {
-    if record.bam_flags.is_unmapped() {
-        return Ok(None);
+    reference_sequence_id: usize,
+    last_reference_sequence: &mut Option<(usize, ReferenceSequence<'c>)>,
+) -> io::Result<ReferenceSequence<'c>> {
+    if let Some((id, sequence)) = last_reference_sequence
+        && *id == reference_sequence_id
+    {
+        return Ok(sequence.clone());
     }
 
-    let reference_sequence_name = record
-        .reference_sequence(header)
-        .transpose()?
+    let reference_sequence_name = header
+        .reference_sequences()
+        .get_index(reference_sequence_id)
         .map(|(name, _)| name)
         .expect("invalid reference sequence ID");
 
@@ -465,7 +479,10 @@ fn get_record_reference_sequence<'c>(
         .transpose()?
         .expect("invalid reference sequence name");
 
-    Ok(Some(ReferenceSequence::External { sequence }))
+    let reference_sequence = ReferenceSequence::External { sequence };
+    *last_reference_sequence = Some((reference_sequence_id, reference_sequence.clone()));
+
+    Ok(reference_sequence)
 }
 
 fn validate_sequence(sequence: &[u8], expected_checksum: &[u8; 16]) -> io::Result<()> {
@@ -486,6 +503,7 @@ fn validate_sequence(sequence: &[u8], expected_checksum: &[u8; 16]) -> io::Resul
 #[cfg(test)]
 mod tests {
     use bstr::ByteSlice;
+    use sam::alignment::Record as _;
 
     use super::*;
     use crate::record::Flags;
