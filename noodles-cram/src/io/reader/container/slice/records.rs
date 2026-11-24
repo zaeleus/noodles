@@ -6,10 +6,11 @@ use noodles_sam::{
     alignment::record::{MappingQuality, data::field::Tag},
 };
 
+use super::record::Name;
 use crate::{
     container::compression_header::preservation_map::SubstitutionMatrix,
     io::reader::container::slice::ReferenceSequence,
-    record::{Feature, Flags, MateFlags, Name, data::field::Value},
+    record::{Feature, Flags, MateFlags, data::field::Value},
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -69,7 +70,7 @@ impl<'c> Record<'c> {
             alignment_start: self.alignment_start,
             alignment_span_delta: self.alignment_span_delta,
             read_group_id: self.read_group_id,
-            name: self.name.clone(),
+            name: self.name.as_ref().map(|name| name.as_ref()),
             mate_flags: self.mate_flags,
             mate_reference_sequence_id: self.mate_reference_sequence_id,
             mate_alignment_start: self.mate_alignment_start,

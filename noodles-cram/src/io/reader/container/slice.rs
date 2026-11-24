@@ -1,5 +1,6 @@
 mod header;
 pub mod reader;
+mod record;
 mod records;
 
 use std::{borrow::Cow, io, iter, sync::Arc};
@@ -12,6 +13,7 @@ pub use self::records::Records;
 use self::{
     header::read_header,
     reader::{ExternalDataReaders, Reader},
+    record::Name,
     records::Record,
 };
 use super::read_block_as;
@@ -23,7 +25,6 @@ use crate::{
         slice::Header,
     },
     io::BitReader,
-    record::Name,
 };
 
 /// A container slice.

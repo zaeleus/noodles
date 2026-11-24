@@ -14,7 +14,7 @@ use noodles_sam::{
 };
 
 use self::data_series_encodings::DataSeriesEncodings;
-use super::records::Record;
+use super::{record::Name, records::Record};
 use crate::{
     container::{
         CompressionHeader, ReferenceSequenceContext, block,
@@ -24,7 +24,7 @@ use crate::{
         },
     },
     io::BitReader,
-    record::{Feature, Flags, MateFlags, Name, data::field::Value, feature},
+    record::{Feature, Flags, MateFlags, data::field::Value, feature},
 };
 
 #[allow(clippy::enum_variant_names)]
