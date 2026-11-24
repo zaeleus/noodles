@@ -50,12 +50,13 @@ impl fmt::Display for ReadRecordError {
 }
 
 pub struct Records<'c, 'ch: 'c> {
-    compression_header: &'ch CompressionHeader,
     core_data_reader: BitReader<'c>,
     external_data_readers: ExternalDataReaders<'c>,
     reference_sequence_context: ReferenceSequenceContext,
     id: u64,
     prev_alignment_start: Option<Position>,
+    records_have_names: bool,
+    alignment_starts_are_deltas: bool,
     data_series_encodings: DataSeriesEncodings<'ch>,
     resolved_tag_sets: Vec<Vec<(tag_sets::Key, &'ch Encoding<ByteArray>)>>,
 }
@@ -73,6 +74,8 @@ impl<'c, 'ch: 'c> Records<'c, 'ch> {
             _ => None,
         };
 
+        let preservation_map = compression_header.preservation_map();
+
         let data_series_encodings = DataSeriesEncodings::resolve(
             compression_header.data_series_encodings(),
             &external_data_readers,
@@ -81,12 +84,13 @@ impl<'c, 'ch: 'c> Records<'c, 'ch> {
         let resolved_tag_sets = resolve_tag_sets(compression_header)?;
 
         Ok(Self {
-            compression_header,
             core_data_reader,
             external_data_readers,
             reference_sequence_context,
             id: initial_id,
             prev_alignment_start: initial_alignment_start,
+            records_have_names: preservation_map.records_have_names(),
+            alignment_starts_are_deltas: preservation_map.alignment_starts_are_deltas(),
             data_series_encodings,
             resolved_tag_sets,
         })
@@ -226,17 +230,12 @@ impl<'c, 'ch: 'c> Records<'c, 'ch> {
     }
 
     fn read_alignment_start(&mut self) -> io::Result<Option<Position>> {
-        let alignment_starts_are_deltas = self
-            .compression_header
-            .preservation_map()
-            .alignment_starts_are_deltas();
-
         let alignment_start_or_delta = self
             .data_series_encodings
             .alignment_starts
             .decode(&mut self.core_data_reader, &mut self.external_data_readers)?;
 
-        let alignment_start = if alignment_starts_are_deltas {
+        let alignment_start = if self.alignment_starts_are_deltas {
             let prev_alignment_start = i32::try_from(
                 self.prev_alignment_start
                     .map(usize::from)
@@ -270,10 +269,7 @@ impl<'c, 'ch: 'c> Records<'c, 'ch> {
     }
 
     fn read_names(&mut self) -> io::Result<Option<Name<'c>>> {
-        let preservation_map = self.compression_header.preservation_map();
-
-        // Missing read names are generated when resolving mates.
-        if preservation_map.records_have_names() {
+        if self.records_have_names {
             self.read_name()
         } else {
             Ok(None)
@@ -316,9 +312,7 @@ impl<'c, 'ch: 'c> Records<'c, 'ch> {
                 *bam_flags |= sam::alignment::record::Flags::MATE_UNMAPPED;
             }
 
-            let preservation_map = self.compression_header.preservation_map();
-
-            if !preservation_map.records_have_names() {
+            if !self.records_have_names {
                 *name = self.read_name()?;
             }
 
