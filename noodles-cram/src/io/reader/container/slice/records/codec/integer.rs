@@ -1,5 +1,6 @@
 use std::io;
 
+use super::{missing_data_series_encoding, missing_external_block};
 use crate::{
     container::{
         block,
@@ -8,10 +9,7 @@ use crate::{
     huffman::CanonicalHuffmanDecoder,
     io::{
         BitReader,
-        reader::{
-            container::slice::records::{ExternalDataReaders, ReadRecordError},
-            num::read_itf8,
-        },
+        reader::{container::slice::records::ExternalDataReaders, num::read_itf8},
     },
 };
 
@@ -94,20 +92,6 @@ impl<'ch> Integer<'ch> {
             Self::MissingExternalBlock(id) => Err(missing_external_block(id)),
         }
     }
-}
-
-fn missing_data_series_encoding(data_series: DataSeries) -> io::Error {
-    io::Error::new(
-        io::ErrorKind::InvalidData,
-        ReadRecordError::MissingDataSeriesEncoding(data_series),
-    )
-}
-
-fn missing_external_block(block_content_id: block::ContentId) -> io::Error {
-    io::Error::new(
-        io::ErrorKind::InvalidData,
-        format!("missing external block: {block_content_id}"),
-    )
 }
 
 #[cfg(test)]
