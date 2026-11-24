@@ -109,13 +109,8 @@ impl<'c, 'ch: 'c> Reader<'c, 'ch> {
 
         let mut name = self.read_names()?;
 
-        let (
-            mate_flags,
-            mate_reference_sequence_id,
-            mate_alignment_start,
-            template_length,
-            mate_distance,
-        ) = self.read_mate(&mut bam_flags, cram_flags, &mut name)?;
+        let (mate_reference_sequence_id, mate_alignment_start, template_length, mate_distance) =
+            self.read_mate(&mut bam_flags, cram_flags, &mut name)?;
 
         let data_range = self.read_data(data)?;
 
@@ -153,7 +148,6 @@ impl<'c, 'ch: 'c> Reader<'c, 'ch> {
             alignment_span_delta,
             read_group_id,
             name,
-            mate_flags,
             mate_reference_sequence_id,
             mate_alignment_start,
             template_length,
@@ -296,13 +290,7 @@ impl<'c, 'ch: 'c> Reader<'c, 'ch> {
         bam_flags: &mut sam::alignment::record::Flags,
         cram_flags: Flags,
         name: &mut Option<Name<'c>>,
-    ) -> io::Result<(
-        MateFlags,
-        Option<usize>,
-        Option<Position>,
-        i32,
-        Option<usize>,
-    )> {
+    ) -> io::Result<(Option<usize>, Option<Position>, i32, Option<usize>)> {
         if cram_flags.is_detached() {
             let mate_flags = self.read_mate_flags()?;
 
@@ -323,7 +311,6 @@ impl<'c, 'ch: 'c> Reader<'c, 'ch> {
             let template_length = self.read_template_length()?;
 
             Ok((
-                mate_flags,
                 mate_reference_sequence_id,
                 mate_alignment_start,
                 template_length,
@@ -331,9 +318,9 @@ impl<'c, 'ch: 'c> Reader<'c, 'ch> {
             ))
         } else if cram_flags.mate_is_downstream() {
             let mate_distance = self.read_mate_distance()?;
-            Ok((MateFlags::default(), None, None, 0, Some(mate_distance)))
+            Ok((None, None, 0, Some(mate_distance)))
         } else {
-            Ok((MateFlags::default(), None, None, 0, None))
+            Ok((None, None, 0, None))
         }
     }
 

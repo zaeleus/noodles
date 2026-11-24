@@ -40,7 +40,6 @@ pub(crate) enum ReferenceSequence<'c> {
 /// A CRAM record.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Record<'c> {
-    pub(crate) id: u64,
     pub(crate) header: Option<&'c sam::Header>,
     pub(crate) reference_sequence: Option<ReferenceSequence<'c>>,
     pub(crate) substitution_matrix: &'c SubstitutionMatrix,
@@ -52,11 +51,9 @@ pub struct Record<'c> {
     pub(crate) alignment_span_delta: isize,
     pub(crate) read_group_id: Option<usize>,
     pub(crate) name: Option<&'c [u8]>,
-    pub(crate) mate_flags: MateFlags,
     pub(crate) mate_reference_sequence_id: Option<usize>,
     pub(crate) mate_alignment_start: Option<Position>,
     pub(crate) template_length: i32,
-    pub(crate) mate_distance: Option<usize>,
     pub(crate) data: &'c [(Tag, Value<'c>)],
     pub(crate) sequence: &'c [u8],
     pub(crate) features: &'c [Feature<'c>],
@@ -82,7 +79,6 @@ impl Record<'_> {
 impl Default for Record<'_> {
     fn default() -> Self {
         Self {
-            id: 0,
             header: None,
             reference_sequence: None,
             substitution_matrix: &SubstitutionMatrix::DEFAULT,
@@ -94,11 +90,9 @@ impl Default for Record<'_> {
             alignment_span_delta: 0,
             read_group_id: None,
             name: None,
-            mate_flags: MateFlags::default(),
             mate_reference_sequence_id: None,
             mate_alignment_start: None,
             template_length: 0,
-            mate_distance: None,
             data: &[],
             sequence: &[],
             features: &[],

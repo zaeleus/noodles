@@ -10,7 +10,7 @@ use super::record::Name;
 use crate::{
     container::compression_header::preservation_map::SubstitutionMatrix,
     io::reader::container::slice::ReferenceSequence,
-    record::{Feature, Flags, MateFlags, data::field::Value},
+    record::{Feature, Flags, data::field::Value},
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -27,7 +27,6 @@ pub(super) struct Record<'c> {
     pub(crate) alignment_span_delta: isize,
     pub(crate) read_group_id: Option<usize>,
     pub(crate) name: Option<Name<'c>>,
-    pub(crate) mate_flags: MateFlags,
     pub(crate) mate_reference_sequence_id: Option<usize>,
     pub(crate) mate_alignment_start: Option<Position>,
     pub(crate) template_length: i32,
@@ -59,7 +58,6 @@ impl<'c> Record<'c> {
         features: &'a [Feature<'c>],
     ) -> crate::Record<'a> {
         crate::Record {
-            id: self.id,
             header: self.header,
             reference_sequence: self
                 .reference_sequence
@@ -74,11 +72,9 @@ impl<'c> Record<'c> {
             alignment_span_delta: self.alignment_span_delta,
             read_group_id: self.read_group_id,
             name: self.name.as_ref().map(|name| name.as_ref()),
-            mate_flags: self.mate_flags,
             mate_reference_sequence_id: self.mate_reference_sequence_id,
             mate_alignment_start: self.mate_alignment_start,
             template_length: self.template_length,
-            mate_distance: self.mate_distance,
             data: &data[self.data_range.clone()],
             sequence: &self.sequence,
             features: &features[self.features_range.clone()],
@@ -103,7 +99,6 @@ impl Default for Record<'_> {
             alignment_span_delta: 0,
             read_group_id: None,
             name: None,
-            mate_flags: MateFlags::default(),
             mate_reference_sequence_id: None,
             mate_alignment_start: None,
             template_length: 0,
