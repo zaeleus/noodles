@@ -113,7 +113,8 @@ impl<'c, 'ch: 'c> Reader<'c, 'ch> {
             mate_distance,
         ) = self.read_mate(&mut bam_flags, cram_flags, &mut name)?;
 
-        let data = self.read_data()?;
+        let mut data = Vec::new();
+        self.read_data(&mut data)?;
 
         let (sequence, features, alignment_span_delta, mapping_quality, quality_scores) =
             if bam_flags.is_unmapped() {
@@ -382,7 +383,7 @@ impl<'c, 'ch: 'c> Reader<'c, 'ch> {
             })
     }
 
-    fn read_data(&mut self) -> io::Result<Vec<(Tag, Value<'c>)>> {
+    fn read_data(&mut self, data: &mut Vec<(Tag, Value<'c>)>) -> io::Result<()> {
         let tag_set_id = self.read_tag_set_id()?;
 
         let tag_set = self
@@ -390,7 +391,7 @@ impl<'c, 'ch: 'c> Reader<'c, 'ch> {
             .get(tag_set_id)
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "missing tag set"))?;
 
-        let mut data = Vec::with_capacity(tag_set.len());
+        data.reserve(tag_set.len());
 
         for field in tag_set {
             let value =
@@ -399,7 +400,7 @@ impl<'c, 'ch: 'c> Reader<'c, 'ch> {
             data.push((field.tag(), value));
         }
 
-        Ok(data)
+        Ok(())
     }
 
     fn read_tag_set_id(&mut self) -> io::Result<usize> {
