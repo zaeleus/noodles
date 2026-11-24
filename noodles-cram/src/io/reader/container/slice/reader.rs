@@ -97,6 +97,7 @@ impl<'c, 'ch: 'c> Reader<'c, 'ch> {
     pub(super) fn read_record(
         &mut self,
         data: &mut Vec<(Tag, Value<'c>)>,
+        features: &mut Vec<Feature<'c>>,
     ) -> io::Result<Record<'c>> {
         let id = self.id;
 
@@ -118,20 +119,18 @@ impl<'c, 'ch: 'c> Reader<'c, 'ch> {
 
         let data_range = self.read_data(data)?;
 
-        let (sequence, features, alignment_span_delta, mapping_quality, quality_scores) =
+        let (sequence, features_range, alignment_span_delta, mapping_quality, quality_scores) =
             if bam_flags.is_unmapped() {
                 let (sequence, quality_scores) =
                     self.read_unmapped_read(cram_flags, read_length)?;
-                (sequence, Vec::new(), 0, None, quality_scores)
+                (sequence, 0..0, 0, None, quality_scores)
             } else {
-                let mut features = Vec::new();
-
-                let (alignment_span_delta, mapping_quality, quality_scores) =
-                    self.read_mapped_read(cram_flags, read_length, &mut features)?;
+                let (features_range, alignment_span_delta, mapping_quality, quality_scores) =
+                    self.read_mapped_read(cram_flags, read_length, features)?;
 
                 (
                     Cow::from(&[]),
-                    features,
+                    features_range,
                     alignment_span_delta,
                     mapping_quality,
                     quality_scores,
@@ -161,7 +160,7 @@ impl<'c, 'ch: 'c> Reader<'c, 'ch> {
             mate_distance,
             data_range,
             sequence,
-            features,
+            features_range,
             mapping_quality,
             quality_scores,
         })
@@ -417,14 +416,16 @@ impl<'c, 'ch: 'c> Reader<'c, 'ch> {
             })
     }
 
+    #[expect(clippy::type_complexity)]
     fn read_mapped_read(
         &mut self,
         cram_flags: Flags,
         read_length: usize,
         features: &mut Vec<Feature<'c>>,
-    ) -> io::Result<(isize, Option<MappingQuality>, Cow<'c, [u8]>)> {
+    ) -> io::Result<(Range<usize>, isize, Option<MappingQuality>, Cow<'c, [u8]>)> {
         let feature_count = self.read_feature_count()?;
 
+        let features_start = features.len();
         features.reserve(feature_count);
 
         let mut prev_position = 0;
@@ -451,7 +452,12 @@ impl<'c, 'ch: 'c> Reader<'c, 'ch> {
             Cow::from(&[])
         };
 
-        Ok((alignment_span_delta, mapping_quality, quality_scores))
+        Ok((
+            features_start..features.len(),
+            alignment_span_delta,
+            mapping_quality,
+            quality_scores,
+        ))
     }
 
     fn read_feature_count(&mut self) -> io::Result<usize> {

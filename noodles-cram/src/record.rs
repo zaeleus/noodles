@@ -52,7 +52,7 @@ pub struct Record<'c> {
     pub(crate) mate_distance: Option<usize>,
     pub(crate) data: &'c [(Tag, Value<'c>)],
     pub(crate) sequence: Cow<'c, [u8]>,
-    pub(crate) features: Vec<Feature<'c>>,
+    pub(crate) features: &'c [Feature<'c>],
     pub(crate) mapping_quality: Option<MappingQuality>,
     pub(crate) quality_scores: Cow<'c, [u8]>,
 }
@@ -94,7 +94,7 @@ impl Default for Record<'_> {
             mate_distance: None,
             data: &[],
             sequence: Cow::from(&[]),
-            features: Vec::new(),
+            features: &[],
             mapping_quality: None,
             quality_scores: Cow::from(&[]),
         }
@@ -127,7 +127,7 @@ impl sam::alignment::Record for Record<'_> {
 
     fn cigar(&self) -> Box<dyn sam::alignment::record::Cigar + '_> {
         Box::new(Cigar::new(
-            &self.features,
+            self.features,
             self.bam_flags.is_unmapped(),
             self.read_length,
         ))
@@ -172,7 +172,7 @@ impl sam::alignment::Record for Record<'_> {
             Box::new(Sequence::new(
                 reference_sequence,
                 self.substitution_matrix,
-                &self.features,
+                self.features,
                 alignment_start,
                 self.read_length,
             ))
@@ -183,7 +183,7 @@ impl sam::alignment::Record for Record<'_> {
         if self.bam_flags.is_unmapped() || self.cram_flags.quality_scores_are_stored_as_array() {
             Box::new(Scores(&self.quality_scores[..]))
         } else {
-            Box::new(QualityScores::new(&self.features, self.read_length))
+            Box::new(QualityScores::new(self.features, self.read_length))
         }
     }
 

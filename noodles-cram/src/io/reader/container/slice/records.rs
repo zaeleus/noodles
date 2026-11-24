@@ -33,7 +33,7 @@ pub(super) struct Record<'c> {
     pub(crate) mate_distance: Option<usize>,
     pub(crate) data_range: Range<usize>,
     pub(crate) sequence: Cow<'c, [u8]>,
-    pub(crate) features: Vec<Feature<'c>>,
+    pub(crate) features_range: Range<usize>,
     pub(crate) mapping_quality: Option<MappingQuality>,
     pub(crate) quality_scores: Cow<'c, [u8]>,
 }
@@ -52,7 +52,11 @@ impl<'c> Record<'c> {
         })
     }
 
-    fn as_record<'a>(&'a self, data: &'a [(Tag, Value<'c>)]) -> crate::Record<'a> {
+    fn as_record<'a>(
+        &'a self,
+        data: &'a [(Tag, Value<'c>)],
+        features: &'a [Feature<'c>],
+    ) -> crate::Record<'a> {
         crate::Record {
             id: self.id,
             header: self.header,
@@ -73,7 +77,7 @@ impl<'c> Record<'c> {
             mate_distance: self.mate_distance,
             data: &data[self.data_range.clone()],
             sequence: Cow::Borrowed(&self.sequence[..]),
-            features: self.features.clone(),
+            features: &features[self.features_range.clone()],
             mapping_quality: self.mapping_quality,
             quality_scores: Cow::Borrowed(&self.quality_scores[..]),
         }
@@ -102,7 +106,7 @@ impl Default for Record<'_> {
             mate_distance: None,
             data_range: 0..0,
             sequence: Cow::from(&[]),
-            features: Vec::new(),
+            features_range: 0..0,
             mapping_quality: None,
             quality_scores: Cow::from(&[]),
         }
@@ -114,6 +118,7 @@ impl Default for Record<'_> {
 pub struct Records<'c> {
     pub(super) records: Vec<Record<'c>>,
     pub(super) data: Vec<(Tag, Value<'c>)>,
+    pub(super) features: Vec<Feature<'c>>,
 }
 
 impl<'c> Records<'c> {
@@ -132,6 +137,7 @@ impl<'c> Records<'c> {
         Iter {
             records: self.records.iter(),
             data: &self.data,
+            features: &self.features,
         }
     }
 }
@@ -148,13 +154,16 @@ impl<'a, 'c> IntoIterator for &'a Records<'c> {
 pub struct Iter<'a, 'c> {
     records: slice::Iter<'a, Record<'c>>,
     data: &'a [(Tag, Value<'c>)],
+    features: &'a [Feature<'c>],
 }
 
 impl<'a, 'c> Iterator for Iter<'a, 'c> {
     type Item = crate::Record<'a>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        self.records.next().map(|r| r.as_record(self.data))
+        self.records
+            .next()
+            .map(|r| r.as_record(self.data, self.features))
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {

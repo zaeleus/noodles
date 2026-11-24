@@ -136,12 +136,13 @@ impl<'c> Slice<'c> {
         let record_count = self.header.record_count();
         let mut records = Vec::with_capacity(record_count);
         let mut data = Vec::new();
+        let mut features = Vec::new();
 
         let mut last_reference_sequence = None;
         let mut has_mates = false;
 
         for _ in 0..record_count {
-            let mut record = reader.read_record(&mut data)?;
+            let mut record = reader.read_record(&mut data, &mut features)?;
 
             record.header = Some(header);
 
@@ -174,7 +175,11 @@ impl<'c> Slice<'c> {
             resolve_mates(&mut records)?;
         }
 
-        Ok(Records { records, data })
+        Ok(Records {
+            records,
+            data,
+            features,
+        })
     }
 }
 
