@@ -4,41 +4,51 @@ const LOW_READER_COUNT: usize = 64;
 const LOW_READER_COUNT_I32: i32 = LOW_READER_COUNT as i32;
 
 pub struct ExternalDataReaders<'c> {
-    low_readers: [Option<&'c [u8]>; LOW_READER_COUNT],
-    high_readers: Vec<(block::ContentId, &'c [u8])>,
+    readers: Vec<&'c [u8]>,
+    low_indices: [Option<usize>; LOW_READER_COUNT],
+    high_indices: Vec<(block::ContentId, usize)>,
 }
 
 impl<'c> ExternalDataReaders<'c> {
     pub fn new() -> Self {
         Self {
-            low_readers: [None; LOW_READER_COUNT],
-            high_readers: Vec::new(),
+            readers: Vec::new(),
+            low_indices: [None; LOW_READER_COUNT],
+            high_indices: Vec::new(),
         }
     }
 
     pub fn insert(&mut self, id: block::ContentId, reader: &'c [u8]) {
+        if let Some(i) = self.get_index_of(&id) {
+            self.readers[i] = reader;
+            return;
+        }
+
+        let i = self.readers.len();
+        self.readers.push(reader);
+
         match id {
-            i @ 0..LOW_READER_COUNT_I32 => {
-                self.low_readers[i as usize] = Some(reader);
+            j @ 0..LOW_READER_COUNT_I32 => {
+                self.low_indices[j as usize] = Some(i);
             }
             _ => {
-                if let Some((_, dst)) = self.high_readers.iter_mut().find(|(k, _)| *k == id) {
-                    *dst = reader;
-                } else {
-                    self.high_readers.push((id, reader));
-                }
+                self.high_indices.push((id, i));
             }
         }
     }
 
     pub fn get_mut(&mut self, id: &block::ContentId) -> Option<&mut &'c [u8]> {
+        self.get_index_of(id).map(|i| &mut self.readers[i])
+    }
+
+    fn get_index_of(&self, id: &block::ContentId) -> Option<usize> {
         match *id {
-            i @ 0..LOW_READER_COUNT_I32 => self.low_readers[i as usize].as_mut(),
+            i @ 0..LOW_READER_COUNT_I32 => self.low_indices[i as usize],
             _ => self
-                .high_readers
-                .iter_mut()
+                .high_indices
+                .iter()
                 .find(|(k, _)| k == id)
-                .map(|(_, reader)| reader),
+                .map(|(_, i)| *i),
         }
     }
 }
@@ -50,8 +60,9 @@ mod tests {
     #[test]
     fn test_new() {
         let readers = ExternalDataReaders::new();
-        assert!(readers.low_readers.iter().all(|reader| reader.is_none()));
-        assert!(readers.high_readers.is_empty());
+        assert!(readers.readers.is_empty());
+        assert!(readers.low_indices.iter().all(|i| i.is_none()));
+        assert!(readers.high_indices.is_empty());
     }
 
     #[test]
@@ -61,11 +72,13 @@ mod tests {
         readers.insert(0, b"z");
         readers.insert(0, b"a");
         readers.insert(LOW_READER_COUNT_I32 - 1, b"b");
+        readers.insert(LOW_READER_COUNT_I32, b"y");
         readers.insert(LOW_READER_COUNT_I32, b"c");
 
-        assert_eq!(readers.low_readers[0], Some(&b"a"[..]));
-        assert_eq!(readers.low_readers[63], Some(&b"b"[..]));
-        assert_eq!(readers.high_readers, [(64, &b"c"[..])]);
+        assert_eq!(readers.readers, [&b"a"[..], &b"b"[..], &b"c"[..]]);
+        assert_eq!(readers.low_indices[0], Some(0));
+        assert_eq!(readers.low_indices[63], Some(1));
+        assert_eq!(readers.high_indices, [(64, 2)]);
     }
 
     #[test]
@@ -77,7 +90,9 @@ mod tests {
         readers.insert(LOW_READER_COUNT_I32, b"c");
 
         assert_eq!(readers.get_mut(&0), Some(&mut &b"a"[..]));
+        assert!(readers.get_mut(&1).is_none());
         assert_eq!(readers.get_mut(&63), Some(&mut &b"b"[..]));
         assert_eq!(readers.get_mut(&64), Some(&mut &b"c"[..]));
+        assert!(readers.get_mut(&65).is_none());
     }
 }
