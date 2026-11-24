@@ -124,13 +124,19 @@ impl<'c> Slice<'c> {
             initial_id,
         )?;
 
-        let slice_reference_sequence = get_slice_reference_sequence(
+        let mut reference_sequences = if reference_sequence_context.is_many() {
+            ReferenceSequences::Many(Vec::new())
+        } else if let Some(sequence) = get_slice_reference_sequence(
             &reference_sequence_repository,
             header,
             compression_header,
             &self.header,
             external_data_srcs,
-        )?;
+        )? {
+            ReferenceSequences::One(sequence)
+        } else {
+            ReferenceSequences::None
+        };
 
         let preservation_map = compression_header.preservation_map();
         let substitution_matrix = preservation_map.substitution_matrix();
@@ -155,7 +161,6 @@ impl<'c> Slice<'c> {
             Vec::with_capacity(record_count)
         };
 
-        let mut last_reference_sequence = None;
         let mut has_mates = false;
 
         for _ in 0..record_count {
@@ -164,20 +169,23 @@ impl<'c> Slice<'c> {
             record.header = Some(header);
 
             if !record.bam_flags.is_unmapped() && !record.cram_flags.sequence_is_missing() {
-                record.reference_sequence = if reference_sequence_context.is_many() {
-                    let reference_sequence_id = record
-                        .reference_sequence_id
-                        .expect("invalid reference sequence ID");
+                record.reference_sequence_index = match &mut reference_sequences {
+                    ReferenceSequences::None => None,
+                    ReferenceSequences::One(_) => Some(0),
+                    ReferenceSequences::Many(sequences) => {
+                        let reference_sequence_id = record
+                            .reference_sequence_id
+                            .expect("invalid reference sequence ID");
 
-                    get_record_reference_sequence(
-                        &reference_sequence_repository,
-                        header,
-                        reference_sequence_id,
-                        &mut last_reference_sequence,
-                    )
-                    .map(Some)?
-                } else {
-                    slice_reference_sequence.clone()
+                        let i = get_record_reference_sequence_index(
+                            &reference_sequence_repository,
+                            header,
+                            reference_sequence_id,
+                            sequences,
+                        )?;
+
+                        Some(i)
+                    }
                 };
 
                 record.substitution_matrix = substitution_matrix;
@@ -194,6 +202,7 @@ impl<'c> Slice<'c> {
 
         Ok(Records {
             records,
+            reference_sequences,
             data,
             features,
         })
@@ -418,7 +427,36 @@ where
     })
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug)]
+enum ReferenceSequences<'c> {
+    None,
+    One(ReferenceSequence<'c>),
+    Many(Vec<(usize, Arc<fasta::record::Sequence>)>),
+}
+
+impl ReferenceSequences<'_> {
+    fn get(&self, i: usize) -> Option<crate::record::ReferenceSequence<'_>> {
+        match self {
+            Self::None => None,
+            Self::One(sequence) => {
+                if i == 0 {
+                    Some(sequence.as_slice())
+                } else {
+                    None
+                }
+            }
+            Self::Many(sequences) => {
+                sequences
+                    .get(i)
+                    .map(|(_, sequence)| crate::record::ReferenceSequence::External {
+                        sequence: (**sequence).as_ref(),
+                    })
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
 enum ReferenceSequence<'c> {
     Embedded {
         reference_start: Position,
@@ -430,7 +468,7 @@ enum ReferenceSequence<'c> {
 }
 
 impl ReferenceSequence<'_> {
-    fn as_record_reference_sequence(&self) -> crate::record::ReferenceSequence<'_> {
+    fn as_slice(&self) -> crate::record::ReferenceSequence<'_> {
         match self {
             Self::Embedded {
                 reference_start,
@@ -503,16 +541,23 @@ fn get_slice_reference_sequence<'c>(
     }
 }
 
-fn get_record_reference_sequence<'c>(
+fn get_record_reference_sequence_index(
     reference_sequence_repository: &fasta::Repository,
     header: &sam::Header,
     reference_sequence_id: usize,
-    last_reference_sequence: &mut Option<(usize, ReferenceSequence<'c>)>,
-) -> io::Result<ReferenceSequence<'c>> {
-    if let Some((id, sequence)) = last_reference_sequence
+    reference_sequences: &mut Vec<(usize, Arc<fasta::record::Sequence>)>,
+) -> io::Result<usize> {
+    if let Some((id, _)) = reference_sequences.last()
         && *id == reference_sequence_id
     {
-        return Ok(sequence.clone());
+        return Ok(reference_sequences.len() - 1);
+    }
+
+    if let Some(i) = reference_sequences
+        .iter()
+        .position(|(id, _)| *id == reference_sequence_id)
+    {
+        return Ok(i);
     }
 
     let reference_sequence_name = header
@@ -526,10 +571,10 @@ fn get_record_reference_sequence<'c>(
         .transpose()?
         .expect("invalid reference sequence name");
 
-    let reference_sequence = ReferenceSequence::External { sequence };
-    *last_reference_sequence = Some((reference_sequence_id, reference_sequence.clone()));
+    let i = reference_sequences.len();
+    reference_sequences.push((reference_sequence_id, sequence));
 
-    Ok(reference_sequence)
+    Ok(i)
 }
 
 fn validate_sequence(sequence: &[u8], expected_checksum: &[u8; 16]) -> io::Result<()> {

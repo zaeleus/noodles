@@ -138,7 +138,7 @@ impl<'c, 'ch: 'c> Reader<'c, 'ch> {
         Ok(Record {
             id,
             header: None,
-            reference_sequence: None,
+            reference_sequence_index: None,
             substitution_matrix: &SubstitutionMatrix::DEFAULT,
             bam_flags,
             cram_flags,

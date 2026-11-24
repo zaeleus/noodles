@@ -6,10 +6,9 @@ use noodles_sam::{
     alignment::record::{MappingQuality, data::field::Tag},
 };
 
-use super::record::Name;
+use super::{ReferenceSequences, record::Name};
 use crate::{
     container::compression_header::preservation_map::SubstitutionMatrix,
-    io::reader::container::slice::ReferenceSequence,
     record::{Feature, Flags, data::field::Value},
 };
 
@@ -17,7 +16,7 @@ use crate::{
 pub(super) struct Record<'c> {
     pub(crate) id: u64,
     pub(crate) header: Option<&'c sam::Header>,
-    pub(crate) reference_sequence: Option<ReferenceSequence<'c>>,
+    pub(crate) reference_sequence_index: Option<usize>,
     pub(crate) substitution_matrix: &'c SubstitutionMatrix,
     pub(crate) bam_flags: sam::alignment::record::Flags,
     pub(crate) cram_flags: Flags,
@@ -54,15 +53,17 @@ impl<'c> Record<'c> {
 
     fn as_record<'a>(
         &'a self,
+        reference_sequences: &'a ReferenceSequences<'c>,
         data: &'a [(Tag, Value<'c>)],
         features: &'a [Feature<'c>],
     ) -> crate::Record<'a> {
+        let reference_sequence = self
+            .reference_sequence_index
+            .and_then(|i| reference_sequences.get(i));
+
         crate::Record {
             header: self.header,
-            reference_sequence: self
-                .reference_sequence
-                .as_ref()
-                .map(|rs| rs.as_record_reference_sequence()),
+            reference_sequence,
             substitution_matrix: self.substitution_matrix,
             bam_flags: self.bam_flags,
             cram_flags: self.cram_flags,
@@ -89,7 +90,7 @@ impl Default for Record<'_> {
         Self {
             id: 0,
             header: None,
-            reference_sequence: None,
+            reference_sequence_index: None,
             substitution_matrix: &SubstitutionMatrix::DEFAULT,
             bam_flags: sam::alignment::record::Flags::UNMAPPED,
             cram_flags: Flags::default(),
@@ -116,6 +117,7 @@ impl Default for Record<'_> {
 #[derive(Debug)]
 pub struct Records<'c> {
     pub(super) records: Vec<Record<'c>>,
+    pub(super) reference_sequences: ReferenceSequences<'c>,
     pub(super) data: Vec<(Tag, Value<'c>)>,
     pub(super) features: Vec<Feature<'c>>,
 }
@@ -135,6 +137,7 @@ impl<'c> Records<'c> {
     pub fn iter(&self) -> Iter<'_, 'c> {
         Iter {
             records: self.records.iter(),
+            reference_sequences: &self.reference_sequences,
             data: &self.data,
             features: &self.features,
         }
@@ -152,6 +155,7 @@ impl<'a, 'c> IntoIterator for &'a Records<'c> {
 
 pub struct Iter<'a, 'c> {
     records: slice::Iter<'a, Record<'c>>,
+    reference_sequences: &'a ReferenceSequences<'c>,
     data: &'a [(Tag, Value<'c>)],
     features: &'a [Feature<'c>],
 }
@@ -162,7 +166,7 @@ impl<'a, 'c> Iterator for Iter<'a, 'c> {
     fn next(&mut self) -> Option<Self::Item> {
         self.records
             .next()
-            .map(|r| r.as_record(self.data, self.features))
+            .map(|r| r.as_record(self.reference_sequences, self.data, self.features))
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {
