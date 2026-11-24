@@ -5,11 +5,8 @@ pub use self::kind::Kind;
 
 use std::io;
 
-use self::codec::{Decode, Encode};
-use crate::io::{
-    BitReader, BitWriter, reader::container::slice::records::ExternalDataReaders,
-    writer::container::slice::records::ExternalDataWriters,
-};
+use self::codec::Encode;
+use crate::io::{BitWriter, writer::container::slice::records::ExternalDataWriters};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Encoding<C>(C);
@@ -21,19 +18,6 @@ impl<C> Encoding<C> {
 
     pub fn get(&self) -> &C {
         &self.0
-    }
-}
-
-impl<'de, C> Encoding<C>
-where
-    C: Decode<'de>,
-{
-    pub fn decode(
-        &self,
-        core_data_reader: &mut BitReader<'de>,
-        external_data_readers: &mut ExternalDataReaders<'de>,
-    ) -> io::Result<C::Value> {
-        self.get().decode(core_data_reader, external_data_readers)
     }
 }
 

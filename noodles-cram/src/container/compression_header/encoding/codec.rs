@@ -5,20 +5,7 @@ mod integer;
 use std::io;
 
 pub use self::{byte::Byte, byte_array::ByteArray, integer::Integer};
-use crate::io::{
-    BitReader, BitWriter, reader::container::slice::records::ExternalDataReaders,
-    writer::container::slice::records::ExternalDataWriters,
-};
-
-pub trait Decode<'de> {
-    type Value;
-
-    fn decode(
-        &self,
-        core_data_reader: &mut BitReader<'de>,
-        external_data_readers: &mut ExternalDataReaders<'de>,
-    ) -> io::Result<Self::Value>;
-}
+use crate::io::{BitWriter, writer::container::slice::records::ExternalDataWriters};
 
 pub trait Encode<'en> {
     type Value;

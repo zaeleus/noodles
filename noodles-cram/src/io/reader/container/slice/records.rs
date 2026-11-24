@@ -19,9 +19,7 @@ use crate::{
     container::{
         CompressionHeader, ReferenceSequenceContext, block,
         compression_header::{
-            Encoding,
             data_series_encodings::DataSeries,
-            encoding::codec::ByteArray,
             preservation_map::{SubstitutionMatrix, tag_sets},
         },
     },
@@ -58,7 +56,7 @@ pub struct Records<'c, 'ch: 'c> {
     records_have_names: bool,
     alignment_starts_are_deltas: bool,
     data_series_encodings: DataSeriesEncodings<'ch>,
-    resolved_tag_sets: Vec<Vec<(tag_sets::Key, &'ch Encoding<ByteArray>)>>,
+    resolved_tag_sets: Vec<Vec<data::Field<'ch>>>,
 }
 
 impl<'c, 'ch: 'c> Records<'c, 'ch> {
@@ -81,7 +79,7 @@ impl<'c, 'ch: 'c> Records<'c, 'ch> {
             &external_data_readers,
         );
 
-        let resolved_tag_sets = resolve_tag_sets(compression_header)?;
+        let resolved_tag_sets = resolve_tag_sets(compression_header, &external_data_readers)?;
 
         Ok(Self {
             core_data_reader,
@@ -394,12 +392,11 @@ impl<'c, 'ch: 'c> Records<'c, 'ch> {
 
         let mut data = Vec::with_capacity(tag_set.len());
 
-        for (key, encoding) in tag_set {
-            let value = encoding
-                .decode(&mut self.core_data_reader, &mut self.external_data_readers)
-                .and_then(|src| self::data::read_value(src, key.ty()))?;
+        for field in tag_set {
+            let value =
+                field.decode(&mut self.core_data_reader, &mut self.external_data_readers)?;
 
-            data.push((key.tag(), value));
+            data.push((field.tag(), value));
         }
 
         Ok(data)
@@ -695,10 +692,10 @@ impl<'c, 'ch: 'c> Records<'c, 'ch> {
     }
 }
 
-#[expect(clippy::type_complexity)]
-fn resolve_tag_sets(
-    compression_header: &CompressionHeader,
-) -> io::Result<Vec<Vec<(tag_sets::Key, &Encoding<ByteArray>)>>> {
+fn resolve_tag_sets<'ch>(
+    compression_header: &'ch CompressionHeader,
+    external_data_readers: &ExternalDataReaders<'_>,
+) -> io::Result<Vec<Vec<data::Field<'ch>>>> {
     compression_header
         .preservation_map()
         .tag_sets()
@@ -717,7 +714,7 @@ fn resolve_tag_sets(
                             )
                         })?;
 
-                    Ok((key, encoding))
+                    Ok(data::Field::resolve(key, encoding, external_data_readers))
                 })
                 .collect()
         })

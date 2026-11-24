@@ -37,10 +37,6 @@ impl<'c> ExternalDataReaders<'c> {
         }
     }
 
-    pub fn get_mut(&mut self, id: &block::ContentId) -> Option<&mut &'c [u8]> {
-        self.get_index_of(id).map(|i| &mut self.readers[i])
-    }
-
     pub fn get_index_of(&self, id: &block::ContentId) -> Option<usize> {
         match *id {
             i @ 0..LOW_READER_COUNT_I32 => self.low_indices[i as usize],
@@ -83,21 +79,6 @@ mod tests {
         assert_eq!(readers.low_indices[0], Some(0));
         assert_eq!(readers.low_indices[63], Some(1));
         assert_eq!(readers.high_indices, [(64, 2)]);
-    }
-
-    #[test]
-    fn test_get_mut() {
-        let mut readers = ExternalDataReaders::new();
-
-        readers.insert(0, b"a");
-        readers.insert(LOW_READER_COUNT_I32 - 1, b"b");
-        readers.insert(LOW_READER_COUNT_I32, b"c");
-
-        assert_eq!(readers.get_mut(&0), Some(&mut &b"a"[..]));
-        assert!(readers.get_mut(&1).is_none());
-        assert_eq!(readers.get_mut(&63), Some(&mut &b"b"[..]));
-        assert_eq!(readers.get_mut(&64), Some(&mut &b"c"[..]));
-        assert!(readers.get_mut(&65).is_none());
     }
 
     #[test]

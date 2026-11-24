@@ -38,7 +38,7 @@ impl<'ch> ByteArray<'ch> {
         }
     }
 
-    fn from_codec(
+    pub(crate) fn from_codec(
         codec: &'ch compression_header::encoding::codec::ByteArray,
         external_data_readers: &ExternalDataReaders<'_>,
     ) -> Self {

@@ -1,14 +1,255 @@
 use std::{borrow::Cow, io, ops::Range};
 
 use bstr::{BStr, ByteSlice};
-use noodles_sam::alignment::record::data::field::Type;
+use noodles_sam::alignment::record::data::field::{Tag, Type};
 
-use crate::record::data::field::{
-    Value,
-    value::{Array, array::Values},
+use super::ExternalDataReaders;
+use crate::{
+    container::compression_header::{
+        Encoding, encoding::codec::ByteArray, preservation_map::tag_sets,
+    },
+    io::BitReader,
+    record::data::field::{
+        Value,
+        value::{Array, array::Values},
+    },
 };
 
-pub(super) fn read_value(src: Cow<'_, [u8]>, ty: Type) -> io::Result<Value<'_>> {
+const NUL: u8 = 0x00;
+
+pub(super) struct Field<'ch> {
+    tag: Tag,
+    decoder: ValueDecoder<'ch>,
+}
+
+impl<'ch> Field<'ch> {
+    pub(super) fn resolve(
+        key: tag_sets::Key,
+        encoding: &'ch Encoding<ByteArray>,
+        external_data_readers: &ExternalDataReaders<'_>,
+    ) -> Self {
+        let encoding = super::codec::ByteArray::from_codec(encoding.get(), external_data_readers);
+
+        let decoder = match (key.ty(), encoding) {
+            (
+                Type::Character,
+                super::codec::ByteArray::ByteArrayLength {
+                    len_codec: super::codec::Integer::Constant(1),
+                    value_codec: super::codec::Byte::External(i),
+                },
+            ) => ValueDecoder::Character(i),
+            (
+                Type::Int8,
+                super::codec::ByteArray::ByteArrayLength {
+                    len_codec: super::codec::Integer::Constant(1),
+                    value_codec: super::codec::Byte::External(i),
+                },
+            ) => ValueDecoder::Int8(i),
+            (
+                Type::UInt8,
+                super::codec::ByteArray::ByteArrayLength {
+                    len_codec: super::codec::Integer::Constant(1),
+                    value_codec: super::codec::Byte::External(i),
+                },
+            ) => ValueDecoder::UInt8(i),
+            (
+                Type::Int16,
+                super::codec::ByteArray::ByteArrayLength {
+                    len_codec: super::codec::Integer::Constant(2),
+                    value_codec: super::codec::Byte::External(i),
+                },
+            ) => ValueDecoder::Int16(i),
+            (
+                Type::UInt16,
+                super::codec::ByteArray::ByteArrayLength {
+                    len_codec: super::codec::Integer::Constant(2),
+                    value_codec: super::codec::Byte::External(i),
+                },
+            ) => ValueDecoder::UInt16(i),
+            (
+                Type::Int32,
+                super::codec::ByteArray::ByteArrayLength {
+                    len_codec: super::codec::Integer::Constant(4),
+                    value_codec: super::codec::Byte::External(i),
+                },
+            ) => ValueDecoder::Int32(i),
+            (
+                Type::UInt32,
+                super::codec::ByteArray::ByteArrayLength {
+                    len_codec: super::codec::Integer::Constant(4),
+                    value_codec: super::codec::Byte::External(i),
+                },
+            ) => ValueDecoder::UInt32(i),
+            (
+                Type::Float,
+                super::codec::ByteArray::ByteArrayLength {
+                    len_codec: super::codec::Integer::Constant(4),
+                    value_codec: super::codec::Byte::External(i),
+                },
+            ) => ValueDecoder::Float(i),
+            (
+                Type::String,
+                super::codec::ByteArray::ByteArrayStop {
+                    stop_byte,
+                    reader_index,
+                },
+            ) => ValueDecoder::String {
+                stop_byte,
+                reader_index,
+            },
+            (
+                Type::Hex,
+                super::codec::ByteArray::ByteArrayStop {
+                    stop_byte,
+                    reader_index,
+                },
+            ) => ValueDecoder::Hex {
+                stop_byte,
+                reader_index,
+            },
+            (ty, encoding) => ValueDecoder::Generic { ty, encoding },
+        };
+
+        Self {
+            tag: key.tag(),
+            decoder,
+        }
+    }
+
+    pub(super) fn tag(&self) -> Tag {
+        self.tag
+    }
+
+    pub(super) fn decode<'de>(
+        &self,
+        core_data_reader: &mut BitReader<'de>,
+        external_data_readers: &mut ExternalDataReaders<'de>,
+    ) -> io::Result<Value<'de>> {
+        self.decoder.decode(core_data_reader, external_data_readers)
+    }
+}
+
+#[derive(Clone, Copy)]
+enum ValueDecoder<'ch> {
+    Character(usize),
+    Int8(usize),
+    UInt8(usize),
+    Int16(usize),
+    UInt16(usize),
+    Int32(usize),
+    UInt32(usize),
+    Float(usize),
+    String {
+        stop_byte: u8,
+        reader_index: usize,
+    },
+    Hex {
+        stop_byte: u8,
+        reader_index: usize,
+    },
+    Generic {
+        ty: Type,
+        encoding: super::codec::ByteArray<'ch>,
+    },
+}
+
+impl ValueDecoder<'_> {
+    fn decode<'de>(
+        self,
+        core_data_reader: &mut BitReader<'de>,
+        external_data_readers: &mut ExternalDataReaders<'de>,
+    ) -> io::Result<Value<'de>> {
+        match self {
+            ValueDecoder::Character(i) => {
+                let src = external_data_readers.get_index_mut(i);
+                get_u8(src).map(Value::Character)
+            }
+            ValueDecoder::Int8(i) => {
+                let src = external_data_readers.get_index_mut(i);
+                get_u8(src).map(|n| Value::Int8(n as i8))
+            }
+            ValueDecoder::UInt8(i) => {
+                let src = external_data_readers.get_index_mut(i);
+                get_u8(src).map(Value::UInt8)
+            }
+            ValueDecoder::Int16(i) => {
+                let src = external_data_readers.get_index_mut(i);
+                get_u16_le(src).map(|n| Value::Int16(n as i16))
+            }
+            ValueDecoder::UInt16(i) => {
+                let src = external_data_readers.get_index_mut(i);
+                get_u16_le(src).map(Value::UInt16)
+            }
+            ValueDecoder::Int32(i) => {
+                let src = external_data_readers.get_index_mut(i);
+                get_u32_le(src).map(|n| Value::Int32(n as i32))
+            }
+            ValueDecoder::UInt32(i) => {
+                let src = external_data_readers.get_index_mut(i);
+                get_u32_le(src).map(Value::UInt32)
+            }
+            ValueDecoder::Float(i) => {
+                let src = external_data_readers.get_index_mut(i);
+                get_f32_le(src).map(Value::Float)
+            }
+            ValueDecoder::String {
+                stop_byte,
+                reader_index,
+            } => {
+                let src = external_data_readers.get_index_mut(reader_index);
+                get_string(src, stop_byte).map(Value::String)
+            }
+            ValueDecoder::Hex {
+                stop_byte,
+                reader_index,
+            } => {
+                let src = external_data_readers.get_index_mut(reader_index);
+                get_string(src, stop_byte).map(Value::Hex)
+            }
+            ValueDecoder::Generic { ty, encoding } => encoding
+                .decode(core_data_reader, external_data_readers)
+                .and_then(|src| read_value(src, ty)),
+        }
+    }
+}
+
+fn get_u8(src: &mut &[u8]) -> io::Result<u8> {
+    src.split_off_first().copied().ok_or_else(unexpected_eof)
+}
+
+fn get_u16_le(src: &mut &[u8]) -> io::Result<u16> {
+    let (buf, rest) = src.split_first_chunk().ok_or_else(unexpected_eof)?;
+    *src = rest;
+    Ok(u16::from_le_bytes(*buf))
+}
+
+fn get_u32_le(src: &mut &[u8]) -> io::Result<u32> {
+    let (buf, rest) = src.split_first_chunk().ok_or_else(unexpected_eof)?;
+    *src = rest;
+    Ok(u32::from_le_bytes(*buf))
+}
+
+fn get_f32_le(src: &mut &[u8]) -> io::Result<f32> {
+    let (buf, rest) = src.split_first_chunk().ok_or_else(unexpected_eof)?;
+    *src = rest;
+    Ok(f32::from_le_bytes(*buf))
+}
+
+fn get_string<'de>(src: &mut &'de [u8], stop_byte: u8) -> io::Result<Cow<'de, BStr>> {
+    let i = src
+        .as_bstr()
+        .find_byte(stop_byte)
+        .ok_or_else(unexpected_eof)?;
+
+    let (buf, rest) = src.split_at(i);
+    *src = &rest[1..];
+
+    buf.strip_suffix(&[NUL])
+        .map(|s| Cow::from(s.as_bstr()))
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "missing NUL terminator"))
+}
+
+fn read_value(src: Cow<'_, [u8]>, ty: Type) -> io::Result<Value<'_>> {
     match ty {
         Type::Character => read_u8(&src).map(Value::Character),
         Type::Int8 => read_u8(&src).map(|n| Value::Int8(n as i8)),
@@ -50,8 +291,6 @@ fn read_f32_le(src: &[u8]) -> io::Result<f32> {
 }
 
 fn read_string(src: Cow<'_, [u8]>) -> io::Result<Cow<'_, BStr>> {
-    const NUL: u8 = 0x00;
-
     match src {
         Cow::Borrowed(s) => s
             .strip_suffix(&[NUL])
@@ -98,6 +337,10 @@ fn read_array(src: Cow<'_, [u8]>) -> io::Result<Array<'_>> {
             "invalid subtype",
         )),
     }
+}
+
+fn unexpected_eof() -> io::Error {
+    io::Error::from(io::ErrorKind::UnexpectedEof)
 }
 
 #[cfg(test)]
