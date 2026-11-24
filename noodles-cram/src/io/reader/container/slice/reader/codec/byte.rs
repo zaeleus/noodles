@@ -7,7 +7,7 @@ use crate::{
         compression_header::{self, Encoding, data_series_encodings::DataSeries},
     },
     huffman::CanonicalHuffmanDecoder,
-    io::{BitReader, reader::container::slice::records::ExternalDataReaders},
+    io::{BitReader, reader::container::slice::reader::ExternalDataReaders},
 };
 
 #[derive(Clone, Copy)]

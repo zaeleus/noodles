@@ -9,7 +9,7 @@ use crate::{
     huffman::CanonicalHuffmanDecoder,
     io::{
         BitReader,
-        reader::{container::slice::records::ExternalDataReaders, num::read_itf8},
+        reader::{container::slice::reader::ExternalDataReaders, num::read_itf8},
     },
 };
 

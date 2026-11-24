@@ -1,5 +1,5 @@
 mod header;
-pub mod records;
+pub mod reader;
 
 use std::{borrow::Cow, io, iter, sync::Arc};
 
@@ -9,7 +9,7 @@ use noodles_sam as sam;
 
 use self::{
     header::read_header,
-    records::{ExternalDataReaders, Records},
+    reader::{ExternalDataReaders, Reader},
 };
 use super::read_block_as;
 use crate::{
@@ -112,7 +112,7 @@ impl<'c> Slice<'c> {
         let reference_sequence_context = self.header.reference_sequence_context();
         let initial_id = self.header.record_counter();
 
-        let mut reader = Records::new(
+        let mut reader = Reader::new(
             compression_header,
             core_data_reader,
             external_data_readers,

@@ -47,7 +47,7 @@ impl fmt::Display for ReadRecordError {
     }
 }
 
-pub struct Records<'c, 'ch: 'c> {
+pub struct Reader<'c, 'ch: 'c> {
     core_data_reader: BitReader<'c>,
     external_data_readers: ExternalDataReaders<'c>,
     reference_sequence_context: ReferenceSequenceContext,
@@ -59,7 +59,7 @@ pub struct Records<'c, 'ch: 'c> {
     resolved_tag_sets: Vec<Vec<data::Field<'ch>>>,
 }
 
-impl<'c, 'ch: 'c> Records<'c, 'ch> {
+impl<'c, 'ch: 'c> Reader<'c, 'ch> {
     pub fn new(
         compression_header: &'ch CompressionHeader,
         core_data_reader: BitReader<'c>,
