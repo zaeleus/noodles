@@ -1,6 +1,6 @@
 use std::{borrow::Cow, io};
 
-use super::{missing_data_series_encoding, missing_external_block};
+use super::{missing_data_series_encoding, missing_external_block, unexpected_eof};
 use crate::{
     container::{
         block,
@@ -11,7 +11,7 @@ use crate::{
 };
 
 #[derive(Clone, Copy)]
-enum Byte<'ch> {
+pub(crate) enum Byte<'ch> {
     External(usize),
     Constant(u8),
     Huffman(&'ch CanonicalHuffmanDecoder),
@@ -31,7 +31,7 @@ impl<'ch> Byte<'ch> {
         }
     }
 
-    fn from_codec(
+    pub(super) fn from_codec(
         codec: &'ch compression_header::encoding::codec::Byte,
         external_data_readers: &ExternalDataReaders<'_>,
     ) -> Self {
@@ -51,7 +51,7 @@ impl<'ch> Byte<'ch> {
         }
     }
 
-    fn decode<'de>(
+    pub(super) fn decode<'de>(
         self,
         core_data_reader: &mut BitReader<'de>,
         external_data_readers: &mut ExternalDataReaders<'de>,
@@ -69,7 +69,7 @@ impl<'ch> Byte<'ch> {
         }
     }
 
-    fn decode_take<'de>(
+    pub(super) fn decode_take<'de>(
         self,
         core_data_reader: &mut BitReader<'de>,
         external_data_readers: &mut ExternalDataReaders<'de>,
@@ -90,10 +90,6 @@ impl<'ch> Byte<'ch> {
             Self::MissingExternalBlock(id) => Err(missing_external_block(id)),
         }
     }
-}
-
-fn unexpected_eof() -> io::Error {
-    io::Error::from(io::ErrorKind::UnexpectedEof)
 }
 
 #[cfg(test)]

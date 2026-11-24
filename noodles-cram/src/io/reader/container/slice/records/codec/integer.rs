@@ -14,7 +14,7 @@ use crate::{
 };
 
 #[derive(Clone, Copy)]
-enum Integer<'ch> {
+pub(crate) enum Integer<'ch> {
     External(usize),
     Constant(i32),
     Huffman(&'ch CanonicalHuffmanDecoder),
@@ -37,7 +37,7 @@ impl<'ch> Integer<'ch> {
         }
     }
 
-    fn from_codec(
+    pub(super) fn from_codec(
         codec: &'ch compression_header::encoding::codec::Integer,
         external_data_readers: &ExternalDataReaders<'_>,
     ) -> Self {
@@ -65,7 +65,7 @@ impl<'ch> Integer<'ch> {
         }
     }
 
-    fn decode<'de>(
+    pub(super) fn decode<'de>(
         self,
         core_data_reader: &mut BitReader<'de>,
         external_data_readers: &mut ExternalDataReaders<'de>,
