@@ -403,7 +403,7 @@ where
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum ReferenceSequence<'c> {
+enum ReferenceSequence<'c> {
     Embedded {
         reference_start: Position,
         sequence: &'c [u8],
@@ -411,6 +411,23 @@ pub(crate) enum ReferenceSequence<'c> {
     External {
         sequence: Arc<fasta::record::Sequence>,
     },
+}
+
+impl ReferenceSequence<'_> {
+    fn as_record_reference_sequence(&self) -> crate::record::ReferenceSequence<'_> {
+        match self {
+            Self::Embedded {
+                reference_start,
+                sequence,
+            } => crate::record::ReferenceSequence::Embedded {
+                reference_start: *reference_start,
+                sequence,
+            },
+            Self::External { sequence } => crate::record::ReferenceSequence::External {
+                sequence: (**sequence).as_ref(),
+            },
+        }
+    }
 }
 
 fn get_slice_reference_sequence<'c>(

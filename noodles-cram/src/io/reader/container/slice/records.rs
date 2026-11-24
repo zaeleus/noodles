@@ -61,7 +61,10 @@ impl<'c> Record<'c> {
         crate::Record {
             id: self.id,
             header: self.header,
-            reference_sequence: self.reference_sequence.clone(),
+            reference_sequence: self
+                .reference_sequence
+                .as_ref()
+                .map(|rs| rs.as_record_reference_sequence()),
             substitution_matrix: self.substitution_matrix,
             bam_flags: self.bam_flags,
             cram_flags: self.cram_flags,

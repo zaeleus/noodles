@@ -24,10 +24,18 @@ use self::{
     sequence::Sequence,
 };
 pub(crate) use self::{feature::Feature, flags::Flags, mate_flags::MateFlags};
-use crate::{
-    container::compression_header::preservation_map::SubstitutionMatrix,
-    io::reader::container::slice::ReferenceSequence,
-};
+use crate::container::compression_header::preservation_map::SubstitutionMatrix;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ReferenceSequence<'c> {
+    Embedded {
+        reference_start: Position,
+        sequence: &'c [u8],
+    },
+    External {
+        sequence: &'c [u8],
+    },
+}
 
 /// A CRAM record.
 #[derive(Clone, Debug, PartialEq)]
@@ -163,7 +171,7 @@ impl sam::alignment::Record for Record<'_> {
                     (Some(*sequence), offset_alignment_start)
                 }
                 Some(ReferenceSequence::External { sequence, .. }) => {
-                    (Some((**sequence).as_ref()), self.alignment_start.unwrap())
+                    (Some(*sequence), self.alignment_start.unwrap())
                 }
                 None => (None, Position::MIN),
             };
