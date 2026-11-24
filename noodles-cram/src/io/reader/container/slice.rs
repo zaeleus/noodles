@@ -132,12 +132,28 @@ impl<'c> Slice<'c> {
             external_data_srcs,
         )?;
 
-        let substitution_matrix = compression_header.preservation_map().substitution_matrix();
+        let preservation_map = compression_header.preservation_map();
+        let substitution_matrix = preservation_map.substitution_matrix();
 
         let record_count = self.header.record_count();
         let mut records = Vec::with_capacity(record_count);
-        let mut data = Vec::new();
-        let mut features = Vec::new();
+
+        let has_tags = preservation_map
+            .tag_sets()
+            .iter()
+            .any(|set| !set.is_empty());
+
+        let mut data = if has_tags {
+            Vec::with_capacity(record_count)
+        } else {
+            Vec::new()
+        };
+
+        let mut features = if matches!(reference_sequence_context, ReferenceSequenceContext::None) {
+            Vec::new()
+        } else {
+            Vec::with_capacity(record_count)
+        };
 
         let mut last_reference_sequence = None;
         let mut has_mates = false;
