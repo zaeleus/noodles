@@ -266,16 +266,14 @@ impl<'c> sam::alignment::record::Data<'c> for EmptyData<'c> {
 }
 
 pub(crate) fn calculate_alignment_span(read_length: usize, features: &[Feature]) -> usize {
-    features
+    let delta = features
         .iter()
-        .fold(read_length, |alignment_span, feature| match feature {
-            Feature::Insertion { bases, .. } => alignment_span - bases.len(),
-            Feature::InsertBase { .. } => alignment_span - 1,
-            Feature::Deletion { len, .. } => alignment_span + len,
-            Feature::ReferenceSkip { len, .. } => alignment_span + len,
-            Feature::SoftClip { bases, .. } => alignment_span - bases.len(),
-            _ => alignment_span,
-        })
+        .map(|feature| feature.alignment_span_delta())
+        .sum();
+
+    read_length
+        .checked_add_signed(delta)
+        .expect("invalid alignment span")
 }
 
 #[cfg(test)]

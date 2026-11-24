@@ -76,6 +76,15 @@ impl Feature<'_> {
             Self::HardClip { position, .. } => *position,
         }
     }
+
+    pub(crate) fn alignment_span_delta(&self) -> isize {
+        match self {
+            Self::Insertion { bases, .. } | Self::SoftClip { bases, .. } => -(bases.len() as isize),
+            Self::InsertBase { .. } => -1,
+            Self::Deletion { len, .. } | Self::ReferenceSkip { len, .. } => *len as isize,
+            _ => 0,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -154,5 +163,88 @@ mod tests {
         );
         assert_eq!(Feature::Padding { position, len: 0 }.position(), position);
         assert_eq!(Feature::HardClip { position, len: 0 }.position(), position);
+    }
+
+    #[test]
+    fn test_alignment_span_delta() {
+        let position = Position::MIN;
+
+        assert_eq!(
+            Feature::Bases {
+                position,
+                bases: Cow::from(b"ACGT")
+            }
+            .alignment_span_delta(),
+            0
+        );
+        assert_eq!(
+            Feature::Scores {
+                position,
+                quality_scores: Cow::from(b"NDLS")
+            }
+            .alignment_span_delta(),
+            0
+        );
+        assert_eq!(
+            Feature::ReadBase {
+                position,
+                base: b'N',
+                quality_score: 0
+            }
+            .alignment_span_delta(),
+            0
+        );
+        assert_eq!(
+            Feature::Substitution { position, code: 0 }.alignment_span_delta(),
+            0
+        );
+        assert_eq!(
+            Feature::Insertion {
+                position,
+                bases: Cow::from(b"AC")
+            }
+            .alignment_span_delta(),
+            -2
+        );
+        assert_eq!(
+            Feature::Deletion { position, len: 3 }.alignment_span_delta(),
+            3
+        );
+        assert_eq!(
+            Feature::InsertBase {
+                position,
+                base: b'G'
+            }
+            .alignment_span_delta(),
+            -1
+        );
+        assert_eq!(
+            Feature::QualityScore {
+                position,
+                quality_score: 0
+            }
+            .alignment_span_delta(),
+            0
+        );
+        assert_eq!(
+            Feature::ReferenceSkip { position, len: 5 }.alignment_span_delta(),
+            5
+        );
+        assert_eq!(
+            Feature::SoftClip {
+                position,
+                bases: Cow::from(b"ACGT")
+            }
+            .alignment_span_delta(),
+            -4
+        );
+        assert_eq!(
+            Feature::Padding { position, len: 2 }.alignment_span_delta(),
+            0
+        );
+        assert_eq!(
+            Feature::HardClip { position, len: 4 }.alignment_span_delta(),
+            0
+        );
     }
 }
