@@ -124,8 +124,10 @@ impl<'c, 'ch: 'c> Reader<'c, 'ch> {
                     self.read_unmapped_read(cram_flags, read_length)?;
                 (sequence, Vec::new(), 0, None, quality_scores)
             } else {
-                let (features, alignment_span_delta, mapping_quality, quality_scores) =
-                    self.read_mapped_read(cram_flags, read_length)?;
+                let mut features = Vec::new();
+
+                let (alignment_span_delta, mapping_quality, quality_scores) =
+                    self.read_mapped_read(cram_flags, read_length, &mut features)?;
 
                 (
                     Cow::from(&[]),
@@ -415,19 +417,15 @@ impl<'c, 'ch: 'c> Reader<'c, 'ch> {
             })
     }
 
-    #[expect(clippy::type_complexity)]
     fn read_mapped_read(
         &mut self,
         cram_flags: Flags,
         read_length: usize,
-    ) -> io::Result<(
-        Vec<Feature<'c>>,
-        isize,
-        Option<MappingQuality>,
-        Cow<'c, [u8]>,
-    )> {
+        features: &mut Vec<Feature<'c>>,
+    ) -> io::Result<(isize, Option<MappingQuality>, Cow<'c, [u8]>)> {
         let feature_count = self.read_feature_count()?;
-        let mut features = Vec::with_capacity(feature_count);
+
+        features.reserve(feature_count);
 
         let mut prev_position = 0;
         let mut alignment_span_delta: isize = 0;
@@ -453,12 +451,7 @@ impl<'c, 'ch: 'c> Reader<'c, 'ch> {
             Cow::from(&[])
         };
 
-        Ok((
-            features,
-            alignment_span_delta,
-            mapping_quality,
-            quality_scores,
-        ))
+        Ok((alignment_span_delta, mapping_quality, quality_scores))
     }
 
     fn read_feature_count(&mut self) -> io::Result<usize> {
