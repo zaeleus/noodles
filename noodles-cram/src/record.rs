@@ -50,7 +50,7 @@ pub struct Record<'c> {
     pub(crate) template_length: i32,
     pub(crate) mate_distance: Option<usize>,
     pub(crate) data: &'c [(Tag, Value<'c>)],
-    pub(crate) sequence: Cow<'c, [u8]>,
+    pub(crate) sequence: &'c [u8],
     pub(crate) features: &'c [Feature<'c>],
     pub(crate) mapping_quality: Option<MappingQuality>,
     pub(crate) quality_scores: Cow<'c, [u8]>,
@@ -92,7 +92,7 @@ impl Default for Record<'_> {
             template_length: 0,
             mate_distance: None,
             data: &[],
-            sequence: Cow::from(&[]),
+            sequence: &[],
             features: &[],
             mapping_quality: None,
             quality_scores: Cow::from(&[]),
@@ -149,7 +149,7 @@ impl sam::alignment::Record for Record<'_> {
 
     fn sequence(&self) -> Box<dyn sam::alignment::record::Sequence + '_> {
         if self.bam_flags.is_unmapped() || self.cram_flags.sequence_is_missing() {
-            Box::new(Bases(&self.sequence[..]))
+            Box::new(Bases(self.sequence))
         } else {
             let (reference_sequence, alignment_start) = match self.reference_sequence.as_ref() {
                 Some(ReferenceSequence::Embedded {

@@ -77,7 +77,7 @@ impl<'c> Record<'c> {
             template_length: self.template_length,
             mate_distance: self.mate_distance,
             data: &data[self.data_range.clone()],
-            sequence: Cow::Borrowed(&self.sequence[..]),
+            sequence: &self.sequence,
             features: &features[self.features_range.clone()],
             mapping_quality: self.mapping_quality,
             quality_scores: Cow::Borrowed(&self.quality_scores[..]),
