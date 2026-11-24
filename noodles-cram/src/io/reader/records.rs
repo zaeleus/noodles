@@ -58,7 +58,7 @@ where
                     )
                     .and_then(|records| {
                         records
-                            .into_iter()
+                            .iter()
                             .map(|record| {
                                 sam::alignment::RecordBuf::try_from_alignment_record(
                                     self.header,

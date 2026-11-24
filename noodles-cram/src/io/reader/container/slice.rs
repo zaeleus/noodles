@@ -1,5 +1,6 @@
 mod header;
 pub mod reader;
+mod records;
 
 use std::{borrow::Cow, io, iter, sync::Arc};
 
@@ -7,13 +8,15 @@ use noodles_core::Position;
 use noodles_fasta as fasta;
 use noodles_sam as sam;
 
+pub use self::records::Records;
 use self::{
     header::read_header,
     reader::{ExternalDataReaders, Reader},
+    records::Record,
 };
 use super::read_block_as;
 use crate::{
-    Record, calculate_normalized_sequence_digest,
+    calculate_normalized_sequence_digest,
     container::{
         CompressionHeader, ReferenceSequenceContext,
         block::{self, ContentType},
@@ -100,7 +103,7 @@ impl<'c> Slice<'c> {
         compression_header: &'ch CompressionHeader,
         core_data_src: &'c [u8],
         external_data_srcs: &'c [(block::ContentId, Cow<'c, [u8]>)],
-    ) -> io::Result<Vec<Record<'c>>> {
+    ) -> io::Result<Records<'c>> {
         let core_data_reader = BitReader::new(core_data_src);
 
         let mut external_data_readers = ExternalDataReaders::new();
@@ -132,12 +135,13 @@ impl<'c> Slice<'c> {
 
         let record_count = self.header.record_count();
         let mut records = Vec::with_capacity(record_count);
+        let mut data = Vec::new();
 
         let mut last_reference_sequence = None;
         let mut has_mates = false;
 
         for _ in 0..record_count {
-            let mut record = reader.read_record()?;
+            let mut record = reader.read_record(&mut data)?;
 
             record.header = Some(header);
 
@@ -170,7 +174,7 @@ impl<'c> Slice<'c> {
             resolve_mates(&mut records)?;
         }
 
-        Ok(records)
+        Ok(Records { records, data })
     }
 }
 
@@ -507,7 +511,6 @@ fn validate_sequence(sequence: &[u8], expected_checksum: &[u8; 16]) -> io::Resul
 #[cfg(test)]
 mod tests {
     use bstr::ByteSlice;
-    use sam::alignment::Record as _;
 
     use super::*;
     use crate::record::Flags;
@@ -581,7 +584,10 @@ mod tests {
 
         let name_1 = b"1".as_bstr();
 
-        assert_eq!(records[0].name(), Some(name_1));
+        assert_eq!(
+            records[0].name.as_ref().map(|n| n.as_ref().as_bstr()),
+            Some(name_1)
+        );
         assert_eq!(
             records[0].mate_reference_sequence_id,
             records[1].reference_sequence_id
@@ -589,7 +595,10 @@ mod tests {
         assert_eq!(records[0].mate_alignment_start, records[1].alignment_start);
         assert_eq!(records[0].template_length, 12);
 
-        assert_eq!(records[1].name(), Some(name_1));
+        assert_eq!(
+            records[1].name.as_ref().map(|n| n.as_ref().as_bstr()),
+            Some(name_1)
+        );
         assert_eq!(
             records[1].mate_reference_sequence_id,
             records[3].reference_sequence_id
@@ -598,9 +607,15 @@ mod tests {
         assert_eq!(records[1].template_length, -12);
 
         let name_3 = b"3".as_bstr();
-        assert_eq!(records[2].name(), Some(name_3));
+        assert_eq!(
+            records[2].name.as_ref().map(|n| n.as_ref().as_bstr()),
+            Some(name_3)
+        );
 
-        assert_eq!(records[3].name(), Some(name_1));
+        assert_eq!(
+            records[3].name.as_ref().map(|n| n.as_ref().as_bstr()),
+            Some(name_1)
+        );
         assert_eq!(
             records[3].mate_reference_sequence_id,
             records[0].reference_sequence_id
@@ -610,7 +625,10 @@ mod tests {
 
         let name_5 = b"5".as_bstr();
 
-        assert_eq!(records[4].name(), Some(name_5));
+        assert_eq!(
+            records[4].name.as_ref().map(|n| n.as_ref().as_bstr()),
+            Some(name_5)
+        );
         assert_eq!(
             records[4].mate_reference_sequence_id,
             records[5].reference_sequence_id
@@ -618,7 +636,10 @@ mod tests {
         assert_eq!(records[4].mate_alignment_start, records[5].alignment_start);
         assert_eq!(records[4].template_length, -12);
 
-        assert_eq!(records[5].name(), Some(name_5));
+        assert_eq!(
+            records[5].name.as_ref().map(|n| n.as_ref().as_bstr()),
+            Some(name_5)
+        );
         assert_eq!(
             records[5].mate_reference_sequence_id,
             records[6].reference_sequence_id
@@ -626,7 +647,10 @@ mod tests {
         assert_eq!(records[5].mate_alignment_start, records[6].alignment_start);
         assert_eq!(records[5].template_length, 12);
 
-        assert_eq!(records[6].name(), Some(name_5));
+        assert_eq!(
+            records[6].name.as_ref().map(|n| n.as_ref().as_bstr()),
+            Some(name_5)
+        );
         assert_eq!(
             records[6].mate_reference_sequence_id,
             records[4].reference_sequence_id

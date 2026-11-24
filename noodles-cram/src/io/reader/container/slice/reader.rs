@@ -5,7 +5,7 @@ mod external_data_readers;
 
 pub use external_data_readers::ExternalDataReaders;
 
-use std::{borrow::Cow, error, fmt, io};
+use std::{borrow::Cow, error, fmt, io, ops::Range};
 
 use noodles_core::Position;
 use noodles_sam::{
@@ -14,8 +14,8 @@ use noodles_sam::{
 };
 
 use self::data_series_encodings::DataSeriesEncodings;
+use super::records::Record;
 use crate::{
-    Record,
     container::{
         CompressionHeader, ReferenceSequenceContext, block,
         compression_header::{
@@ -94,7 +94,10 @@ impl<'c, 'ch: 'c> Reader<'c, 'ch> {
         })
     }
 
-    pub fn read_record(&mut self) -> io::Result<Record<'c>> {
+    pub(super) fn read_record(
+        &mut self,
+        data: &mut Vec<(Tag, Value<'c>)>,
+    ) -> io::Result<Record<'c>> {
         let id = self.id;
 
         let mut bam_flags = self.read_bam_flags()?;
@@ -113,8 +116,7 @@ impl<'c, 'ch: 'c> Reader<'c, 'ch> {
             mate_distance,
         ) = self.read_mate(&mut bam_flags, cram_flags, &mut name)?;
 
-        let mut data = Vec::new();
-        self.read_data(&mut data)?;
+        let data_range = self.read_data(data)?;
 
         let (sequence, features, alignment_span_delta, mapping_quality, quality_scores) =
             if bam_flags.is_unmapped() {
@@ -155,7 +157,7 @@ impl<'c, 'ch: 'c> Reader<'c, 'ch> {
             mate_alignment_start,
             template_length,
             mate_distance,
-            data,
+            data_range,
             sequence,
             features,
             mapping_quality,
@@ -383,7 +385,7 @@ impl<'c, 'ch: 'c> Reader<'c, 'ch> {
             })
     }
 
-    fn read_data(&mut self, data: &mut Vec<(Tag, Value<'c>)>) -> io::Result<()> {
+    fn read_data(&mut self, data: &mut Vec<(Tag, Value<'c>)>) -> io::Result<Range<usize>> {
         let tag_set_id = self.read_tag_set_id()?;
 
         let tag_set = self
@@ -391,6 +393,7 @@ impl<'c, 'ch: 'c> Reader<'c, 'ch> {
             .get(tag_set_id)
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "missing tag set"))?;
 
+        let start = data.len();
         data.reserve(tag_set.len());
 
         for field in tag_set {
@@ -400,7 +403,7 @@ impl<'c, 'ch: 'c> Reader<'c, 'ch> {
             data.push((field.tag(), value));
         }
 
-        Ok(())
+        Ok(start..data.len())
     }
 
     fn read_tag_set_id(&mut self) -> io::Result<usize> {

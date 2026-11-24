@@ -133,13 +133,15 @@ fn push_index_records_for_multi_reference_slice(
 
     let (core_data_src, external_data_srcs) = slice.decode_blocks()?;
 
-    for record in slice.records(
+    let records = slice.records(
         fasta::Repository::default(), // TODO
         header,
         compression_header,
         &core_data_src,
         &external_data_srcs,
-    )? {
+    )?;
+
+    for record in &records {
         let range = reference_sequence_ids
             .entry(record.reference_sequence_id)
             .or_default();

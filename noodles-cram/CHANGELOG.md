@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Changed
+
+  * cram/io/reader/container/slice: Return wrapper for slice records (`Records`).
+
+    This replaces the format record list (`Vec<Record<'c>>`).
+
 ### Fixed
 
   * cram/io/writer/record/convert: Filter read group from data ([#440]).

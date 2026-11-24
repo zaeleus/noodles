@@ -78,18 +78,17 @@ where
 
             let (core_data_src, external_data_srcs) = slice.decode_blocks()?;
 
-            let record_bufs = slice
-                .records(
-                    reference_sequence_repository.clone(),
-                    header,
-                    &compression_header,
-                    &core_data_src,
-                    &external_data_srcs,
-                )?
-                .into_iter()
-                .map(|record| {
-                    sam::alignment::RecordBuf::try_from_alignment_record(header, &record)
-                });
+            let slice_records = slice.records(
+                reference_sequence_repository.clone(),
+                header,
+                &compression_header,
+                &core_data_src,
+                &external_data_srcs,
+            )?;
+
+            let record_bufs = slice_records.iter().map(|record| {
+                sam::alignment::RecordBuf::try_from_alignment_record(header, &record)
+            });
 
             records.extend(record_bufs);
         }

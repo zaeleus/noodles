@@ -50,7 +50,7 @@ pub struct Record<'c> {
     pub(crate) mate_alignment_start: Option<Position>,
     pub(crate) template_length: i32,
     pub(crate) mate_distance: Option<usize>,
-    pub(crate) data: Vec<(Tag, Value<'c>)>,
+    pub(crate) data: &'c [(Tag, Value<'c>)],
     pub(crate) sequence: Cow<'c, [u8]>,
     pub(crate) features: Vec<Feature<'c>>,
     pub(crate) mapping_quality: Option<MappingQuality>,
@@ -92,7 +92,7 @@ impl Default for Record<'_> {
             mate_alignment_start: None,
             template_length: 0,
             mate_distance: None,
-            data: Vec::new(),
+            data: &[],
             sequence: Cow::from(&[]),
             features: Vec::new(),
             mapping_quality: None,
@@ -189,7 +189,7 @@ impl sam::alignment::Record for Record<'_> {
 
     fn data(&self) -> Box<dyn sam::alignment::record::Data<'_> + '_> {
         if let Some(header) = self.header {
-            Box::new(Data::new(header, &self.data, self.read_group_id))
+            Box::new(Data::new(header, self.data, self.read_group_id))
         } else {
             Box::new(EmptyData::new())
         }
