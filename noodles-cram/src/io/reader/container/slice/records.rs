@@ -1,3 +1,4 @@
+mod codec;
 mod data;
 mod external_data_readers;
 
