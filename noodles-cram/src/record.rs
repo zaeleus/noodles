@@ -42,6 +42,7 @@ pub struct Record<'c> {
     pub(crate) reference_sequence_id: Option<usize>,
     pub(crate) read_length: usize,
     pub(crate) alignment_start: Option<Position>,
+    pub(crate) alignment_span_delta: isize,
     pub(crate) read_group_id: Option<usize>,
     pub(crate) name: Option<Name<'c>>,
     pub(crate) mate_flags: MateFlags,
@@ -58,7 +59,9 @@ pub struct Record<'c> {
 
 impl Record<'_> {
     fn alignment_span(&self) -> usize {
-        calculate_alignment_span(self.read_length, &self.features)
+        self.read_length
+            .checked_add_signed(self.alignment_span_delta)
+            .expect("invalid alignment span")
     }
 
     pub(crate) fn alignment_end(&self) -> Option<Position> {
@@ -81,6 +84,7 @@ impl Default for Record<'_> {
             reference_sequence_id: None,
             read_length: 0,
             alignment_start: None,
+            alignment_span_delta: 0,
             read_group_id: None,
             name: None,
             mate_flags: MateFlags::default(),
@@ -265,56 +269,30 @@ impl<'c> sam::alignment::record::Data<'c> for EmptyData<'c> {
     }
 }
 
-pub(crate) fn calculate_alignment_span(read_length: usize, features: &[Feature]) -> usize {
-    let delta = features
-        .iter()
-        .map(|feature| feature.alignment_span_delta())
-        .sum();
-
-    read_length
-        .checked_add_signed(delta)
-        .expect("invalid alignment span")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn test_calculate_alignment_span() -> Result<(), noodles_core::position::TryFromIntError> {
-        let features = [];
-        assert_eq!(calculate_alignment_span(4, &features), 4);
+    fn test_alignment_span() {
+        let record = Record {
+            read_length: 4,
+            ..Default::default()
+        };
+        assert_eq!(record.alignment_span(), 4);
 
-        let features = [Feature::HardClip {
-            position: Position::try_from(1)?,
-            len: 4,
-        }];
-        assert_eq!(calculate_alignment_span(4, &features), 4);
+        let record = Record {
+            read_length: 20,
+            alignment_span_delta: 1,
+            ..Default::default()
+        };
+        assert_eq!(record.alignment_span(), 21);
 
-        let features = [
-            Feature::Insertion {
-                position: Position::try_from(1)?,
-                bases: Cow::from(b"AC"),
-            },
-            Feature::InsertBase {
-                position: Position::try_from(4)?,
-                base: b'G',
-            },
-            Feature::Deletion {
-                position: Position::try_from(6)?,
-                len: 3,
-            },
-            Feature::ReferenceSkip {
-                position: Position::try_from(10)?,
-                len: 5,
-            },
-            Feature::SoftClip {
-                position: Position::try_from(16)?,
-                bases: Cow::from(b"ACGT"),
-            },
-        ];
-        assert_eq!(calculate_alignment_span(20, &features), 21);
-
-        Ok(())
+        let record = Record {
+            read_length: 20,
+            alignment_span_delta: -4,
+            ..Default::default()
+        };
+        assert_eq!(record.alignment_span(), 16);
     }
 }

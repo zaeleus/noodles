@@ -103,14 +103,23 @@ impl<'c, 'ch: 'c> Records<'c, 'ch> {
 
         let data = self.read_data()?;
 
-        let (sequence, features, mapping_quality, quality_scores) = if bam_flags.is_unmapped() {
-            let (sequence, quality_scores) = self.read_unmapped_read(cram_flags, read_length)?;
-            (sequence, Vec::new(), None, quality_scores)
-        } else {
-            let (features, mapping_quality, quality_scores) =
-                self.read_mapped_read(cram_flags, read_length)?;
-            (Cow::from(&[]), features, mapping_quality, quality_scores)
-        };
+        let (sequence, features, alignment_span_delta, mapping_quality, quality_scores) =
+            if bam_flags.is_unmapped() {
+                let (sequence, quality_scores) =
+                    self.read_unmapped_read(cram_flags, read_length)?;
+                (sequence, Vec::new(), 0, None, quality_scores)
+            } else {
+                let (features, alignment_span_delta, mapping_quality, quality_scores) =
+                    self.read_mapped_read(cram_flags, read_length)?;
+
+                (
+                    Cow::from(&[]),
+                    features,
+                    alignment_span_delta,
+                    mapping_quality,
+                    quality_scores,
+                )
+            };
 
         self.id += 1;
         self.prev_alignment_start = alignment_start;
@@ -125,6 +134,7 @@ impl<'c, 'ch: 'c> Records<'c, 'ch> {
             reference_sequence_id,
             read_length,
             alignment_start,
+            alignment_span_delta,
             read_group_id,
             name,
             mate_flags,
@@ -433,15 +443,28 @@ impl<'c, 'ch: 'c> Records<'c, 'ch> {
         &mut self,
         cram_flags: Flags,
         read_length: usize,
-    ) -> io::Result<(Vec<Feature<'c>>, Option<MappingQuality>, Cow<'c, [u8]>)> {
+    ) -> io::Result<(
+        Vec<Feature<'c>>,
+        isize,
+        Option<MappingQuality>,
+        Cow<'c, [u8]>,
+    )> {
         let feature_count = self.read_feature_count()?;
         let mut features = Vec::with_capacity(feature_count);
 
         let mut prev_position = 0;
+        let mut alignment_span_delta: isize = 0;
 
         for _ in 0..feature_count {
             let feature = self.read_feature(prev_position)?;
             prev_position = usize::from(feature.position());
+
+            alignment_span_delta = alignment_span_delta
+                .checked_add(feature.alignment_span_delta())
+                .ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::InvalidData, "invalid alignment span")
+                })?;
+
             features.push(feature);
         }
 
@@ -453,7 +476,12 @@ impl<'c, 'ch: 'c> Records<'c, 'ch> {
             Cow::from(&[])
         };
 
-        Ok((features, mapping_quality, quality_scores))
+        Ok((
+            features,
+            alignment_span_delta,
+            mapping_quality,
+            quality_scores,
+        ))
     }
 
     fn read_feature_count(&mut self) -> io::Result<usize> {
