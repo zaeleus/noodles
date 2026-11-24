@@ -8,7 +8,7 @@ mod mate_flags;
 mod quality_scores;
 mod sequence;
 
-use std::{borrow::Cow, io, iter, marker::PhantomData};
+use std::{io, iter, marker::PhantomData};
 
 use bstr::{BStr, ByteSlice};
 use noodles_core::Position;
@@ -53,7 +53,7 @@ pub struct Record<'c> {
     pub(crate) sequence: &'c [u8],
     pub(crate) features: &'c [Feature<'c>],
     pub(crate) mapping_quality: Option<MappingQuality>,
-    pub(crate) quality_scores: Cow<'c, [u8]>,
+    pub(crate) quality_scores: &'c [u8],
 }
 
 impl Record<'_> {
@@ -95,7 +95,7 @@ impl Default for Record<'_> {
             sequence: &[],
             features: &[],
             mapping_quality: None,
-            quality_scores: Cow::from(&[]),
+            quality_scores: &[],
         }
     }
 }
@@ -180,7 +180,7 @@ impl sam::alignment::Record for Record<'_> {
 
     fn quality_scores(&self) -> Box<dyn sam::alignment::record::QualityScores + '_> {
         if self.bam_flags.is_unmapped() || self.cram_flags.quality_scores_are_stored_as_array() {
-            Box::new(Scores(&self.quality_scores[..]))
+            Box::new(Scores(self.quality_scores))
         } else {
             Box::new(QualityScores::new(self.features, self.read_length))
         }

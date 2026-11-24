@@ -80,7 +80,7 @@ impl<'c> Record<'c> {
             sequence: &self.sequence,
             features: &features[self.features_range.clone()],
             mapping_quality: self.mapping_quality,
-            quality_scores: Cow::Borrowed(&self.quality_scores[..]),
+            quality_scores: &self.quality_scores,
         }
     }
 }
