@@ -26,7 +26,7 @@ pub(crate) enum Integer<'ch> {
 }
 
 impl<'ch> Integer<'ch> {
-    fn resolve(
+    pub(crate) fn resolve(
         encoding: Option<&'ch Encoding<compression_header::encoding::codec::Integer>>,
         data_series: DataSeries,
         external_data_readers: &ExternalDataReaders<'_>,
@@ -65,7 +65,7 @@ impl<'ch> Integer<'ch> {
         }
     }
 
-    pub(super) fn decode<'de>(
+    pub(crate) fn decode<'de>(
         self,
         core_data_reader: &mut BitReader<'de>,
         external_data_readers: &mut ExternalDataReaders<'de>,

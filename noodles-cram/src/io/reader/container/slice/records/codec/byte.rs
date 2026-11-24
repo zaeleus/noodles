@@ -20,7 +20,7 @@ pub(crate) enum Byte<'ch> {
 }
 
 impl<'ch> Byte<'ch> {
-    fn resolve(
+    pub(crate) fn resolve(
         encoding: Option<&'ch Encoding<compression_header::encoding::codec::Byte>>,
         data_series: DataSeries,
         external_data_readers: &ExternalDataReaders<'_>,
@@ -51,7 +51,7 @@ impl<'ch> Byte<'ch> {
         }
     }
 
-    pub(super) fn decode<'de>(
+    pub(crate) fn decode<'de>(
         self,
         core_data_reader: &mut BitReader<'de>,
         external_data_readers: &mut ExternalDataReaders<'de>,
@@ -69,7 +69,7 @@ impl<'ch> Byte<'ch> {
         }
     }
 
-    pub(super) fn decode_take<'de>(
+    pub(crate) fn decode_take<'de>(
         self,
         core_data_reader: &mut BitReader<'de>,
         external_data_readers: &mut ExternalDataReaders<'de>,

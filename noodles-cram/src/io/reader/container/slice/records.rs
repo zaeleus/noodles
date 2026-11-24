@@ -1,5 +1,6 @@
 mod codec;
 mod data;
+mod data_series_encodings;
 mod external_data_readers;
 
 pub use external_data_readers::ExternalDataReaders;
@@ -12,6 +13,7 @@ use noodles_sam::{
     alignment::record::{MappingQuality, data::field::Tag},
 };
 
+use self::data_series_encodings::DataSeriesEncodings;
 use crate::{
     Record,
     container::{
@@ -54,6 +56,7 @@ pub struct Records<'c, 'ch: 'c> {
     reference_sequence_context: ReferenceSequenceContext,
     id: u64,
     prev_alignment_start: Option<Position>,
+    data_series_encodings: DataSeriesEncodings<'ch>,
     resolved_tag_sets: Vec<Vec<(tag_sets::Key, &'ch Encoding<ByteArray>)>>,
 }
 
@@ -70,6 +73,11 @@ impl<'c, 'ch: 'c> Records<'c, 'ch> {
             _ => None,
         };
 
+        let data_series_encodings = DataSeriesEncodings::resolve(
+            compression_header.data_series_encodings(),
+            &external_data_readers,
+        );
+
         let resolved_tag_sets = resolve_tag_sets(compression_header)?;
 
         Ok(Self {
@@ -79,6 +87,7 @@ impl<'c, 'ch: 'c> Records<'c, 'ch> {
             reference_sequence_context,
             id: initial_id,
             prev_alignment_start: initial_alignment_start,
+            data_series_encodings,
             resolved_tag_sets,
         })
     }
@@ -152,10 +161,8 @@ impl<'c, 'ch: 'c> Records<'c, 'ch> {
     }
 
     fn read_bam_flags(&mut self) -> io::Result<sam::alignment::record::Flags> {
-        self.compression_header
-            .data_series_encodings()
-            .bam_flags()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::BamFlags))?
+        self.data_series_encodings
+            .bam_flags
             .decode(&mut self.core_data_reader, &mut self.external_data_readers)
             .and_then(|n| {
                 u16::try_from(n).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
@@ -164,10 +171,8 @@ impl<'c, 'ch: 'c> Records<'c, 'ch> {
     }
 
     fn read_cram_flags(&mut self) -> io::Result<Flags> {
-        self.compression_header
-            .data_series_encodings()
-            .cram_flags()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::CramFlags))?
+        self.data_series_encodings
+            .cram_flags
             .decode(&mut self.core_data_reader, &mut self.external_data_readers)
             .and_then(|n| {
                 u8::try_from(n).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
@@ -200,10 +205,8 @@ impl<'c, 'ch: 'c> Records<'c, 'ch> {
     fn read_reference_sequence_id(&mut self) -> io::Result<Option<usize>> {
         const UNMAPPED: i32 = -1;
 
-        self.compression_header
-            .data_series_encodings()
-            .reference_sequence_ids()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::ReferenceSequenceIds))?
+        self.data_series_encodings
+            .reference_sequence_ids
             .decode(&mut self.core_data_reader, &mut self.external_data_readers)
             .and_then(|n| match n {
                 UNMAPPED => Ok(None),
@@ -214,10 +217,8 @@ impl<'c, 'ch: 'c> Records<'c, 'ch> {
     }
 
     fn read_read_length(&mut self) -> io::Result<usize> {
-        self.compression_header
-            .data_series_encodings()
-            .read_lengths()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::ReadLengths))?
+        self.data_series_encodings
+            .read_lengths
             .decode(&mut self.core_data_reader, &mut self.external_data_readers)
             .and_then(|n| {
                 usize::try_from(n).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
@@ -231,10 +232,8 @@ impl<'c, 'ch: 'c> Records<'c, 'ch> {
             .alignment_starts_are_deltas();
 
         let alignment_start_or_delta = self
-            .compression_header
-            .data_series_encodings()
-            .alignment_starts()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::AlignmentStarts))?
+            .data_series_encodings
+            .alignment_starts
             .decode(&mut self.core_data_reader, &mut self.external_data_readers)?;
 
         let alignment_start = if alignment_starts_are_deltas {
@@ -259,10 +258,8 @@ impl<'c, 'ch: 'c> Records<'c, 'ch> {
         // § 10.2 "CRAM positional data" (2021-10-15): "-1 for no group".
         const MISSING: i32 = -1;
 
-        self.compression_header
-            .data_series_encodings()
-            .read_group_ids()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::ReadGroupIds))?
+        self.data_series_encodings
+            .read_group_ids
             .decode(&mut self.core_data_reader, &mut self.external_data_readers)
             .and_then(|n| match n {
                 MISSING => Ok(None),
@@ -286,10 +283,8 @@ impl<'c, 'ch: 'c> Records<'c, 'ch> {
     fn read_name(&mut self) -> io::Result<Option<Name<'c>>> {
         const MISSING: &[u8] = b"*";
 
-        self.compression_header
-            .data_series_encodings()
-            .names()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::Names))?
+        self.data_series_encodings
+            .names
             .decode(&mut self.core_data_reader, &mut self.external_data_readers)
             .map(|buf| match &buf[..] {
                 MISSING => None,
@@ -347,10 +342,8 @@ impl<'c, 'ch: 'c> Records<'c, 'ch> {
     }
 
     fn read_mate_flags(&mut self) -> io::Result<MateFlags> {
-        self.compression_header
-            .data_series_encodings()
-            .mate_flags()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::MateFlags))?
+        self.data_series_encodings
+            .mate_flags
             .decode(&mut self.core_data_reader, &mut self.external_data_readers)
             .and_then(|n| {
                 u8::try_from(n).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
@@ -361,12 +354,8 @@ impl<'c, 'ch: 'c> Records<'c, 'ch> {
     fn read_mate_reference_sequence_id(&mut self) -> io::Result<Option<usize>> {
         const UNMAPPED: i32 = -1;
 
-        self.compression_header
-            .data_series_encodings()
-            .mate_reference_sequence_ids()
-            .ok_or_else(|| {
-                missing_data_series_encoding_error(DataSeries::MateReferenceSequenceIds)
-            })?
+        self.data_series_encodings
+            .mate_reference_sequence_ids
             .decode(&mut self.core_data_reader, &mut self.external_data_readers)
             .and_then(|id| match id {
                 UNMAPPED => Ok(None),
@@ -377,10 +366,8 @@ impl<'c, 'ch: 'c> Records<'c, 'ch> {
     }
 
     fn read_mate_alignment_start(&mut self) -> io::Result<Option<Position>> {
-        self.compression_header
-            .data_series_encodings()
-            .mate_alignment_starts()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::MateAlignmentStarts))?
+        self.data_series_encodings
+            .mate_alignment_starts
             .decode(&mut self.core_data_reader, &mut self.external_data_readers)
             .and_then(|n| {
                 usize::try_from(n).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
@@ -389,18 +376,14 @@ impl<'c, 'ch: 'c> Records<'c, 'ch> {
     }
 
     fn read_template_length(&mut self) -> io::Result<i32> {
-        self.compression_header
-            .data_series_encodings()
-            .template_lengths()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::TemplateLengths))?
+        self.data_series_encodings
+            .template_lengths
             .decode(&mut self.core_data_reader, &mut self.external_data_readers)
     }
 
     fn read_mate_distance(&mut self) -> io::Result<usize> {
-        self.compression_header
-            .data_series_encodings()
-            .mate_distances()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::MateDistances))?
+        self.data_series_encodings
+            .mate_distances
             .decode(&mut self.core_data_reader, &mut self.external_data_readers)
             .and_then(|n| {
                 usize::try_from(n).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
@@ -429,10 +412,8 @@ impl<'c, 'ch: 'c> Records<'c, 'ch> {
     }
 
     fn read_tag_set_id(&mut self) -> io::Result<usize> {
-        self.compression_header
-            .data_series_encodings()
-            .tag_set_ids()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::TagSetIds))?
+        self.data_series_encodings
+            .tag_set_ids
             .decode(&mut self.core_data_reader, &mut self.external_data_readers)
             .and_then(|n| {
                 usize::try_from(n).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
@@ -486,10 +467,8 @@ impl<'c, 'ch: 'c> Records<'c, 'ch> {
     }
 
     fn read_feature_count(&mut self) -> io::Result<usize> {
-        self.compression_header
-            .data_series_encodings()
-            .feature_counts()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::FeatureCounts))?
+        self.data_series_encodings
+            .feature_counts
             .decode(&mut self.core_data_reader, &mut self.external_data_readers)
             .and_then(|n| {
                 usize::try_from(n).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
@@ -572,10 +551,8 @@ impl<'c, 'ch: 'c> Records<'c, 'ch> {
     }
 
     fn read_feature_code(&mut self) -> io::Result<feature::Code> {
-        self.compression_header
-            .data_series_encodings()
-            .feature_codes()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::FeatureCodes))?
+        self.data_series_encodings
+            .feature_codes
             .decode(&mut self.core_data_reader, &mut self.external_data_readers)
             .and_then(|id| {
                 feature::Code::try_from(id)
@@ -584,10 +561,8 @@ impl<'c, 'ch: 'c> Records<'c, 'ch> {
     }
 
     fn read_feature_position_delta(&mut self) -> io::Result<usize> {
-        self.compression_header
-            .data_series_encodings()
-            .feature_position_deltas()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::FeaturePositionDeltas))?
+        self.data_series_encodings
+            .feature_position_deltas
             .decode(&mut self.core_data_reader, &mut self.external_data_readers)
             .and_then(|n| {
                 usize::try_from(n).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
@@ -595,60 +570,44 @@ impl<'c, 'ch: 'c> Records<'c, 'ch> {
     }
 
     fn read_stretches_of_bases(&mut self) -> io::Result<Cow<'c, [u8]>> {
-        self.compression_header
-            .data_series_encodings()
-            .stretches_of_bases()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::StretchesOfBases))?
+        self.data_series_encodings
+            .stretches_of_bases
             .decode(&mut self.core_data_reader, &mut self.external_data_readers)
     }
 
     fn read_stretches_of_quality_scores(&mut self) -> io::Result<Cow<'c, [u8]>> {
-        self.compression_header
-            .data_series_encodings()
-            .stretches_of_quality_scores()
-            .ok_or_else(|| {
-                missing_data_series_encoding_error(DataSeries::StretchesOfQualityScores)
-            })?
+        self.data_series_encodings
+            .stretches_of_quality_scores
             .decode(&mut self.core_data_reader, &mut self.external_data_readers)
     }
 
     fn read_base(&mut self) -> io::Result<u8> {
-        self.compression_header
-            .data_series_encodings()
-            .bases()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::Bases))?
+        self.data_series_encodings
+            .bases
             .decode(&mut self.core_data_reader, &mut self.external_data_readers)
     }
 
     fn read_quality_score(&mut self) -> io::Result<u8> {
-        self.compression_header
-            .data_series_encodings()
-            .quality_scores()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::QualityScores))?
+        self.data_series_encodings
+            .quality_scores
             .decode(&mut self.core_data_reader, &mut self.external_data_readers)
     }
 
     fn read_base_substitution_code(&mut self) -> io::Result<u8> {
-        self.compression_header
-            .data_series_encodings()
-            .base_substitution_codes()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::BaseSubstitutionCodes))?
+        self.data_series_encodings
+            .base_substitution_codes
             .decode(&mut self.core_data_reader, &mut self.external_data_readers)
     }
 
     fn read_insertion_bases(&mut self) -> io::Result<Cow<'c, [u8]>> {
-        self.compression_header
-            .data_series_encodings()
-            .insertion_bases()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::InsertionBases))?
+        self.data_series_encodings
+            .insertion_bases
             .decode(&mut self.core_data_reader, &mut self.external_data_readers)
     }
 
     fn read_deletion_length(&mut self) -> io::Result<usize> {
-        self.compression_header
-            .data_series_encodings()
-            .deletion_lengths()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::DeletionLengths))?
+        self.data_series_encodings
+            .deletion_lengths
             .decode(&mut self.core_data_reader, &mut self.external_data_readers)
             .and_then(|n| {
                 usize::try_from(n).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
@@ -656,10 +615,8 @@ impl<'c, 'ch: 'c> Records<'c, 'ch> {
     }
 
     fn read_reference_skip_length(&mut self) -> io::Result<usize> {
-        self.compression_header
-            .data_series_encodings()
-            .reference_skip_lengths()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::ReferenceSkipLengths))?
+        self.data_series_encodings
+            .reference_skip_lengths
             .decode(&mut self.core_data_reader, &mut self.external_data_readers)
             .and_then(|n| {
                 usize::try_from(n).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
@@ -667,18 +624,14 @@ impl<'c, 'ch: 'c> Records<'c, 'ch> {
     }
 
     fn read_soft_clip_bases(&mut self) -> io::Result<Cow<'c, [u8]>> {
-        self.compression_header
-            .data_series_encodings()
-            .soft_clip_bases()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::SoftClipBases))?
+        self.data_series_encodings
+            .soft_clip_bases
             .decode(&mut self.core_data_reader, &mut self.external_data_readers)
     }
 
     fn read_padding_length(&mut self) -> io::Result<usize> {
-        self.compression_header
-            .data_series_encodings()
-            .padding_lengths()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::PaddingLengths))?
+        self.data_series_encodings
+            .padding_lengths
             .decode(&mut self.core_data_reader, &mut self.external_data_readers)
             .and_then(|n| {
                 usize::try_from(n).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
@@ -686,10 +639,8 @@ impl<'c, 'ch: 'c> Records<'c, 'ch> {
     }
 
     fn read_hard_clip_length(&mut self) -> io::Result<usize> {
-        self.compression_header
-            .data_series_encodings()
-            .hard_clip_lengths()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::HardClipLengths))?
+        self.data_series_encodings
+            .hard_clip_lengths
             .decode(&mut self.core_data_reader, &mut self.external_data_readers)
             .and_then(|n| {
                 usize::try_from(n).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
@@ -699,10 +650,8 @@ impl<'c, 'ch: 'c> Records<'c, 'ch> {
     fn read_mapping_quality(
         &mut self,
     ) -> io::Result<Option<sam::alignment::record::MappingQuality>> {
-        self.compression_header
-            .data_series_encodings()
-            .mapping_qualities()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::MappingQualities))?
+        self.data_series_encodings
+            .mapping_qualities
             .decode(&mut self.core_data_reader, &mut self.external_data_readers)
             .and_then(|n| {
                 u8::try_from(n).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
@@ -728,13 +677,7 @@ impl<'c, 'ch: 'c> Records<'c, 'ch> {
     }
 
     fn read_sequence(&mut self, read_length: usize) -> io::Result<Cow<'c, [u8]>> {
-        let encoding = self
-            .compression_header
-            .data_series_encodings()
-            .bases()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::Bases))?;
-
-        encoding.get().decode_take(
+        self.data_series_encodings.bases.decode_take(
             &mut self.core_data_reader,
             &mut self.external_data_readers,
             read_length,
@@ -744,13 +687,7 @@ impl<'c, 'ch: 'c> Records<'c, 'ch> {
     fn read_quality_scores(&mut self, read_length: usize) -> io::Result<Cow<'c, [u8]>> {
         const MISSING: u8 = 0xff;
 
-        let encoding = self
-            .compression_header
-            .data_series_encodings()
-            .quality_scores()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::QualityScores))?;
-
-        let src = encoding.get().decode_take(
+        let src = self.data_series_encodings.quality_scores.decode_take(
             &mut self.core_data_reader,
             &mut self.external_data_readers,
             read_length,
@@ -791,11 +728,4 @@ fn resolve_tag_sets(
                 .collect()
         })
         .collect()
-}
-
-fn missing_data_series_encoding_error(data_series: DataSeries) -> io::Error {
-    io::Error::new(
-        io::ErrorKind::InvalidData,
-        ReadRecordError::MissingDataSeriesEncoding(data_series),
-    )
 }

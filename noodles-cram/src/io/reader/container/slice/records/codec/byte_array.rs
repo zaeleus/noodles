@@ -13,7 +13,7 @@ use crate::{
 
 #[derive(Clone, Copy)]
 #[expect(clippy::enum_variant_names)]
-enum ByteArray<'ch> {
+pub(crate) enum ByteArray<'ch> {
     ByteArrayLength {
         len_codec: Integer<'ch>,
         value_codec: Byte<'ch>,
@@ -27,7 +27,7 @@ enum ByteArray<'ch> {
 }
 
 impl<'ch> ByteArray<'ch> {
-    fn resolve(
+    pub(crate) fn resolve(
         encoding: Option<&'ch Encoding<compression_header::encoding::codec::ByteArray>>,
         data_series: DataSeries,
         external_data_readers: &ExternalDataReaders<'_>,
@@ -63,7 +63,7 @@ impl<'ch> ByteArray<'ch> {
         }
     }
 
-    fn decode<'de>(
+    pub(crate) fn decode<'de>(
         self,
         core_data_reader: &mut BitReader<'de>,
         external_data_readers: &mut ExternalDataReaders<'de>,
