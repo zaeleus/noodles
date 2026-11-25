@@ -16,7 +16,7 @@ pub fn decode(mut src: &[u8], dst: &mut [u8]) -> io::Result<()> {
     let (context_map, contexts) = read_contexts(&mut src)?;
 
     let mut states = read_states(&mut src)?;
-    let mut prev_syms = [0; STATE_COUNT];
+    let mut context_indices = [usize::from(context_map[0]); STATE_COUNT];
 
     let [chunk_0, chunk_1, chunk_2, chunk_3, chunk_4] = split_chunks(dst);
     let chunks = chunk_0.iter_mut().zip(chunk_1).zip(chunk_2).zip(chunk_3);
@@ -24,9 +24,8 @@ pub fn decode(mut src: &[u8], dst: &mut [u8]) -> io::Result<()> {
     for (((d0, d1), d2), d3) in chunks {
         let dsts = [d0, d1, d2, d3];
 
-        for (state, (prev_sym, d)) in states.iter_mut().zip(prev_syms.iter_mut().zip(dsts)) {
-            let i = usize::from(context_map[usize::from(*prev_sym)]);
-            let ctx = &contexts[i];
+        for ((state, i), d) in states.iter_mut().zip(&mut context_indices).zip(dsts) {
+            let ctx = &contexts[*i];
 
             let f = state_cumulative_frequency(*state);
             let sym = ctx.symbols[usize::from(f)];
@@ -37,15 +36,14 @@ pub fn decode(mut src: &[u8], dst: &mut [u8]) -> io::Result<()> {
             *state = state_step(*state, ctx.frequencies[j], ctx.cumulative_frequencies[j]);
             *state = state_renormalize(*state, &mut src)?;
 
-            *prev_sym = sym;
+            *i = usize::from(context_map[j]);
         }
     }
 
     let mut state = states[3];
-    let mut prev_sym = prev_syms[3];
+    let mut i = context_indices[3];
 
     for d in chunk_4 {
-        let i = usize::from(context_map[usize::from(prev_sym)]);
         let ctx = &contexts[i];
 
         let f = state_cumulative_frequency(state);
@@ -57,7 +55,7 @@ pub fn decode(mut src: &[u8], dst: &mut [u8]) -> io::Result<()> {
         state = state_step(state, ctx.frequencies[j], ctx.cumulative_frequencies[j]);
         state = state_renormalize(state, &mut src)?;
 
-        prev_sym = sym;
+        i = usize::from(context_map[j]);
     }
 
     Ok(())
