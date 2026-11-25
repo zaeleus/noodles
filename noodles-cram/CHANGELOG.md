@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+  * cram/io/reader/records: Implement `Iterator::size_hint` for `Records`.
+
 ### Changed
 
   * cram/io/reader/container/slice: Return wrapper for slice records (`Records`).

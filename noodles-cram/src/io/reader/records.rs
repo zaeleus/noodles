@@ -88,4 +88,8 @@ where
             }
         }
     }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        (self.records.len(), None)
+    }
 }
