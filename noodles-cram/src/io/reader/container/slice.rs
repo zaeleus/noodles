@@ -164,8 +164,6 @@ impl<'c> Slice<'c> {
         for _ in 0..record_count {
             let mut record = reader.read_record(&mut data, &mut features)?;
 
-            record.header = Some(header);
-
             if !record.bam_flags.is_unmapped() && !record.cram_flags.sequence_is_missing() {
                 record.reference_sequence_index = match &mut reference_sequences {
                     ReferenceSequences::None => None,
@@ -200,6 +198,7 @@ impl<'c> Slice<'c> {
 
         Ok(Records {
             records,
+            header,
             reference_sequences,
             data,
             features,

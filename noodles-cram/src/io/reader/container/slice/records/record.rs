@@ -18,7 +18,6 @@ use crate::{
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Record<'c> {
     pub(crate) id: u64,
-    pub(crate) header: Option<&'c sam::Header>,
     pub(crate) reference_sequence_index: Option<usize>,
     pub(crate) substitution_matrix: &'c SubstitutionMatrix,
     pub(crate) bam_flags: sam::alignment::record::Flags,
@@ -56,6 +55,7 @@ impl<'c> Record<'c> {
 
     pub(super) fn as_record<'a>(
         &'a self,
+        header: &'a sam::Header,
         reference_sequences: &'a ReferenceSequences<'c>,
         data: &'a [(Tag, Value<'c>)],
         features: &'a [Feature<'c>],
@@ -65,7 +65,7 @@ impl<'c> Record<'c> {
             .and_then(|i| reference_sequences.get(i));
 
         crate::Record {
-            header: self.header,
+            header: Some(header),
             reference_sequence,
             substitution_matrix: self.substitution_matrix,
             bam_flags: self.bam_flags,
@@ -92,7 +92,6 @@ impl Default for Record<'_> {
     fn default() -> Self {
         Self {
             id: 0,
-            header: None,
             reference_sequence_index: None,
             substitution_matrix: &SubstitutionMatrix::DEFAULT,
             bam_flags: sam::alignment::record::Flags::UNMAPPED,

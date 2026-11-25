@@ -1,7 +1,7 @@
 mod iter;
 pub(super) mod record;
 
-use noodles_sam::alignment::record::data::field::Tag;
+use noodles_sam::{self as sam, alignment::record::data::field::Tag};
 
 use self::iter::Iter;
 pub(super) use self::record::Record;
@@ -12,6 +12,7 @@ use crate::record::{Feature, data::field::Value};
 #[derive(Debug)]
 pub struct Records<'c> {
     pub(super) records: Vec<Record<'c>>,
+    pub(super) header: &'c sam::Header,
     pub(super) reference_sequences: ReferenceSequences<'c>,
     pub(super) data: Vec<(Tag, Value<'c>)>,
     pub(super) features: Vec<Feature<'c>>,
@@ -32,6 +33,7 @@ impl<'c> Records<'c> {
     pub fn iter(&self) -> Iter<'_, 'c> {
         Iter {
             records: self.records.iter(),
+            header: self.header,
             reference_sequences: &self.reference_sequences,
             data: &self.data,
             features: &self.features,
