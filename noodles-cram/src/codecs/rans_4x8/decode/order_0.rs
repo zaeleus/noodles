@@ -10,8 +10,8 @@ type Frequencies = [u16; ALPHABET_SIZE]; // F
 type CumulativeFrequencies = Frequencies; // C
 type CumulativeFrequenciesSymbolsTable = [u8; 4096];
 
-pub fn decode(src: &mut &[u8], dst: &mut [u8]) -> io::Result<()> {
-    let frequencies = read_frequencies(src)?;
+pub fn decode(mut src: &[u8], dst: &mut [u8]) -> io::Result<()> {
+    let frequencies = read_frequencies(&mut src)?;
 
     let mut cumulative_frequencies = [0; ALPHABET_SIZE];
     let mut cumulative_frequencies_symbols_table = [0; 4096];
@@ -21,7 +21,7 @@ pub fn decode(src: &mut &[u8], dst: &mut [u8]) -> io::Result<()> {
         &mut cumulative_frequencies_symbols_table,
     );
 
-    let mut states = read_states(src)?;
+    let mut states = read_states(&mut src)?;
     let (chunks, remainder) = dst.as_chunks_mut::<STATE_COUNT>();
 
     for chunk in chunks {
@@ -33,7 +33,7 @@ pub fn decode(src: &mut &[u8], dst: &mut [u8]) -> io::Result<()> {
 
             let i = usize::from(sym);
             *state = state_step(*state, frequencies[i], cumulative_frequencies[i]);
-            *state = state_renormalize(*state, src)?;
+            *state = state_renormalize(*state, &mut src)?;
         }
     }
 
@@ -45,7 +45,7 @@ pub fn decode(src: &mut &[u8], dst: &mut [u8]) -> io::Result<()> {
 
         let i = usize::from(sym);
         *state = state_step(*state, frequencies[i], cumulative_frequencies[i]);
-        *state = state_renormalize(*state, src)?;
+        *state = state_renormalize(*state, &mut src)?;
     }
 
     Ok(())

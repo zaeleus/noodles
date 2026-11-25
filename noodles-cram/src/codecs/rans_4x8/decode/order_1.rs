@@ -12,10 +12,10 @@ struct Context {
     symbols: [u8; 4096],
 }
 
-pub fn decode(src: &mut &[u8], dst: &mut [u8]) -> io::Result<()> {
-    let (context_map, contexts) = read_contexts(src)?;
+pub fn decode(mut src: &[u8], dst: &mut [u8]) -> io::Result<()> {
+    let (context_map, contexts) = read_contexts(&mut src)?;
 
-    let mut states = read_states(src)?;
+    let mut states = read_states(&mut src)?;
     let mut prev_syms = [0; STATE_COUNT];
 
     let [chunk_0, chunk_1, chunk_2, chunk_3, chunk_4] = split_chunks(dst);
@@ -35,7 +35,7 @@ pub fn decode(src: &mut &[u8], dst: &mut [u8]) -> io::Result<()> {
 
             let j = usize::from(sym);
             *state = state_step(*state, ctx.frequencies[j], ctx.cumulative_frequencies[j]);
-            *state = state_renormalize(*state, src)?;
+            *state = state_renormalize(*state, &mut src)?;
 
             *prev_sym = sym;
         }
@@ -55,7 +55,7 @@ pub fn decode(src: &mut &[u8], dst: &mut [u8]) -> io::Result<()> {
 
         let j = usize::from(sym);
         state = state_step(state, ctx.frequencies[j], ctx.cumulative_frequencies[j]);
-        state = state_renormalize(state, src)?;
+        state = state_renormalize(state, &mut src)?;
 
         prev_sym = sym;
     }

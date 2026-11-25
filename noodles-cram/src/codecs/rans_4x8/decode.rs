@@ -14,8 +14,8 @@ pub fn decode(mut src: &[u8]) -> io::Result<Vec<u8>> {
     let mut dst = vec![0; uncompressed_size];
 
     match order {
-        Order::Zero => order_0::decode(&mut src, &mut dst)?,
-        Order::One => order_1::decode(&mut src, &mut dst)?,
+        Order::Zero => order_0::decode(src, &mut dst)?,
+        Order::One => order_1::decode(src, &mut dst)?,
     }
 
     Ok(dst)
