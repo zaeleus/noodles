@@ -1,8 +1,9 @@
 mod records;
 
 use std::{
+    collections::VecDeque,
     io::{self, Read, Seek, SeekFrom},
-    slice, vec,
+    slice,
 };
 
 use noodles_core::region::Interval;
@@ -28,7 +29,7 @@ where
     reference_sequence_id: usize,
     interval: Interval,
 
-    records: vec::IntoIter<sam::alignment::RecordBuf>,
+    records: VecDeque<sam::alignment::RecordBuf>,
 }
 
 impl<'r, 'h: 'r, 'i: 'r, R> Query<'r, 'h, 'i, R>
@@ -52,7 +53,7 @@ where
             reference_sequence_id,
             interval,
 
-            records: Vec::new().into_iter(),
+            records: VecDeque::new(),
         }
     }
 
@@ -84,7 +85,7 @@ where
     /// ```
     pub fn read_record_buf(&mut self, record: &mut sam::alignment::RecordBuf) -> io::Result<usize> {
         loop {
-            match self.records.next() {
+            match self.records.pop_front() {
                 Some(r) => {
                     if intersects(&r, self.reference_sequence_id, self.interval) {
                         *record = r;
@@ -143,54 +144,43 @@ where
             Ok(0) => return None,
             Ok(_) => {}
             Err(e) => return Some(Err(e)),
-        };
+        }
 
-        let compression_header = match container.compression_header() {
-            Ok(compression_header) => compression_header,
-            Err(e) => return Some(Err(e)),
-        };
-
-        let records = container
-            .slices()
-            .map(|result| {
-                let slice = result?;
-
-                let (core_data_src, external_data_srcs) = slice.decode_blocks()?;
-
-                slice
-                    .records(
-                        self.reader.reference_sequence_repository.clone(),
-                        self.header,
-                        &compression_header,
-                        &core_data_src,
-                        &external_data_srcs,
-                    )
-                    .and_then(|records| {
-                        records
-                            .iter()
-                            .map(|record| {
-                                sam::alignment::RecordBuf::try_from_alignment_record(
-                                    self.header,
-                                    &record,
-                                )
-                            })
-                            .collect::<io::Result<Vec<_>>>()
-                    })
-            })
-            .collect::<Result<Vec<_>, _>>();
-
-        let records = match records {
-            Ok(records) => records,
-            Err(e) => return Some(Err(e)),
-        };
-
-        self.records = records
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>()
-            .into_iter();
+        if let Err(e) = self.read_container_records(&container) {
+            self.records.clear();
+            return Some(Err(e));
+        }
 
         Some(Ok(()))
+    }
+
+    fn read_container_records(&mut self, container: &Container) -> io::Result<()> {
+        let compression_header = container.compression_header()?;
+
+        self.records.reserve(container.header().record_count());
+
+        for result in container.slices() {
+            let slice = result?;
+
+            let (core_data_src, external_data_srcs) = slice.decode_blocks()?;
+
+            let records = slice.records(
+                self.reader.reference_sequence_repository.clone(),
+                self.header,
+                &compression_header,
+                &core_data_src,
+                &external_data_srcs,
+            )?;
+
+            for record in &records {
+                let record_buf =
+                    sam::alignment::RecordBuf::try_from_alignment_record(self.header, &record)?;
+
+                self.records.push_back(record_buf);
+            }
+        }
+
+        Ok(())
     }
 }
 
