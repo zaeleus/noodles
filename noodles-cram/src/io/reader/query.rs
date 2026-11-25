@@ -29,6 +29,7 @@ where
     reference_sequence_id: usize,
     interval: Interval,
 
+    container: Container,
     records: VecDeque<sam::alignment::RecordBuf>,
 }
 
@@ -53,6 +54,7 @@ where
             reference_sequence_id,
             interval,
 
+            container: Container::default(),
             records: VecDeque::new(),
         }
     }
@@ -138,15 +140,13 @@ where
             return Some(Err(e));
         }
 
-        let mut container = Container::default();
-
-        match self.reader.read_container(&mut container) {
+        match self.reader.read_container(&mut self.container) {
             Ok(0) => return None,
             Ok(_) => {}
             Err(e) => return Some(Err(e)),
         }
 
-        if let Err(e) = self.read_container_records(&container) {
+        if let Err(e) = self.read_container_records() {
             self.records.clear();
             return Some(Err(e));
         }
@@ -154,12 +154,12 @@ where
         Some(Ok(()))
     }
 
-    fn read_container_records(&mut self, container: &Container) -> io::Result<()> {
-        let compression_header = container.compression_header()?;
+    fn read_container_records(&mut self) -> io::Result<()> {
+        let compression_header = self.container.compression_header()?;
 
-        self.records.reserve(container.header().record_count());
+        self.records.reserve(self.container.header().record_count());
 
-        for result in container.slices() {
+        for result in self.container.slices() {
             let slice = result?;
 
             let (core_data_src, external_data_srcs) = slice.decode_blocks()?;
