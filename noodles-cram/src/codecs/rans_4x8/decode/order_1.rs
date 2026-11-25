@@ -11,15 +11,16 @@ type CumulativeFrequencies = Frequencies; // C
 type CumulativeFrequenciesSymbolsTable = [[u8; 4096]; ALPHABET_SIZE];
 
 pub fn decode(src: &mut &[u8], dst: &mut [u8]) -> io::Result<()> {
-    let frequencies = read_frequencies(src)?;
-
+    let mut frequencies = [[0; ALPHABET_SIZE]; ALPHABET_SIZE];
     let mut cumulative_frequencies = [[0; ALPHABET_SIZE]; ALPHABET_SIZE];
     let mut cumulative_frequencies_symbols_table = Box::new([[0; 4096]; ALPHABET_SIZE]);
-    fill_cumulative_frequencies_and_symbols_table(
-        &frequencies,
+
+    read_tables(
+        src,
+        &mut frequencies,
         &mut cumulative_frequencies,
         &mut cumulative_frequencies_symbols_table,
-    );
+    )?;
 
     let mut states = read_states(src)?;
     let mut prev_syms = [0; STATE_COUNT];
@@ -65,15 +66,26 @@ pub fn decode(src: &mut &[u8], dst: &mut [u8]) -> io::Result<()> {
     Ok(())
 }
 
-fn read_frequencies(src: &mut &[u8]) -> io::Result<Frequencies> {
-    let mut frequencies = [[0; ALPHABET_SIZE]; ALPHABET_SIZE];
-
+fn read_tables(
+    src: &mut &[u8],
+    frequencies: &mut Frequencies,
+    cumulative_frequencies: &mut CumulativeFrequencies,
+    cumulative_frequencies_symbols_table: &mut CumulativeFrequenciesSymbolsTable,
+) -> io::Result<()> {
     let mut sym = read_u8(src)?;
     let mut prev_sym = sym;
 
     loop {
+        let i = usize::from(sym);
+
         let f = order_0::read_frequencies(src)?;
-        frequencies[usize::from(sym)] = f;
+        frequencies[i] = f;
+
+        order_0::fill_tables(
+            &frequencies[i],
+            &mut cumulative_frequencies[i],
+            &mut cumulative_frequencies_symbols_table[i],
+        );
 
         sym = read_u8(src)?;
 
@@ -85,8 +97,17 @@ fn read_frequencies(src: &mut &[u8]) -> io::Result<Frequencies> {
             let len = read_u8(src)?;
 
             for _ in 0..len {
+                let i = usize::from(sym);
+
                 let f = order_0::read_frequencies(src)?;
-                frequencies[usize::from(sym)] = f;
+                frequencies[i] = f;
+
+                order_0::fill_tables(
+                    &frequencies[i],
+                    &mut cumulative_frequencies[i],
+                    &mut cumulative_frequencies_symbols_table[i],
+                );
+
                 sym += 1;
             }
         }
@@ -94,21 +115,7 @@ fn read_frequencies(src: &mut &[u8]) -> io::Result<Frequencies> {
         prev_sym = sym;
     }
 
-    Ok(frequencies)
-}
-
-fn fill_cumulative_frequencies_and_symbols_table(
-    frequencies: &Frequencies,
-    cumulative_frequencies: &mut CumulativeFrequencies,
-    cumulative_frequencies_symbols_table: &mut CumulativeFrequenciesSymbolsTable,
-) {
-    for ((f, c), symbols_table) in frequencies
-        .iter()
-        .zip(cumulative_frequencies)
-        .zip(cumulative_frequencies_symbols_table)
-    {
-        order_0::fill_cumulative_frequencies_and_symbols_table(f, c, symbols_table);
-    }
+    Ok(())
 }
 
 fn split_chunks(dst: &mut [u8]) -> [&mut [u8]; 5] {
@@ -127,7 +134,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_read_frequencies() -> io::Result<()> {
+    fn test_read_tables() -> io::Result<()> {
         const NUL: u8 = 0x00;
 
         // § 2.1.2 "Frequency table: Order-1 encoding" (563e8ab 2025-04-07):
@@ -166,6 +173,17 @@ mod tests {
             0x00, // EOF
         ];
 
+        let mut frequencies = [[0; ALPHABET_SIZE]; ALPHABET_SIZE];
+        let mut _cumulative_frequencies = [[0; ALPHABET_SIZE]; ALPHABET_SIZE];
+        let mut _cumulative_frequencies_symbols_table = Box::new([[0; 4096]; ALPHABET_SIZE]);
+
+        read_tables(
+            &mut &src[..],
+            &mut frequencies,
+            &mut _cumulative_frequencies,
+            &mut _cumulative_frequencies_symbols_table,
+        )?;
+
         let mut expected = [[0; ALPHABET_SIZE]; ALPHABET_SIZE];
         expected[usize::from(NUL)][usize::from(b'a')] = 4;
         expected[usize::from(b'a')][usize::from(b'a')] = 3;
@@ -177,7 +195,7 @@ mod tests {
         expected[usize::from(b'd')][usize::from(b'a')] = 4;
         expected[usize::from(b'r')][usize::from(b'a')] = 8;
 
-        assert_eq!(read_frequencies(&mut &src[..])?, expected);
+        assert_eq!(frequencies, expected);
 
         Ok(())
     }
