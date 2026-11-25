@@ -40,6 +40,35 @@ pub fn state_step(s: u32, f: u16, g: u16) -> u32 {
 }
 
 pub fn states_renormalize(states: &mut [u32; STATE_COUNT], src: &mut &[u8]) -> io::Result<()> {
+    if let Some(buf) = src.first_chunk::<8>() {
+        let mut i = 0;
+
+        for state in states.iter_mut() {
+            let next_state = (*state << 8) | u32::from(buf[i]);
+            let n = usize::from(*state < LOWER_BOUND);
+            *state = [*state, next_state][n];
+            i += n;
+
+            if *state < LOWER_BOUND {
+                *state = (*state << 8) | u32::from(buf[i]);
+                i += 1;
+
+                if *state < LOWER_BOUND {
+                    *src = &src[i..];
+                    return states_renormalize_generic(states, src);
+                }
+            }
+        }
+
+        *src = &src[i..];
+    } else {
+        states_renormalize_generic(states, src)?;
+    }
+
+    Ok(())
+}
+
+fn states_renormalize_generic(states: &mut [u32; STATE_COUNT], src: &mut &[u8]) -> io::Result<()> {
     for state in states {
         *state = state_renormalize(*state, src)?;
     }
