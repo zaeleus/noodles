@@ -6,21 +6,14 @@ use crate::{
     io::reader::num::read_u8,
 };
 
-type Frequencies = [[u16; ALPHABET_SIZE]; ALPHABET_SIZE]; // F
-type CumulativeFrequencies = Frequencies; // C
-type CumulativeFrequenciesSymbolsTable = [[u8; 4096]; ALPHABET_SIZE];
+struct Context {
+    frequencies: [u16; ALPHABET_SIZE],
+    cumulative_frequencies: [u16; ALPHABET_SIZE],
+    symbols: [u8; 4096],
+}
 
 pub fn decode(src: &mut &[u8], dst: &mut [u8]) -> io::Result<()> {
-    let mut frequencies = [[0; ALPHABET_SIZE]; ALPHABET_SIZE];
-    let mut cumulative_frequencies = [[0; ALPHABET_SIZE]; ALPHABET_SIZE];
-    let mut cumulative_frequencies_symbols_table = Box::new([[0; 4096]; ALPHABET_SIZE]);
-
-    read_tables(
-        src,
-        &mut frequencies,
-        &mut cumulative_frequencies,
-        &mut cumulative_frequencies_symbols_table,
-    )?;
+    let (context_map, contexts) = read_contexts(src)?;
 
     let mut states = read_states(src)?;
     let mut prev_syms = [0; STATE_COUNT];
@@ -32,14 +25,16 @@ pub fn decode(src: &mut &[u8], dst: &mut [u8]) -> io::Result<()> {
         let dsts = [d0, d1, d2, d3];
 
         for (state, (prev_sym, d)) in states.iter_mut().zip(prev_syms.iter_mut().zip(dsts)) {
-            let i = usize::from(*prev_sym);
+            let i = usize::from(context_map[usize::from(*prev_sym)]);
+            let ctx = &contexts[i];
+
             let f = state_cumulative_frequency(*state);
-            let sym = cumulative_frequencies_symbols_table[i][usize::from(f)];
+            let sym = ctx.symbols[usize::from(f)];
 
             *d = sym;
 
             let j = usize::from(sym);
-            *state = state_step(*state, frequencies[i][j], cumulative_frequencies[i][j]);
+            *state = state_step(*state, ctx.frequencies[j], ctx.cumulative_frequencies[j]);
             *state = state_renormalize(*state, src)?;
 
             *prev_sym = sym;
@@ -50,14 +45,16 @@ pub fn decode(src: &mut &[u8], dst: &mut [u8]) -> io::Result<()> {
     let mut prev_sym = prev_syms[3];
 
     for d in chunk_4 {
-        let i = usize::from(prev_sym);
+        let i = usize::from(context_map[usize::from(prev_sym)]);
+        let ctx = &contexts[i];
+
         let f = state_cumulative_frequency(state);
-        let sym = cumulative_frequencies_symbols_table[i][usize::from(f)];
+        let sym = ctx.symbols[usize::from(f)];
 
         *d = sym;
 
         let j = usize::from(sym);
-        state = state_step(state, frequencies[i][j], cumulative_frequencies[i][j]);
+        state = state_step(state, ctx.frequencies[j], ctx.cumulative_frequencies[j]);
         state = state_renormalize(state, src)?;
 
         prev_sym = sym;
@@ -66,26 +63,15 @@ pub fn decode(src: &mut &[u8], dst: &mut [u8]) -> io::Result<()> {
     Ok(())
 }
 
-fn read_tables(
-    src: &mut &[u8],
-    frequencies: &mut Frequencies,
-    cumulative_frequencies: &mut CumulativeFrequencies,
-    cumulative_frequencies_symbols_table: &mut CumulativeFrequenciesSymbolsTable,
-) -> io::Result<()> {
+fn read_contexts(src: &mut &[u8]) -> io::Result<([u16; ALPHABET_SIZE], Vec<Context>)> {
+    let mut context_map = [u16::MAX; ALPHABET_SIZE];
+    let mut contexts = Vec::new();
+
     let mut sym = read_u8(src)?;
     let mut prev_sym = sym;
 
     loop {
-        let i = usize::from(sym);
-
-        let f = order_0::read_frequencies(src)?;
-        frequencies[i] = f;
-
-        order_0::fill_tables(
-            &frequencies[i],
-            &mut cumulative_frequencies[i],
-            &mut cumulative_frequencies_symbols_table[i],
-        );
+        read_context(src, sym, &mut context_map, &mut contexts)?;
 
         sym = read_u8(src)?;
 
@@ -97,23 +83,49 @@ fn read_tables(
             let len = read_u8(src)?;
 
             for _ in 0..len {
-                let i = usize::from(sym);
-
-                let f = order_0::read_frequencies(src)?;
-                frequencies[i] = f;
-
-                order_0::fill_tables(
-                    &frequencies[i],
-                    &mut cumulative_frequencies[i],
-                    &mut cumulative_frequencies_symbols_table[i],
-                );
-
+                read_context(src, sym, &mut context_map, &mut contexts)?;
                 sym += 1;
             }
         }
 
         prev_sym = sym;
     }
+
+    Ok((context_map, contexts))
+}
+
+fn read_context(
+    src: &mut &[u8],
+    sym: u8,
+    context_map: &mut [u16; ALPHABET_SIZE],
+    contexts: &mut Vec<Context>,
+) -> io::Result<()> {
+    let i = usize::from(sym);
+    let j = usize::from(context_map[i]);
+
+    let ctx = if let Some(ctx) = contexts.get_mut(j) {
+        ctx.symbols.fill(0);
+        ctx
+    } else {
+        context_map[i] = contexts.len() as u16;
+
+        // TODO: Use `Vec::push_mut` when MSRV >= 1.95.0.
+        contexts.push(Context {
+            frequencies: [0; ALPHABET_SIZE],
+            cumulative_frequencies: [0; ALPHABET_SIZE],
+            symbols: [0; 4096],
+        });
+
+        contexts.last_mut().unwrap()
+    };
+
+    ctx.frequencies = order_0::read_frequencies(src)?;
+
+    order_0::fill_tables(
+        &ctx.frequencies,
+        &mut ctx.cumulative_frequencies,
+        &mut ctx.symbols,
+    );
 
     Ok(())
 }
@@ -134,7 +146,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_read_tables() -> io::Result<()> {
+    fn test_read_contexts() -> io::Result<()> {
         const NUL: u8 = 0x00;
 
         // § 2.1.2 "Frequency table: Order-1 encoding" (563e8ab 2025-04-07):
@@ -173,16 +185,15 @@ mod tests {
             0x00, // EOF
         ];
 
-        let mut frequencies = [[0; ALPHABET_SIZE]; ALPHABET_SIZE];
-        let mut _cumulative_frequencies = [[0; ALPHABET_SIZE]; ALPHABET_SIZE];
-        let mut _cumulative_frequencies_symbols_table = Box::new([[0; 4096]; ALPHABET_SIZE]);
+        let (context_map, contexts) = read_contexts(&mut &src[..])?;
 
-        read_tables(
-            &mut &src[..],
-            &mut frequencies,
-            &mut _cumulative_frequencies,
-            &mut _cumulative_frequencies_symbols_table,
-        )?;
+        let mut frequencies = [[0; ALPHABET_SIZE]; ALPHABET_SIZE];
+
+        for (i, &j) in context_map.iter().enumerate() {
+            if let Some(ctx) = contexts.get(usize::from(j)) {
+                frequencies[i] = ctx.frequencies;
+            }
+        }
 
         let mut expected = [[0; ALPHABET_SIZE]; ALPHABET_SIZE];
         expected[usize::from(NUL)][usize::from(b'a')] = 4;
