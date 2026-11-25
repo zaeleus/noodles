@@ -1,6 +1,9 @@
 use std::io;
 
-use super::{order_0, read_states, state_cumulative_frequency, state_renormalize, state_step};
+use super::{
+    order_0, read_states, state_cumulative_frequency, state_renormalize, state_step,
+    states_renormalize,
+};
 use crate::{
     codecs::rans_4x8::{ALPHABET_SIZE, STATE_COUNT},
     io::reader::num::read_u8,
@@ -34,10 +37,11 @@ pub fn decode(mut src: &[u8], dst: &mut [u8]) -> io::Result<()> {
 
             let j = usize::from(sym);
             *state = state_step(*state, ctx.frequencies[j], ctx.cumulative_frequencies[j]);
-            *state = state_renormalize(*state, &mut src)?;
 
             *i = usize::from(context_map[j]);
         }
+
+        states_renormalize(&mut states, &mut src)?;
     }
 
     let mut state = states[3];

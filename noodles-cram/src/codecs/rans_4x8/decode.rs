@@ -39,6 +39,14 @@ pub fn state_step(s: u32, f: u16, g: u16) -> u32 {
     u32::from(f) * (s >> 12) + (s & 0x0fff) - u32::from(g)
 }
 
+pub fn states_renormalize(states: &mut [u32; STATE_COUNT], src: &mut &[u8]) -> io::Result<()> {
+    for state in states {
+        *state = state_renormalize(*state, src)?;
+    }
+
+    Ok(())
+}
+
 pub fn state_renormalize(mut s: u32, src: &mut &[u8]) -> io::Result<u32> {
     while s < LOWER_BOUND {
         let b = read_u8(src).map(u32::from)?;
