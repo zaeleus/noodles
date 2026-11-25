@@ -560,6 +560,10 @@ impl Record for RecordBuf {
         Box::new(self.quality_scores())
     }
 
+    fn quality_scores_ref(&self) -> super::record::QualityScoresRef<'_> {
+        super::record::QualityScoresRef::Raw(self.quality_scores.as_ref())
+    }
+
     fn data(&self) -> Box<dyn super::record::Data<'_> + '_> {
         Box::new(self.data())
     }
