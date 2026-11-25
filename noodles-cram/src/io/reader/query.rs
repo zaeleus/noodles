@@ -6,7 +6,7 @@ use std::{
     slice,
 };
 
-use noodles_core::{Position, region::Interval};
+use noodles_core::region::Interval;
 use noodles_sam as sam;
 
 use self::records::Records;
@@ -198,28 +198,12 @@ pub(crate) fn intersects(
     if interval_is_unbounded(region_interval) {
         true
     } else {
-        let Some(start) = record.alignment_start else {
-            return false;
-        };
-
-        let end = if record.bam_flags.is_unmapped() {
-            Some(start)
-        } else {
-            let span = record.alignment_span();
-
-            if span == 0 {
-                Some(start)
-            } else {
-                Position::new(usize::from(start) + span - 1)
-            }
-        };
-
-        match end {
-            Some(end) => {
+        match (record.alignment_start, record.alignment_end()) {
+            (Some(start), Some(end)) => {
                 let alignment_interval = (start..=end).into();
                 region_interval.intersects(alignment_interval)
             }
-            None => false,
+            _ => false,
         }
     }
 }

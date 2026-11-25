@@ -62,17 +62,28 @@ pub struct Record<'c> {
 }
 
 impl Record<'_> {
-    pub(crate) fn alignment_span(&self) -> usize {
-        self.read_length
+    pub(crate) fn alignment_span(&self) -> Option<usize> {
+        if self.bam_flags.is_unmapped() {
+            return None;
+        }
+
+        let span = self
+            .read_length
             .checked_add_signed(self.alignment_span_delta)
-            .expect("invalid alignment span")
+            .expect("invalid alignment span");
+
+        if span == 0 { None } else { Some(span) }
     }
 
     pub(crate) fn alignment_end(&self) -> Option<Position> {
-        self.alignment_start.and_then(|alignment_start| {
-            let end = usize::from(alignment_start) + self.alignment_span() - 1;
-            Position::new(end)
-        })
+        self.alignment_start
+            .and_then(|start| match self.alignment_span() {
+                Some(span) => {
+                    let end = usize::from(start) + span - 1;
+                    Position::new(end)
+                }
+                None => Some(start),
+            })
     }
 }
 
@@ -197,7 +208,7 @@ impl sam::alignment::Record for Record<'_> {
     }
 
     fn alignment_span(&self) -> Option<io::Result<usize>> {
-        Some(Ok(self.alignment_span()))
+        self.alignment_span().map(Ok)
     }
 
     fn alignment_end(&self) -> Option<io::Result<Position>> {
@@ -277,23 +288,40 @@ mod tests {
     #[test]
     fn test_alignment_span() {
         let record = Record {
+            bam_flags: sam::alignment::record::Flags::UNMAPPED,
             read_length: 4,
             ..Default::default()
         };
-        assert_eq!(record.alignment_span(), 4);
+        assert!(record.alignment_span().is_none());
 
         let record = Record {
+            bam_flags: sam::alignment::record::Flags::empty(),
+            read_length: 0,
+            ..Default::default()
+        };
+        assert!(record.alignment_span().is_none());
+
+        let record = Record {
+            bam_flags: sam::alignment::record::Flags::empty(),
+            read_length: 4,
+            ..Default::default()
+        };
+        assert_eq!(record.alignment_span(), Some(4));
+
+        let record = Record {
+            bam_flags: sam::alignment::record::Flags::empty(),
             read_length: 20,
             alignment_span_delta: 1,
             ..Default::default()
         };
-        assert_eq!(record.alignment_span(), 21);
+        assert_eq!(record.alignment_span(), Some(21));
 
         let record = Record {
+            bam_flags: sam::alignment::record::Flags::empty(),
             read_length: 20,
             alignment_span_delta: -4,
             ..Default::default()
         };
-        assert_eq!(record.alignment_span(), 16);
+        assert_eq!(record.alignment_span(), Some(16));
     }
 }

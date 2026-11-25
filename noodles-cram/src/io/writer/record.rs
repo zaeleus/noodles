@@ -36,15 +36,25 @@ pub struct Record {
 }
 
 impl Record {
-    pub fn alignment_span(&self) -> usize {
-        calculate_alignment_span(self.read_length, &self.features)
+    pub fn alignment_span(&self) -> Option<usize> {
+        if self.bam_flags.is_unmapped() {
+            return None;
+        }
+
+        let span = calculate_alignment_span(self.read_length, &self.features);
+
+        if span == 0 { None } else { Some(span) }
     }
 
     pub fn alignment_end(&self) -> Option<Position> {
-        self.alignment_start.and_then(|start| {
-            let end = usize::from(start) + self.alignment_span() - 1;
-            Position::new(end)
-        })
+        self.alignment_start
+            .and_then(|start| match self.alignment_span() {
+                Some(span) => {
+                    let end = usize::from(start) + span - 1;
+                    Position::new(end)
+                }
+                None => Some(start),
+            })
     }
 }
 

@@ -39,17 +39,28 @@ pub(crate) struct Record<'c> {
 }
 
 impl<'c> Record<'c> {
-    fn alignment_span(&self) -> usize {
-        self.read_length
+    fn alignment_span(&self) -> Option<usize> {
+        if self.bam_flags.is_unmapped() {
+            return None;
+        }
+
+        let span = self
+            .read_length
             .checked_add_signed(self.alignment_span_delta)
-            .expect("invalid alignment span")
+            .expect("invalid alignment span");
+
+        if span == 0 { None } else { Some(span) }
     }
 
     pub(crate) fn alignment_end(&self) -> Option<Position> {
-        self.alignment_start.and_then(|alignment_start| {
-            let end = usize::from(alignment_start) + self.alignment_span() - 1;
-            Position::new(end)
-        })
+        self.alignment_start
+            .and_then(|start| match self.alignment_span() {
+                Some(span) => {
+                    let end = usize::from(start) + span - 1;
+                    Position::new(end)
+                }
+                None => Some(start),
+            })
     }
 
     pub(super) fn as_record<'a>(
