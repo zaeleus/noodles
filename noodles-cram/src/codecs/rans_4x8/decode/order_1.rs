@@ -10,8 +10,7 @@ use crate::{
 };
 
 struct Context {
-    frequencies: [u16; ALPHABET_SIZE],
-    cumulative_frequencies: [u16; ALPHABET_SIZE],
+    frequencies: order_0::Frequencies,
     symbols: [u8; 4096],
 }
 
@@ -36,7 +35,8 @@ pub fn decode(mut src: &[u8], dst: &mut [u8]) -> io::Result<()> {
             *d = sym;
 
             let j = usize::from(sym);
-            *state = state_step(*state, ctx.frequencies[j], ctx.cumulative_frequencies[j]);
+            let entry = ctx.frequencies[j];
+            *state = state_step(*state, entry.frequency, entry.cumulative_frequency);
 
             *i = usize::from(context_map[j]);
         }
@@ -56,7 +56,8 @@ pub fn decode(mut src: &[u8], dst: &mut [u8]) -> io::Result<()> {
         *d = sym;
 
         let j = usize::from(sym);
-        state = state_step(state, ctx.frequencies[j], ctx.cumulative_frequencies[j]);
+        let entry = ctx.frequencies[j];
+        state = state_step(state, entry.frequency, entry.cumulative_frequency);
         state = state_renormalize(state, &mut src)?;
 
         i = usize::from(context_map[j]);
@@ -113,21 +114,15 @@ fn read_context(
 
         // TODO: Use `Vec::push_mut` when MSRV >= 1.95.0.
         contexts.push(Context {
-            frequencies: [0; ALPHABET_SIZE],
-            cumulative_frequencies: [0; ALPHABET_SIZE],
+            frequencies: [order_0::Frequency::default(); ALPHABET_SIZE],
             symbols: [0; 4096],
         });
 
         contexts.last_mut().unwrap()
     };
 
-    ctx.frequencies = order_0::read_frequencies(src)?;
-
-    order_0::fill_tables(
-        &ctx.frequencies,
-        &mut ctx.cumulative_frequencies,
-        &mut ctx.symbols,
-    );
+    let raw_frequencies = order_0::read_frequencies(src)?;
+    order_0::fill_tables(&raw_frequencies, &mut ctx.frequencies, &mut ctx.symbols);
 
     Ok(())
 }
@@ -193,7 +188,7 @@ mod tests {
 
         for (i, &j) in context_map.iter().enumerate() {
             if let Some(ctx) = contexts.get(usize::from(j)) {
-                frequencies[i] = ctx.frequencies;
+                frequencies[i] = ctx.frequencies.map(|e| e.frequency);
             }
         }
 
