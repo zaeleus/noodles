@@ -121,8 +121,8 @@ fn read_context(
         contexts.last_mut().unwrap()
     };
 
-    let raw_frequencies = order_0::read_frequencies(src)?;
-    order_0::fill_tables(&raw_frequencies, &mut ctx.frequencies, &mut ctx.symbols);
+    order_0::read_frequencies(src, &mut ctx.frequencies)?;
+    order_0::fill_tables(&mut ctx.frequencies, &mut ctx.symbols);
 
     Ok(())
 }
