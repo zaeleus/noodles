@@ -191,6 +191,14 @@ impl sam::alignment::Record for Record<'_> {
         }
     }
 
+    fn sequence_ref(&self) -> sam::alignment::record::SequenceRef<'_> {
+        if self.bam_flags.is_unmapped() || self.cram_flags.sequence_is_missing() {
+            sam::alignment::record::SequenceRef::Raw(self.sequence)
+        } else {
+            sam::alignment::record::SequenceRef::Sequence(self.sequence())
+        }
+    }
+
     fn quality_scores(&self) -> Box<dyn sam::alignment::record::QualityScores + '_> {
         if self.bam_flags.is_unmapped() || self.cram_flags.quality_scores_are_stored_as_array() {
             Box::new(Scores(self.quality_scores))
