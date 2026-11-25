@@ -6,7 +6,7 @@ use std::io;
 
 use self::header::read_header;
 use super::{LOWER_BOUND, Order, STATE_COUNT};
-use crate::io::reader::num::{read_u8, read_u32_le};
+use crate::io::reader::num::read_u32_le;
 
 pub fn decode(mut src: &[u8]) -> io::Result<Vec<u8>> {
     let (order, _, uncompressed_size) = read_header(&mut src)?;
@@ -46,6 +46,12 @@ pub fn state_renormalize(mut s: u32, src: &mut &[u8]) -> io::Result<u32> {
     }
 
     Ok(s)
+}
+
+fn read_u8(src: &mut &[u8]) -> io::Result<u8> {
+    src.split_off_first()
+        .copied()
+        .ok_or_else(|| io::Error::from(io::ErrorKind::UnexpectedEof))
 }
 
 #[cfg(test)]
