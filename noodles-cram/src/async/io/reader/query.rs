@@ -1,4 +1,4 @@
-use std::{io::SeekFrom, slice, vec};
+use std::{collections::VecDeque, io::SeekFrom, slice};
 
 use futures::{Stream, stream};
 use noodles_core::region::Interval;
@@ -27,7 +27,7 @@ pub struct Query<'r, 'h: 'r, 'i: 'r, R> {
     reference_sequence_id: usize,
     interval: Interval,
 
-    records: vec::IntoIter<sam::alignment::RecordBuf>,
+    records: VecDeque<sam::alignment::RecordBuf>,
 }
 
 impl<'r, 'h: 'r, 'i: 'r, R> Query<'r, 'h, 'i, R>
@@ -47,7 +47,7 @@ where
             index: index.iter(),
             reference_sequence_id,
             interval,
-            records: Vec::new().into_iter(),
+            records: VecDeque::new(),
         }
     }
 
@@ -57,16 +57,16 @@ where
         record: &mut sam::alignment::RecordBuf,
     ) -> io::Result<usize> {
         loop {
-            match self.records.next() {
+            match self.records.pop_front() {
                 Some(r) => {
                     *record = r;
                     return Ok(1);
                 }
-                None => match read_next_container(self).await {
-                    Some(Ok(())) => {}
-                    Some(Err(e)) => return Err(e),
-                    None => return Ok(0),
-                },
+                None => {
+                    if self.read_next_container().await.transpose()?.is_none() {
+                        return Ok(0);
+                    }
+                }
             }
         }
     }
@@ -85,76 +85,64 @@ where
             }
         }))
     }
-}
 
-async fn read_next_container<R>(ctx: &mut Query<'_, '_, '_, R>) -> Option<io::Result<()>>
-where
-    R: AsyncRead + AsyncSeek + Unpin,
-{
-    let index_record = ctx.index.next()?;
+    async fn read_next_container(&mut self) -> Option<io::Result<()>> {
+        let index_record = self.index.next()?;
 
-    if !index_record_intersects(index_record, ctx.reference_sequence_id, ctx.interval) {
-        return Some(Ok(()));
+        if !index_record_intersects(index_record, self.reference_sequence_id, self.interval) {
+            return Some(Ok(()));
+        }
+
+        if let Err(e) = self
+            .inner
+            .seek(SeekFrom::Start(index_record.offset()))
+            .await
+        {
+            return Some(Err(e));
+        }
+
+        let mut container = Container::default();
+
+        match self.inner.read_container(&mut container).await {
+            Ok(0) => return None,
+            Ok(_) => {}
+            Err(e) => return Some(Err(e)),
+        };
+
+        if let Err(e) = self.read_container_records(&container) {
+            self.records.clear();
+            return Some(Err(e));
+        }
+
+        Some(Ok(()))
     }
 
-    if let Err(e) = ctx.inner.seek(SeekFrom::Start(index_record.offset())).await {
-        return Some(Err(e));
-    }
+    fn read_container_records(&mut self, container: &Container) -> io::Result<()> {
+        let compression_header = container.compression_header()?;
 
-    let mut container = Container::default();
-
-    match ctx.inner.read_container(&mut container).await {
-        Ok(0) => return None,
-        Ok(_) => {}
-        Err(e) => return Some(Err(e)),
-    };
-
-    let compression_header = match container.compression_header() {
-        Ok(compression_header) => compression_header,
-        Err(e) => return Some(Err(e)),
-    };
-
-    let records = container
-        .slices()
-        .map(|result| {
+        for result in container.slices() {
             let slice = result?;
 
             let (core_data_src, external_data_srcs) = slice.decode_blocks()?;
 
-            slice
-                .records(
-                    ctx.inner.reference_sequence_repository.clone(),
-                    ctx.header,
-                    &compression_header,
-                    &core_data_src,
-                    &external_data_srcs,
-                )
-                .and_then(|records| {
-                    records
-                        .iter()
-                        .filter(|record| {
-                            intersects(record, ctx.reference_sequence_id, ctx.interval)
-                        })
-                        .map(|record| {
-                            sam::alignment::RecordBuf::try_from_alignment_record(
-                                ctx.header, &record,
-                            )
-                        })
-                        .collect::<io::Result<Vec<_>>>()
-                })
-        })
-        .collect::<Result<Vec<_>, _>>();
+            let records = slice.records(
+                self.inner.reference_sequence_repository.clone(),
+                self.header,
+                &compression_header,
+                &core_data_src,
+                &external_data_srcs,
+            )?;
 
-    let records = match records {
-        Ok(records) => records,
-        Err(e) => return Some(Err(e)),
-    };
+            for record in &records {
+                if intersects(&record, self.reference_sequence_id, self.interval) {
+                    let record_buf =
+                        sam::alignment::RecordBuf::try_from_alignment_record(self.header, &record)?;
 
-    ctx.records = records
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .into_iter();
+                    self.records.push_back(record_buf);
+                }
+            }
+        }
 
-    Some(Ok(()))
+        Ok(())
+    }
 }
