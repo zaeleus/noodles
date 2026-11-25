@@ -18,10 +18,7 @@ use super::records::{Record, record::Name};
 use crate::{
     container::{
         CompressionHeader, ReferenceSequenceContext, block,
-        compression_header::{
-            data_series_encodings::DataSeries,
-            preservation_map::{SubstitutionMatrix, tag_sets},
-        },
+        compression_header::{data_series_encodings::DataSeries, preservation_map::tag_sets},
     },
     io::BitReader,
     record::{Feature, Flags, MateFlags, data::field::Value, feature},
@@ -138,7 +135,6 @@ impl<'c, 'ch: 'c> Reader<'c, 'ch> {
         Ok(Record {
             id,
             reference_sequence_index: None,
-            substitution_matrix: &SubstitutionMatrix::DEFAULT,
             bam_flags,
             cram_flags,
             reference_sequence_id,

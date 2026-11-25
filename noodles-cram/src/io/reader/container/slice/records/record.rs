@@ -19,7 +19,6 @@ use crate::{
 pub(crate) struct Record<'c> {
     pub(crate) id: u64,
     pub(crate) reference_sequence_index: Option<usize>,
-    pub(crate) substitution_matrix: &'c SubstitutionMatrix,
     pub(crate) bam_flags: sam::alignment::record::Flags,
     pub(crate) cram_flags: Flags,
     pub(crate) reference_sequence_id: Option<usize>,
@@ -57,6 +56,7 @@ impl<'c> Record<'c> {
         &'a self,
         header: &'a sam::Header,
         reference_sequences: &'a ReferenceSequences<'c>,
+        substitution_matrix: &'a SubstitutionMatrix,
         data: &'a [(Tag, Value<'c>)],
         features: &'a [Feature<'c>],
     ) -> crate::Record<'a> {
@@ -67,7 +67,7 @@ impl<'c> Record<'c> {
         crate::Record {
             header: Some(header),
             reference_sequence,
-            substitution_matrix: self.substitution_matrix,
+            substitution_matrix,
             bam_flags: self.bam_flags,
             cram_flags: self.cram_flags,
             reference_sequence_id: self.reference_sequence_id,
@@ -93,7 +93,6 @@ impl Default for Record<'_> {
         Self {
             id: 0,
             reference_sequence_index: None,
-            substitution_matrix: &SubstitutionMatrix::DEFAULT,
             bam_flags: sam::alignment::record::Flags::UNMAPPED,
             cram_flags: Flags::default(),
             reference_sequence_id: None,

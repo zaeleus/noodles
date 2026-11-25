@@ -183,8 +183,6 @@ impl<'c> Slice<'c> {
                         Some(i)
                     }
                 };
-
-                record.substitution_matrix = substitution_matrix;
             }
 
             has_mates |= record.name.is_none() || record.mate_distance.is_some();
@@ -200,6 +198,7 @@ impl<'c> Slice<'c> {
             records,
             header,
             reference_sequences,
+            substitution_matrix,
             data,
             features,
         })

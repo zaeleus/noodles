@@ -6,7 +6,10 @@ use noodles_sam::{self as sam, alignment::record::data::field::Tag};
 use self::iter::Iter;
 pub(super) use self::record::Record;
 use super::ReferenceSequences;
-use crate::record::{Feature, data::field::Value};
+use crate::{
+    container::compression_header::preservation_map::SubstitutionMatrix,
+    record::{Feature, data::field::Value},
+};
 
 /// Records in a slice.
 #[derive(Debug)]
@@ -14,6 +17,7 @@ pub struct Records<'c> {
     pub(super) records: Vec<Record<'c>>,
     pub(super) header: &'c sam::Header,
     pub(super) reference_sequences: ReferenceSequences<'c>,
+    pub(super) substitution_matrix: &'c SubstitutionMatrix,
     pub(super) data: Vec<(Tag, Value<'c>)>,
     pub(super) features: Vec<Feature<'c>>,
 }
@@ -35,6 +39,7 @@ impl<'c> Records<'c> {
             records: self.records.iter(),
             header: self.header,
             reference_sequences: &self.reference_sequences,
+            substitution_matrix: self.substitution_matrix,
             data: &self.data,
             features: &self.features,
         }
