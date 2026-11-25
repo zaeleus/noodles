@@ -1,4 +1,4 @@
-use std::vec;
+use std::collections::VecDeque;
 
 use futures::{Stream, stream};
 use noodles_sam as sam;
@@ -7,14 +7,51 @@ use tokio::io::{self, AsyncRead};
 use super::Reader;
 use crate::io::reader::Container;
 
-struct Context<'r, 'h: 'r, R>
-where
-    R: AsyncRead + Unpin,
-{
+struct Context<'r, 'h: 'r, R> {
     reader: &'r mut Reader<R>,
     header: &'h sam::Header,
     container: Container,
-    records: vec::IntoIter<sam::alignment::RecordBuf>,
+    records: VecDeque<sam::alignment::RecordBuf>,
+}
+
+impl<R> Context<'_, '_, R>
+where
+    R: AsyncRead + Unpin,
+{
+    async fn read_container_records(&mut self) -> io::Result<usize> {
+        let container_size = self.reader.read_container(&mut self.container).await?;
+
+        if container_size == 0 {
+            return Ok(0);
+        }
+
+        let compression_header = self.container.compression_header()?;
+
+        self.records.reserve(self.container.header().record_count());
+
+        for result in self.container.slices() {
+            let slice = result?;
+
+            let (core_data_src, external_data_srcs) = slice.decode_blocks()?;
+
+            let records = slice.records(
+                self.reader.reference_sequence_repository.clone(),
+                self.header,
+                &compression_header,
+                &core_data_src,
+                &external_data_srcs,
+            )?;
+
+            for record in &records {
+                let record_buf =
+                    sam::alignment::RecordBuf::try_from_alignment_record(self.header, &record)?;
+
+                self.records.push_back(record_buf);
+            }
+        }
+
+        Ok(container_size)
+    }
 }
 
 pub fn records<'r, 'h: 'r, R>(
@@ -28,73 +65,18 @@ where
         reader,
         header,
         container: Container::default(),
-        records: Vec::new().into_iter(),
+        records: VecDeque::new(),
     };
 
     Box::pin(stream::try_unfold(ctx, |mut ctx| async {
         loop {
-            match ctx.records.next() {
-                Some(record) => return Ok(Some((record, ctx))),
-                None => match read_next_container(&mut ctx).await {
-                    Some(Ok(records)) => ctx.records = records.into_iter(),
-                    Some(Err(e)) => return Err(e),
-                    None => return Ok(None),
-                },
+            if let Some(record) = ctx.records.pop_front() {
+                return Ok(Some((record, ctx)));
+            }
+
+            if ctx.read_container_records().await? == 0 {
+                return Ok(None);
             }
         }
     }))
-}
-
-async fn read_next_container<R>(
-    ctx: &mut Context<'_, '_, R>,
-) -> Option<io::Result<Vec<sam::alignment::RecordBuf>>>
-where
-    R: AsyncRead + Unpin,
-{
-    match ctx.reader.read_container(&mut ctx.container).await {
-        Ok(0) => return None,
-        Ok(_) => {}
-        Err(e) => return Some(Err(e)),
-    };
-
-    let compression_header = match ctx.container.compression_header() {
-        Ok(compression_header) => compression_header,
-        Err(e) => return Some(Err(e)),
-    };
-
-    let records = ctx
-        .container
-        .slices()
-        .map(|result| {
-            let slice = result?;
-
-            let (core_data_src, external_data_srcs) = slice.decode_blocks()?;
-
-            slice
-                .records(
-                    ctx.reader.reference_sequence_repository.clone(),
-                    ctx.header,
-                    &compression_header,
-                    &core_data_src,
-                    &external_data_srcs,
-                )
-                .and_then(|records| {
-                    records
-                        .into_iter()
-                        .map(|record| {
-                            sam::alignment::RecordBuf::try_from_alignment_record(
-                                ctx.header, &record,
-                            )
-                        })
-                        .collect::<io::Result<Vec<_>>>()
-                })
-        })
-        .collect::<Result<Vec<_>, _>>();
-
-    let records = match records {
-        Ok(records) => records.into_iter().flatten().collect::<Vec<_>>(),
-        Err(e) => return Some(Err(e)),
-    };
-
-    Some(Ok(records))
 }
