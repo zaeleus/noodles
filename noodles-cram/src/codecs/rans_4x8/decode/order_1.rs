@@ -12,10 +12,14 @@ type CumulativeFrequenciesSymbolsTable = [[u8; 4096]; ALPHABET_SIZE];
 
 pub fn decode(src: &mut &[u8], dst: &mut [u8]) -> io::Result<()> {
     let frequencies = read_frequencies(src)?;
-    let cumulative_frequencies = build_cumulative_frequencies(&frequencies);
 
-    let cumulative_frequencies_symbols_table =
-        build_cumulative_frequencies_symbols_table(&cumulative_frequencies);
+    let mut cumulative_frequencies = [[0; ALPHABET_SIZE]; ALPHABET_SIZE];
+    let mut cumulative_frequencies_symbols_table = Box::new([[0; 4096]; ALPHABET_SIZE]);
+    fill_cumulative_frequencies_and_symbols_table(
+        &frequencies,
+        &mut cumulative_frequencies,
+        &mut cumulative_frequencies_symbols_table,
+    );
 
     let mut states = read_states(src)?;
     let mut prev_syms = [0; STATE_COUNT];
@@ -93,26 +97,18 @@ fn read_frequencies(src: &mut &[u8]) -> io::Result<Frequencies> {
     Ok(frequencies)
 }
 
-fn build_cumulative_frequencies(frequencies: &Frequencies) -> CumulativeFrequencies {
-    let mut cumulative_frequencies = [[0; ALPHABET_SIZE]; ALPHABET_SIZE];
-
-    for (f, g) in frequencies.iter().zip(&mut cumulative_frequencies) {
-        *g = order_0::build_cumulative_frequencies(f);
+fn fill_cumulative_frequencies_and_symbols_table(
+    frequencies: &Frequencies,
+    cumulative_frequencies: &mut CumulativeFrequencies,
+    cumulative_frequencies_symbols_table: &mut CumulativeFrequenciesSymbolsTable,
+) {
+    for ((f, c), symbols_table) in frequencies
+        .iter()
+        .zip(cumulative_frequencies)
+        .zip(cumulative_frequencies_symbols_table)
+    {
+        order_0::fill_cumulative_frequencies_and_symbols_table(f, c, symbols_table);
     }
-
-    cumulative_frequencies
-}
-
-pub fn build_cumulative_frequencies_symbols_table(
-    cumulative_freqs: &CumulativeFrequencies,
-) -> Box<CumulativeFrequenciesSymbolsTable> {
-    let mut tables = Box::new([[0; 4096]; 256]);
-
-    for (table, cumulative_freqs) in tables.iter_mut().zip(cumulative_freqs) {
-        *table = order_0::build_cumulative_frequencies_symbols_table(cumulative_freqs);
-    }
-
-    tables
 }
 
 fn split_chunks(dst: &mut [u8]) -> [&mut [u8]; 5] {
