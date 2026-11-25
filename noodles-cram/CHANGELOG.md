@@ -16,6 +16,9 @@
 
   * cram/io/writer/record/convert: Filter read group from data ([#440]).
 
+  * cram/record/quality_scores/iter: Fix state transition for single trailing
+    missing score.
+
 [#440]: https://github.com/zaeleus/noodles/pull/440
 
 ## 0.103.0 - 2026-11-20

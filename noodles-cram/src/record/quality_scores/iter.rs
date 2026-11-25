@@ -61,7 +61,7 @@ impl<'r: 'c, 'c: 'r> Iterator for Iter<'r, 'c> {
                         } else {
                             State::Prepare(feature)
                         }
-                    } else if usize::from(self.read_position) < self.read_length {
+                    } else if usize::from(self.read_position) <= self.read_length {
                         State::Finish
                     } else {
                         State::Done
@@ -148,6 +148,9 @@ mod tests {
 
         let actual: Vec<_> = Iter::new(&features, 8).collect::<io::Result<_>>()?;
         assert_eq!(actual, [MISSING, 5, 8, MISSING, 13, 21, MISSING, MISSING]);
+
+        let actual: Vec<_> = Iter::new(&[], 1).collect::<io::Result<_>>()?;
+        assert_eq!(actual, [MISSING]);
 
         Ok(())
     }
