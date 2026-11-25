@@ -1,3 +1,5 @@
+pub(super) mod record;
+
 use std::{borrow::Cow, iter::FusedIterator, ops::Range, slice};
 
 use noodles_core::Position;
@@ -6,7 +8,8 @@ use noodles_sam::{
     alignment::record::{MappingQuality, data::field::Tag},
 };
 
-use super::{ReferenceSequences, record::Name};
+use self::record::Name;
+use super::ReferenceSequences;
 use crate::{
     container::compression_header::preservation_map::SubstitutionMatrix,
     record::{Feature, Flags, data::field::Value},

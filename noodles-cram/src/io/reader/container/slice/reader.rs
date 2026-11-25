@@ -14,7 +14,7 @@ use noodles_sam::{
 };
 
 use self::data_series_encodings::DataSeriesEncodings;
-use super::{record::Name, records::Record};
+use super::records::{Record, record::Name};
 use crate::{
     container::{
         CompressionHeader, ReferenceSequenceContext, block,
