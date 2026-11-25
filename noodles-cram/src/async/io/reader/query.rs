@@ -59,10 +59,8 @@ where
         loop {
             match self.records.next() {
                 Some(r) => {
-                    if intersects(&r, self.reference_sequence_id, self.interval) {
-                        *record = r;
-                        return Ok(1);
-                    }
+                    *record = r;
+                    return Ok(1);
                 }
                 None => match read_next_container(self).await {
                     Some(Ok(())) => {}
@@ -134,6 +132,9 @@ where
                 .and_then(|records| {
                     records
                         .iter()
+                        .filter(|record| {
+                            intersects(record, ctx.reference_sequence_id, ctx.interval)
+                        })
                         .map(|record| {
                             sam::alignment::RecordBuf::try_from_alignment_record(
                                 ctx.header, &record,

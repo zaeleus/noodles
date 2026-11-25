@@ -6,12 +6,12 @@ use std::{
     slice,
 };
 
-use noodles_core::region::Interval;
+use noodles_core::{Position, region::Interval};
 use noodles_sam as sam;
 
 use self::records::Records;
 use super::{Container, Reader};
-use crate::crai;
+use crate::{Record, crai};
 
 /// A reader over records that intersect a given region.
 ///
@@ -89,10 +89,8 @@ where
         loop {
             match self.records.pop_front() {
                 Some(r) => {
-                    if intersects(&r, self.reference_sequence_id, self.interval) {
-                        *record = r;
-                        return Ok(1);
-                    }
+                    *record = r;
+                    return Ok(1);
                 }
                 None => {
                     if self.read_next_container().transpose()?.is_none() {
@@ -157,8 +155,6 @@ where
     fn read_container_records(&mut self) -> io::Result<()> {
         let compression_header = self.container.compression_header()?;
 
-        self.records.reserve(self.container.header().record_count());
-
         for result in self.container.slices() {
             let slice = result?;
 
@@ -173,10 +169,12 @@ where
             )?;
 
             for record in &records {
-                let record_buf =
-                    sam::alignment::RecordBuf::try_from_alignment_record(self.header, &record)?;
+                if intersects(&record, self.reference_sequence_id, self.interval) {
+                    let record_buf =
+                        sam::alignment::RecordBuf::try_from_alignment_record(self.header, &record)?;
 
-                self.records.push_back(record_buf);
+                    self.records.push_back(record_buf);
+                }
             }
         }
 
@@ -185,11 +183,11 @@ where
 }
 
 pub(crate) fn intersects(
-    record: &sam::alignment::RecordBuf,
+    record: &Record<'_>,
     reference_sequence_id: usize,
     region_interval: Interval,
 ) -> bool {
-    let Some(id) = record.reference_sequence_id() else {
+    let Some(id) = record.reference_sequence_id else {
         return false;
     };
 
@@ -200,12 +198,28 @@ pub(crate) fn intersects(
     if interval_is_unbounded(region_interval) {
         true
     } else {
-        match (record.alignment_start(), record.alignment_end()) {
-            (Some(start), Some(end)) => {
+        let Some(start) = record.alignment_start else {
+            return false;
+        };
+
+        let end = if record.bam_flags.is_unmapped() {
+            Some(start)
+        } else {
+            let span = record.alignment_span();
+
+            if span == 0 {
+                Some(start)
+            } else {
+                Position::new(usize::from(start) + span - 1)
+            }
+        };
+
+        match end {
+            Some(end) => {
                 let alignment_interval = (start..=end).into();
                 region_interval.intersects(alignment_interval)
             }
-            _ => false,
+            None => false,
         }
     }
 }

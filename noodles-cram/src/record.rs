@@ -62,7 +62,7 @@ pub struct Record<'c> {
 }
 
 impl Record<'_> {
-    fn alignment_span(&self) -> usize {
+    pub(crate) fn alignment_span(&self) -> usize {
         self.read_length
             .checked_add_signed(self.alignment_span_delta)
             .expect("invalid alignment span")
