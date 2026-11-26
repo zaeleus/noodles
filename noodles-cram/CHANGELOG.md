@@ -6,8 +6,8 @@
 
   * cram/io/reader/records: Implement `Iterator::size_hint` for `Records`.
 
-  * cram/io/reader/container/slice/reader/codec/integer: Add subexponential
-    coding decoder.
+  * cram/io/reader/container/slice/reader/codec/integer: Add Golomb and
+    subexponential decoders.
 
 ### Changed
 

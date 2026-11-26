@@ -16,6 +16,7 @@ use crate::{
 pub(crate) enum Integer<'ch> {
     External(usize),
     Constant(i32),
+    Golomb { offset: i32, m: u32 },
     Huffman(Box<huffman::Decoder>),
     Beta { offset: i32, len: u32 },
     Subexp { offset: i32, k: u32 },
@@ -48,6 +49,10 @@ impl<'ch> Integer<'ch> {
                     None => Self::MissingExternalBlock(*block_content_id),
                 }
             }
+            compression_header::encoding::codec::Integer::Golomb { offset, m } => Self::Golomb {
+                offset: *offset,
+                m: *m,
+            },
             compression_header::encoding::codec::Integer::Huffman { alphabet, bit_lens } => {
                 match alphabet.as_slice() {
                     [n] => Self::Constant(*n),
@@ -80,6 +85,7 @@ impl<'ch> Integer<'ch> {
         match self {
             Self::External(i) => read_itf8(external_data_readers.get_index_mut(*i)),
             Self::Constant(n) => Ok(*n),
+            Self::Golomb { offset, m } => decode_golomb(core_data_reader, *offset, *m),
             Self::Huffman(decoder) => decoder.decode(core_data_reader),
             Self::Beta { offset, len } => core_data_reader.read_i32(*len).map(|i| i - *offset),
             Self::Subexp { offset, k } => decode_subexp(core_data_reader, *offset, *k),
@@ -100,6 +106,47 @@ impl<'ch> Integer<'ch> {
             Self::MissingExternalBlock(id) => Err(missing_external_block(*id)),
         }
     }
+}
+
+fn decode_golomb(core_data_reader: &mut BitReader<'_>, offset: i32, m: u32) -> io::Result<i32> {
+    if m == 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "invalid Golomb parameter m",
+        ));
+    }
+
+    let mut q = 0;
+
+    while core_data_reader.read_bit()? == 1 {
+        q += 1;
+    }
+
+    // b = ceil(log2(M))
+    let b = u32::BITS - (m - 1).leading_zeros();
+
+    let r = if b == 0 {
+        0
+    } else {
+        let c = (1 << b) - m;
+
+        let mut r = core_data_reader.read_u32(b - 1)?;
+
+        if r >= c {
+            let x = core_data_reader.read_bit().map(u32::from)?;
+            r = (r * 2) + x - c;
+        }
+
+        r
+    };
+
+    // n = q * m + r - offset
+    i64::from(q)
+        .checked_mul(i64::from(m))
+        .and_then(|n| n.checked_add(i64::from(r)))
+        .and_then(|n| n.checked_sub(i64::from(offset)))
+        .and_then(|n| i32::try_from(n).ok())
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Golomb value overflow"))
 }
 
 fn decode_subexp(core_data_reader: &mut BitReader<'_>, offset: i32, k: u32) -> io::Result<i32> {
@@ -152,6 +199,14 @@ mod tests {
                 block_content_id: 1,
             }),
             13,
+        )?;
+        t(
+            Some(&[0b01000000]),
+            &Encoding::new(compression_header::encoding::codec::Integer::Golomb {
+                offset: 0,
+                m: 10,
+            }),
+            4,
         )?;
         t(
             None,
@@ -212,6 +267,40 @@ mod tests {
         );
         assert!(matches!(
             codec.decode(&mut core_data_reader, &mut external_data_readers),
+            Err(e) if e.kind() == io::ErrorKind::InvalidData
+        ));
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_decode_golomb() -> io::Result<()> {
+        fn t(src: &[u8], offset: i32, m: u32, expected: i32) -> io::Result<()> {
+            let mut core_data_reader = BitReader::new(src);
+            let actual = decode_golomb(&mut core_data_reader, offset, m)?;
+            assert_eq!(actual, expected);
+            Ok(())
+        }
+
+        // § 13.8.4 "DEPRECATED: Golomb coding: codec ID 2: Examples" (2025-06-04)
+        t(&[0b00000000], 0, 10, 0)?;
+        t(&[0b01000000], 0, 10, 4)?;
+        t(&[0b10000000], 0, 10, 10)?;
+        t(&[0b11011000], 0, 10, 26)?;
+        t(&[0b11110010], 0, 10, 42)?;
+
+        t(&[0b10000000], 2, 10, 8)?;
+
+        let mut core_data_reader = BitReader::new(&[]);
+        assert!(matches!(
+            decode_golomb(&mut core_data_reader, 0, 10),
+            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof
+        ));
+
+        // m = 0
+        let mut core_data_reader = BitReader::new(&[0b00000000]);
+        assert!(matches!(
+            decode_golomb(&mut core_data_reader, 0, 0),
             Err(e) if e.kind() == io::ErrorKind::InvalidData
         ));
 
