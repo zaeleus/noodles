@@ -199,12 +199,14 @@ where
     Ok(())
 }
 
-fn write_subexp_codec<W>(writer: &mut W, offset: i32, k: i32) -> io::Result<()>
+fn write_subexp_codec<W>(writer: &mut W, offset: i32, k: u32) -> io::Result<()>
 where
     W: Write,
 {
     let mut args = Vec::new();
     write_itf8(&mut args, offset)?;
+
+    let k = i32::try_from(k).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
     write_itf8(&mut args, k)?;
 
     write_kind(writer, Kind::Subexp)?;

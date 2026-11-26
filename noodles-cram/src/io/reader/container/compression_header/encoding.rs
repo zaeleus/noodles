@@ -190,11 +190,11 @@ fn read_beta_codec(src: &mut &[u8]) -> io::Result<(i32, u32)> {
     Ok((offset, len))
 }
 
-fn read_subexp_codec(src: &mut &[u8]) -> io::Result<(i32, i32)> {
+fn read_subexp_codec(src: &mut &[u8]) -> io::Result<(i32, u32)> {
     let mut args = read_array(src)?;
 
     let offset = read_itf8(&mut args)?;
-    let k = read_itf8(&mut args)?;
+    let k = read_itf8_as(&mut args)?;
 
     Ok((offset, k))
 }

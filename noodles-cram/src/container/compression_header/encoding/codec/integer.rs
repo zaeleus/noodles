@@ -27,7 +27,7 @@ pub enum Integer {
     },
     Subexp {
         offset: i32,
-        k: i32,
+        k: u32,
     },
     GolombRice {
         offset: i32,

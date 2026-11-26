@@ -18,7 +18,7 @@ pub(crate) enum Integer<'ch> {
     Constant(i32),
     Huffman(Box<huffman::Decoder>),
     Beta { offset: i32, len: u32 },
-    Subexp { offset: i32, k: i32 },
+    Subexp { offset: i32, k: u32 },
     Gamma { offset: i32 },
     Unsupported(&'ch compression_header::encoding::codec::Integer),
     MissingDataSeries(DataSeries),
@@ -102,9 +102,7 @@ impl<'ch> Integer<'ch> {
     }
 }
 
-fn decode_subexp(core_data_reader: &mut BitReader<'_>, offset: i32, k: i32) -> io::Result<i32> {
-    let k = u32::try_from(k).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-
+fn decode_subexp(core_data_reader: &mut BitReader<'_>, offset: i32, k: u32) -> io::Result<i32> {
     let mut u = 0;
 
     while core_data_reader.read_bit()? == 1 {
@@ -222,7 +220,7 @@ mod tests {
 
     #[test]
     fn test_decode_subexp() -> io::Result<()> {
-        fn t(src: &[u8], offset: i32, k: i32, expected: i32) -> io::Result<()> {
+        fn t(src: &[u8], offset: i32, k: u32, expected: i32) -> io::Result<()> {
             let mut core_data_reader = BitReader::new(src);
             let actual = decode_subexp(&mut core_data_reader, offset, k)?;
             assert_eq!(actual, expected);
