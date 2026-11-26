@@ -449,4 +449,22 @@ mod tests {
 
         Ok(())
     }
+
+    #[test]
+    fn test_decode_gamma() -> io::Result<()> {
+        fn t(src: &[u8], offset: i32, expected: i32) -> io::Result<()> {
+            let mut core_data_reader = BitReader::new(src);
+            let actual = decode_gamma(&mut core_data_reader, offset)?;
+            assert_eq!(actual, expected);
+            Ok(())
+        }
+
+        // § 13.7.4 "Gamma coding: codec ID 9: Examples" (2025-06-04)
+        t(&[0b10000000], 0, 1)?;
+        t(&[0b01000000], 0, 2)?;
+        t(&[0b01100000], 0, 3)?;
+        t(&[0b00100000], 0, 4)?;
+
+        Ok(())
+    }
 }
