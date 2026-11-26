@@ -352,6 +352,26 @@ mod tests {
     }
 
     #[test]
+    fn test_decode_beta() -> io::Result<()> {
+        fn t(src: &[u8], offset: i32, len: u32, expected: i32) -> io::Result<()> {
+            let mut core_data_reader = BitReader::new(src);
+            let actual = decode_beta(&mut core_data_reader, offset, len)?;
+            assert_eq!(actual, expected);
+            Ok(())
+        }
+
+        // § 13.5.3 "Beta coding: codec ID 6: Examples" (2025-06-04)
+        t(&[0b00000000], -10, 3, 10)?;
+        t(&[0b00100000], -10, 3, 11)?;
+        t(&[0b01000000], -10, 3, 12)?;
+        t(&[0b01100000], -10, 3, 13)?;
+        t(&[0b10000000], -10, 3, 14)?;
+        t(&[0b10100000], -10, 3, 15)?;
+
+        Ok(())
+    }
+
+    #[test]
     fn test_decode_subexp() -> io::Result<()> {
         fn t(src: &[u8], offset: i32, k: u32, expected: i32) -> io::Result<()> {
             let mut core_data_reader = BitReader::new(src);
