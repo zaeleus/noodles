@@ -92,7 +92,7 @@ impl Integer {
             Self::Constant(n) => Ok(*n),
             Self::Golomb { offset, m } => decode_golomb(core_data_reader, *offset, *m),
             Self::Huffman(decoder) => decoder.decode(core_data_reader),
-            Self::Beta { offset, len } => core_data_reader.read_i32(*len).map(|i| i - *offset),
+            Self::Beta { offset, len } => decode_beta(core_data_reader, *offset, *len),
             Self::Subexp { offset, k } => decode_subexp(core_data_reader, *offset, *k),
             Self::GolombRice { offset, log2_m } => {
                 decode_golomb_rice(core_data_reader, *offset, *log2_m)
@@ -143,6 +143,11 @@ fn decode_golomb(core_data_reader: &mut BitReader<'_>, offset: i32, m: u32) -> i
         .and_then(|n| n.checked_sub(i64::from(offset)))
         .and_then(|n| i32::try_from(n).ok())
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Golomb value overflow"))
+}
+
+fn decode_beta(core_data_reader: &mut BitReader<'_>, offset: i32, len: u32) -> io::Result<i32> {
+    let n = core_data_reader.read_i32(len)?;
+    Ok(n - offset)
 }
 
 fn decode_subexp(core_data_reader: &mut BitReader<'_>, offset: i32, k: u32) -> io::Result<i32> {
