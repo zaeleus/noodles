@@ -199,11 +199,11 @@ fn read_subexp_codec(src: &mut &[u8]) -> io::Result<(i32, u32)> {
     Ok((offset, k))
 }
 
-fn read_golomb_rice_codec(src: &mut &[u8]) -> io::Result<(i32, i32)> {
+fn read_golomb_rice_codec(src: &mut &[u8]) -> io::Result<(i32, u32)> {
     let mut args = read_array(src)?;
 
     let offset = read_itf8(&mut args)?;
-    let log2_m = read_itf8(&mut args)?;
+    let log2_m = read_itf8_as(&mut args)?;
 
     Ok((offset, log2_m))
 }

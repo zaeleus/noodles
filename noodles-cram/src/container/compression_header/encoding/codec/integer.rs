@@ -31,7 +31,7 @@ pub enum Integer {
     },
     GolombRice {
         offset: i32,
-        log2_m: i32,
+        log2_m: u32,
     },
     Gamma {
         offset: i32,

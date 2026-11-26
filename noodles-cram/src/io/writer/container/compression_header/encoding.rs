@@ -218,12 +218,16 @@ where
     Ok(())
 }
 
-fn write_golomb_rice_codec<W>(writer: &mut W, offset: i32, log2_m: i32) -> io::Result<()>
+fn write_golomb_rice_codec<W>(writer: &mut W, offset: i32, log2_m: u32) -> io::Result<()>
 where
     W: Write,
 {
     let mut args = Vec::new();
+
     write_itf8(&mut args, offset)?;
+
+    let log2_m =
+        i32::try_from(log2_m).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
     write_itf8(&mut args, log2_m)?;
 
     write_kind(writer, Kind::GolombRice)?;
