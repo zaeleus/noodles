@@ -16,11 +16,27 @@ use crate::{
 pub(crate) enum Integer<'ch> {
     External(usize),
     Constant(i32),
-    Golomb { offset: i32, m: u32 },
+    Golomb {
+        offset: i32,
+        m: u32,
+    },
     Huffman(Box<huffman::Decoder>),
-    Beta { offset: i32, len: u32 },
-    Subexp { offset: i32, k: u32 },
-    Gamma { offset: i32 },
+    Beta {
+        offset: i32,
+        len: u32,
+    },
+    Subexp {
+        offset: i32,
+        k: u32,
+    },
+    GolombRice {
+        offset: i32,
+        log2_m: u32,
+    },
+    Gamma {
+        offset: i32,
+    },
+    #[expect(unused)]
     Unsupported(&'ch compression_header::encoding::codec::Integer),
     MissingDataSeries(DataSeries),
     MissingExternalBlock(block::ContentId),
@@ -70,10 +86,15 @@ impl<'ch> Integer<'ch> {
                 offset: *offset,
                 k: *k,
             },
+            compression_header::encoding::codec::Integer::GolombRice { offset, log2_m } => {
+                Self::GolombRice {
+                    offset: *offset,
+                    log2_m: *log2_m,
+                }
+            }
             compression_header::encoding::codec::Integer::Gamma { offset } => {
                 Self::Gamma { offset: *offset }
             }
-            _ => Self::Unsupported(codec),
         }
     }
 
@@ -89,6 +110,9 @@ impl<'ch> Integer<'ch> {
             Self::Huffman(decoder) => decoder.decode(core_data_reader),
             Self::Beta { offset, len } => core_data_reader.read_i32(*len).map(|i| i - *offset),
             Self::Subexp { offset, k } => decode_subexp(core_data_reader, *offset, *k),
+            Self::GolombRice { offset, log2_m } => {
+                decode_golomb_rice(core_data_reader, *offset, *log2_m)
+            }
             Self::Gamma { offset } => {
                 let mut n = 0;
 
@@ -101,7 +125,7 @@ impl<'ch> Integer<'ch> {
 
                 Ok(x - *offset)
             }
-            Self::Unsupported(codec) => todo!("Integer::decode: {codec:?}"),
+            Self::Unsupported(_) => unreachable!(),
             Self::MissingDataSeries(data_series) => Err(missing_data_series_encoding(*data_series)),
             Self::MissingExternalBlock(id) => Err(missing_external_block(*id)),
         }
@@ -165,6 +189,28 @@ fn decode_subexp(core_data_reader: &mut BitReader<'_>, offset: i32, k: u32) -> i
     };
 
     Ok(n - offset)
+}
+
+fn decode_golomb_rice(
+    core_data_reader: &mut BitReader<'_>,
+    offset: i32,
+    log2_m: u32,
+) -> io::Result<i32> {
+    let mut q = 0;
+
+    while core_data_reader.read_bit()? == 1 {
+        q += 1;
+    }
+
+    let r = core_data_reader.read_u32(log2_m)?;
+
+    // n = q * 2^log2(m) + r - offset
+    i64::from(q)
+        .checked_mul(1 << log2_m)
+        .and_then(|n| n.checked_add(i64::from(r)))
+        .and_then(|n| n.checked_sub(i64::from(offset)))
+        .and_then(|n| i32::try_from(n).ok())
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Golomb-Rice value overflow"))
 }
 
 #[cfg(test)]
@@ -239,6 +285,14 @@ mod tests {
                 k: 2,
             }),
             7,
+        )?;
+        t(
+            Some(&[0b00000000]),
+            &Encoding::new(compression_header::encoding::codec::Integer::GolombRice {
+                offset: 0,
+                log2_m: 0,
+            }),
+            0,
         )?;
         t(
             Some(&[0b00011010]),
@@ -350,6 +404,37 @@ mod tests {
         assert!(matches!(
             decode_subexp(&mut core_data_reader, 0, 32),
             Err(e) if e.kind() == io::ErrorKind::InvalidInput
+        ));
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_decode_golomb_rice() -> io::Result<()> {
+        fn t(src: &[u8], offset: i32, log2_m: u32, expected: i32) -> io::Result<()> {
+            let mut core_data_reader = BitReader::new(src);
+            let actual = decode_golomb_rice(&mut core_data_reader, offset, log2_m)?;
+            assert_eq!(actual, expected);
+            Ok(())
+        }
+
+        t(&[0b00000000], 0, 0, 0)?;
+        t(&[0b10000000], 0, 0, 1)?;
+        t(&[0b11000000], 0, 0, 2)?;
+        t(&[0b11000000], 1, 0, 1)?;
+
+        t(&[0b00000000], 0, 1, 0)?;
+        t(&[0b01000000], 0, 1, 1)?;
+        t(&[0b10000000], 0, 1, 2)?;
+
+        t(&[0b00000000], 0, 2, 0)?;
+        t(&[0b01100000], 0, 2, 3)?;
+        t(&[0b10010000], 0, 2, 5)?;
+
+        let mut core_data_reader = BitReader::new(&[]);
+        assert!(matches!(
+            decode_golomb_rice(&mut core_data_reader, 0, 1),
+            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof
         ));
 
         Ok(())
