@@ -2,7 +2,6 @@ use std::io;
 
 use crate::{
     container::{block, compression_header::encoding::Encode},
-    huffman::CanonicalHuffmanDecoder,
     io::{
         BitWriter,
         writer::{container::slice::records::ExternalDataWriters, num::write_itf8},
@@ -21,7 +20,6 @@ pub enum Integer {
     Huffman {
         alphabet: Vec<i32>,
         bit_lens: Vec<u32>,
-        decoder: CanonicalHuffmanDecoder,
     },
     Beta {
         offset: i32,
@@ -38,18 +36,6 @@ pub enum Integer {
     Gamma {
         offset: i32,
     },
-}
-
-impl Integer {
-    pub fn huffman(alphabet: Vec<i32>, bit_lens: Vec<u32>) -> Self {
-        let decoder = CanonicalHuffmanDecoder::new(&alphabet, &bit_lens);
-
-        Self::Huffman {
-            alphabet,
-            bit_lens,
-            decoder,
-        }
-    }
 }
 
 impl Encode<'_> for Integer {

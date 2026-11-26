@@ -13,11 +13,11 @@ use crate::{
     },
 };
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(crate) enum Integer<'ch> {
     External(usize),
     Constant(i32),
-    Huffman(&'ch CanonicalHuffmanDecoder),
+    Huffman(Box<CanonicalHuffmanDecoder>),
     Beta { offset: i32, len: u32 },
     Gamma { offset: i32 },
     Unsupported(&'ch compression_header::encoding::codec::Integer),
@@ -48,12 +48,15 @@ impl<'ch> Integer<'ch> {
                     None => Self::MissingExternalBlock(*block_content_id),
                 }
             }
-            compression_header::encoding::codec::Integer::Huffman {
-                alphabet, decoder, ..
-            } => match alphabet.as_slice() {
-                [n] => Self::Constant(*n),
-                _ => Self::Huffman(decoder),
-            },
+            compression_header::encoding::codec::Integer::Huffman { alphabet, bit_lens } => {
+                match alphabet.as_slice() {
+                    [n] => Self::Constant(*n),
+                    _ => {
+                        let decoder = CanonicalHuffmanDecoder::new(alphabet, bit_lens);
+                        Self::Huffman(Box::new(decoder))
+                    }
+                }
+            }
             compression_header::encoding::codec::Integer::Beta { offset, len } => Self::Beta {
                 offset: *offset,
                 len: *len,
@@ -66,15 +69,15 @@ impl<'ch> Integer<'ch> {
     }
 
     pub(crate) fn decode<'de>(
-        self,
+        &self,
         core_data_reader: &mut BitReader<'de>,
         external_data_readers: &mut ExternalDataReaders<'de>,
     ) -> io::Result<i32> {
         match self {
-            Self::External(i) => read_itf8(external_data_readers.get_index_mut(i)),
-            Self::Constant(n) => Ok(n),
+            Self::External(i) => read_itf8(external_data_readers.get_index_mut(*i)),
+            Self::Constant(n) => Ok(*n),
             Self::Huffman(decoder) => decoder.decode(core_data_reader),
-            Self::Beta { offset, len } => core_data_reader.read_i32(len).map(|i| i - offset),
+            Self::Beta { offset, len } => core_data_reader.read_i32(*len).map(|i| i - *offset),
             Self::Gamma { offset } => {
                 let mut n = 0;
 
@@ -85,11 +88,11 @@ impl<'ch> Integer<'ch> {
                 let m = core_data_reader.read_i32(n)?;
                 let x = (1 << n) + m;
 
-                Ok(x - offset)
+                Ok(x - *offset)
             }
             Self::Unsupported(codec) => todo!("Integer::decode: {codec:?}"),
-            Self::MissingDataSeries(data_series) => Err(missing_data_series_encoding(data_series)),
-            Self::MissingExternalBlock(id) => Err(missing_external_block(id)),
+            Self::MissingDataSeries(data_series) => Err(missing_data_series_encoding(*data_series)),
+            Self::MissingExternalBlock(id) => Err(missing_external_block(*id)),
         }
     }
 }
@@ -129,18 +132,18 @@ mod tests {
         )?;
         t(
             None,
-            &Encoding::new(compression_header::encoding::codec::Integer::huffman(
-                vec![0x4e],
-                vec![0],
-            )),
+            &Encoding::new(compression_header::encoding::codec::Integer::Huffman {
+                alphabet: vec![0x4e],
+                bit_lens: vec![0],
+            }),
             0x4e,
         )?;
         t(
             None,
-            &Encoding::new(compression_header::encoding::codec::Integer::huffman(
-                vec![0x4e, 0x44, 0x4c],
-                vec![1, 2, 2],
-            )),
+            &Encoding::new(compression_header::encoding::codec::Integer::Huffman {
+                alphabet: vec![0x4e, 0x44, 0x4c],
+                bit_lens: vec![1, 2, 2],
+            }),
             0x44,
         )?;
         t(

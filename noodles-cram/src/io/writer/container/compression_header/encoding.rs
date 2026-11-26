@@ -31,9 +31,7 @@ where
     match encoding.get() {
         Integer::External { block_content_id } => write_external_codec(writer, *block_content_id),
         Integer::Golomb { offset, m } => write_golomb_codec(writer, *offset, *m),
-        Integer::Huffman {
-            alphabet, bit_lens, ..
-        } => write_huffman_codec(writer, alphabet, bit_lens),
+        Integer::Huffman { alphabet, bit_lens } => write_huffman_codec(writer, alphabet, bit_lens),
         Integer::Beta { offset, len } => write_beta_codec(writer, *offset, *len),
         Integer::Subexp { offset, k } => write_subexp_codec(writer, *offset, *k),
         Integer::GolombRice { offset, log2_m } => write_golomb_rice_codec(writer, *offset, *log2_m),
