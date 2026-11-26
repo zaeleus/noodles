@@ -102,12 +102,15 @@ where
     Ok(())
 }
 
-fn write_golomb_codec<W>(writer: &mut W, offset: i32, m: i32) -> io::Result<()>
+fn write_golomb_codec<W>(writer: &mut W, offset: i32, m: u32) -> io::Result<()>
 where
     W: Write,
 {
     let mut args = Vec::new();
+
     write_itf8(&mut args, offset)?;
+
+    let m = i32::try_from(m).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
     write_itf8(&mut args, m)?;
 
     write_kind(writer, Kind::Golomb)?;

@@ -15,7 +15,7 @@ pub enum Integer {
     },
     Golomb {
         offset: i32,
-        m: i32,
+        m: u32,
     },
     Huffman {
         alphabet: Vec<i32>,

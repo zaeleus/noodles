@@ -127,11 +127,11 @@ fn read_external_codec(src: &mut &[u8]) -> io::Result<block::ContentId> {
     Ok(block_content_id)
 }
 
-fn read_golomb_codec(src: &mut &[u8]) -> io::Result<(i32, i32)> {
+fn read_golomb_codec(src: &mut &[u8]) -> io::Result<(i32, u32)> {
     let mut args = read_array(src)?;
 
     let offset = read_itf8(&mut args)?;
-    let m = read_itf8(&mut args)?;
+    let m = read_itf8_as(&mut args)?;
 
     Ok((offset, m))
 }
