@@ -6,6 +6,9 @@
 
   * cram/io/reader/records: Implement `Iterator::size_hint` for `Records`.
 
+  * cram/io/reader/container/slice/reader/codec/integer: Add subexponential
+    coding decoder.
+
 ### Changed
 
   * cram/io/reader/container/slice: Return wrapper for slice records (`Records`).

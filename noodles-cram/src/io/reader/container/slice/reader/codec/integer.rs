@@ -18,6 +18,7 @@ pub(crate) enum Integer<'ch> {
     Constant(i32),
     Huffman(Box<huffman::Decoder>),
     Beta { offset: i32, len: u32 },
+    Subexp { offset: i32, k: i32 },
     Gamma { offset: i32 },
     Unsupported(&'ch compression_header::encoding::codec::Integer),
     MissingDataSeries(DataSeries),
@@ -60,6 +61,10 @@ impl<'ch> Integer<'ch> {
                 offset: *offset,
                 len: *len,
             },
+            compression_header::encoding::codec::Integer::Subexp { offset, k } => Self::Subexp {
+                offset: *offset,
+                k: *k,
+            },
             compression_header::encoding::codec::Integer::Gamma { offset } => {
                 Self::Gamma { offset: *offset }
             }
@@ -77,6 +82,7 @@ impl<'ch> Integer<'ch> {
             Self::Constant(n) => Ok(*n),
             Self::Huffman(decoder) => decoder.decode(core_data_reader),
             Self::Beta { offset, len } => core_data_reader.read_i32(*len).map(|i| i - *offset),
+            Self::Subexp { offset, k } => decode_subexp(core_data_reader, *offset, *k),
             Self::Gamma { offset } => {
                 let mut n = 0;
 
@@ -94,6 +100,26 @@ impl<'ch> Integer<'ch> {
             Self::MissingExternalBlock(id) => Err(missing_external_block(*id)),
         }
     }
+}
+
+fn decode_subexp(core_data_reader: &mut BitReader<'_>, offset: i32, k: i32) -> io::Result<i32> {
+    let k = u32::try_from(k).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+
+    let mut u = 0;
+
+    while core_data_reader.read_bit()? == 1 {
+        u += 1;
+    }
+
+    let n = if u == 0 {
+        core_data_reader.read_i32(k)?
+    } else {
+        let len = u + k - 1;
+        let x = core_data_reader.read_i32(len)?;
+        (1 << len) + x
+    };
+
+    Ok(n - offset)
 }
 
 #[cfg(test)]
@@ -154,6 +180,14 @@ mod tests {
             3,
         )?;
         t(
+            Some(&[0b10110000]),
+            &Encoding::new(compression_header::encoding::codec::Integer::Subexp {
+                offset: 0,
+                k: 2,
+            }),
+            7,
+        )?;
+        t(
             Some(&[0b00011010]),
             &Encoding::new(compression_header::encoding::codec::Integer::Gamma { offset: 5 }),
             8,
@@ -181,6 +215,54 @@ mod tests {
         assert!(matches!(
             codec.decode(&mut core_data_reader, &mut external_data_readers),
             Err(e) if e.kind() == io::ErrorKind::InvalidData
+        ));
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_decode_subexp() -> io::Result<()> {
+        fn t(src: &[u8], offset: i32, k: i32, expected: i32) -> io::Result<()> {
+            let mut core_data_reader = BitReader::new(src);
+            let actual = decode_subexp(&mut core_data_reader, offset, k)?;
+            assert_eq!(actual, expected);
+            Ok(())
+        }
+
+        // § 13.6.4 "Subexponential coding: codec ID 7: Examples" (2025-06-04)
+        let srcs = [
+            [0b00000000, 0b00000000, 0b00000000],
+            [0b10000000, 0b01000000, 0b00100000],
+            [0b11000000, 0b10000000, 0b01000000],
+            [0b11010000, 0b10100000, 0b01100000],
+            [0b11100000, 0b11000000, 0b10000000],
+            [0b11100100, 0b11001000, 0b10010000],
+            [0b11101000, 0b11010000, 0b10100000],
+            [0b11101100, 0b11011000, 0b10110000],
+            [0b11110000, 0b11100000, 0b11000000],
+            [0b11110001, 0b11100010, 0b11000100],
+            [0b11110010, 0b11100100, 0b11001000],
+        ];
+
+        for (bufs, n) in srcs.iter().zip(0..) {
+            for (&b, k) in bufs.iter().zip(0..) {
+                t(&[b], 0, k, n)?
+            }
+        }
+
+        t(&[0b11110010], 2, 0, 8)?;
+
+        let mut core_data_reader = BitReader::new(&[]);
+        assert!(matches!(
+            decode_subexp(&mut core_data_reader, 0, 0),
+            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof
+        ));
+
+        // k > 31
+        let mut core_data_reader = BitReader::new(&[0b00000000]);
+        assert!(matches!(
+            decode_subexp(&mut core_data_reader, 0, 32),
+            Err(e) if e.kind() == io::ErrorKind::InvalidInput
         ));
 
         Ok(())
