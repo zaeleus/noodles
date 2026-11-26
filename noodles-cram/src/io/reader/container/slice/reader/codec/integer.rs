@@ -97,18 +97,7 @@ impl Integer {
             Self::GolombRice { offset, log2_m } => {
                 decode_golomb_rice(core_data_reader, *offset, *log2_m)
             }
-            Self::Gamma { offset } => {
-                let mut n = 0;
-
-                while core_data_reader.read_bit()? == 0 {
-                    n += 1;
-                }
-
-                let m = core_data_reader.read_i32(n)?;
-                let x = (1 << n) + m;
-
-                Ok(x - *offset)
-            }
+            Self::Gamma { offset } => decode_gamma(core_data_reader, *offset),
             Self::MissingDataSeries(data_series) => Err(missing_data_series_encoding(*data_series)),
             Self::MissingExternalBlock(id) => Err(missing_external_block(*id)),
         }
@@ -194,6 +183,19 @@ fn decode_golomb_rice(
         .and_then(|n| n.checked_sub(i64::from(offset)))
         .and_then(|n| i32::try_from(n).ok())
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Golomb-Rice value overflow"))
+}
+
+fn decode_gamma(core_data_reader: &mut BitReader<'_>, offset: i32) -> io::Result<i32> {
+    let mut n = 0;
+
+    while core_data_reader.read_bit()? == 0 {
+        n += 1;
+    }
+
+    let m = core_data_reader.read_i32(n)?;
+    let x = (1 << n) + m;
+
+    Ok(x - offset)
 }
 
 #[cfg(test)]
