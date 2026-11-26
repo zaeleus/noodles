@@ -13,38 +13,22 @@ use crate::{
 };
 
 #[derive(Clone)]
-pub(crate) enum Integer<'ch> {
+pub(crate) enum Integer {
     External(usize),
     Constant(i32),
-    Golomb {
-        offset: i32,
-        m: u32,
-    },
+    Golomb { offset: i32, m: u32 },
     Huffman(Box<huffman::Decoder>),
-    Beta {
-        offset: i32,
-        len: u32,
-    },
-    Subexp {
-        offset: i32,
-        k: u32,
-    },
-    GolombRice {
-        offset: i32,
-        log2_m: u32,
-    },
-    Gamma {
-        offset: i32,
-    },
-    #[expect(unused)]
-    Unsupported(&'ch compression_header::encoding::codec::Integer),
+    Beta { offset: i32, len: u32 },
+    Subexp { offset: i32, k: u32 },
+    GolombRice { offset: i32, log2_m: u32 },
+    Gamma { offset: i32 },
     MissingDataSeries(DataSeries),
     MissingExternalBlock(block::ContentId),
 }
 
-impl<'ch> Integer<'ch> {
+impl Integer {
     pub(crate) fn resolve(
-        encoding: Option<&'ch Encoding<compression_header::encoding::codec::Integer>>,
+        encoding: Option<&Encoding<compression_header::encoding::codec::Integer>>,
         data_series: DataSeries,
         external_data_readers: &ExternalDataReaders<'_>,
     ) -> Self {
@@ -55,7 +39,7 @@ impl<'ch> Integer<'ch> {
     }
 
     pub(super) fn from_codec(
-        codec: &'ch compression_header::encoding::codec::Integer,
+        codec: &compression_header::encoding::codec::Integer,
         external_data_readers: &ExternalDataReaders<'_>,
     ) -> Self {
         match codec {
@@ -125,7 +109,6 @@ impl<'ch> Integer<'ch> {
 
                 Ok(x - *offset)
             }
-            Self::Unsupported(_) => unreachable!(),
             Self::MissingDataSeries(data_series) => Err(missing_data_series_encoding(*data_series)),
             Self::MissingExternalBlock(id) => Err(missing_external_block(*id)),
         }

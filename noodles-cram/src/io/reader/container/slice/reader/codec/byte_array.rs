@@ -13,9 +13,9 @@ use crate::{
 
 #[derive(Clone)]
 #[expect(clippy::enum_variant_names)]
-pub(crate) enum ByteArray<'ch> {
+pub(crate) enum ByteArray {
     ByteArrayLength {
-        len_codec: Integer<'ch>,
+        len_codec: Integer,
         value_codec: Byte,
     },
     ByteArrayStop {
@@ -26,9 +26,9 @@ pub(crate) enum ByteArray<'ch> {
     MissingExternalBlock(block::ContentId),
 }
 
-impl<'ch> ByteArray<'ch> {
+impl ByteArray {
     pub(crate) fn resolve(
-        encoding: Option<&'ch Encoding<compression_header::encoding::codec::ByteArray>>,
+        encoding: Option<&Encoding<compression_header::encoding::codec::ByteArray>>,
         data_series: DataSeries,
         external_data_readers: &ExternalDataReaders<'_>,
     ) -> Self {
@@ -39,7 +39,7 @@ impl<'ch> ByteArray<'ch> {
     }
 
     pub(crate) fn from_codec(
-        codec: &'ch compression_header::encoding::codec::ByteArray,
+        codec: &compression_header::encoding::codec::ByteArray,
         external_data_readers: &ExternalDataReaders<'_>,
     ) -> Self {
         match codec {

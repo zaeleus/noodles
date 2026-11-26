@@ -4,40 +4,40 @@ use super::{
 };
 use crate::container::compression_header::{self, data_series_encodings::DataSeries};
 
-pub(super) struct DataSeriesEncodings<'ch> {
-    pub(super) bam_flags: Integer<'ch>,
-    pub(super) cram_flags: Integer<'ch>,
-    pub(super) reference_sequence_ids: Integer<'ch>,
-    pub(super) read_lengths: Integer<'ch>,
-    pub(super) alignment_starts: Integer<'ch>,
-    pub(super) read_group_ids: Integer<'ch>,
-    pub(super) names: ByteArray<'ch>,
-    pub(super) mate_flags: Integer<'ch>,
-    pub(super) mate_reference_sequence_ids: Integer<'ch>,
-    pub(super) mate_alignment_starts: Integer<'ch>,
-    pub(super) template_lengths: Integer<'ch>,
-    pub(super) mate_distances: Integer<'ch>,
-    pub(super) tag_set_ids: Integer<'ch>,
-    pub(super) feature_counts: Integer<'ch>,
+pub(super) struct DataSeriesEncodings {
+    pub(super) bam_flags: Integer,
+    pub(super) cram_flags: Integer,
+    pub(super) reference_sequence_ids: Integer,
+    pub(super) read_lengths: Integer,
+    pub(super) alignment_starts: Integer,
+    pub(super) read_group_ids: Integer,
+    pub(super) names: ByteArray,
+    pub(super) mate_flags: Integer,
+    pub(super) mate_reference_sequence_ids: Integer,
+    pub(super) mate_alignment_starts: Integer,
+    pub(super) template_lengths: Integer,
+    pub(super) mate_distances: Integer,
+    pub(super) tag_set_ids: Integer,
+    pub(super) feature_counts: Integer,
     pub(super) feature_codes: Byte,
-    pub(super) feature_position_deltas: Integer<'ch>,
-    pub(super) deletion_lengths: Integer<'ch>,
-    pub(super) stretches_of_bases: ByteArray<'ch>,
-    pub(super) stretches_of_quality_scores: ByteArray<'ch>,
+    pub(super) feature_position_deltas: Integer,
+    pub(super) deletion_lengths: Integer,
+    pub(super) stretches_of_bases: ByteArray,
+    pub(super) stretches_of_quality_scores: ByteArray,
     pub(super) base_substitution_codes: Byte,
-    pub(super) insertion_bases: ByteArray<'ch>,
-    pub(super) reference_skip_lengths: Integer<'ch>,
-    pub(super) padding_lengths: Integer<'ch>,
-    pub(super) hard_clip_lengths: Integer<'ch>,
-    pub(super) soft_clip_bases: ByteArray<'ch>,
-    pub(super) mapping_qualities: Integer<'ch>,
+    pub(super) insertion_bases: ByteArray,
+    pub(super) reference_skip_lengths: Integer,
+    pub(super) padding_lengths: Integer,
+    pub(super) hard_clip_lengths: Integer,
+    pub(super) soft_clip_bases: ByteArray,
+    pub(super) mapping_qualities: Integer,
     pub(super) bases: Byte,
     pub(super) quality_scores: Byte,
 }
 
-impl<'ch> DataSeriesEncodings<'ch> {
+impl DataSeriesEncodings {
     pub(super) fn resolve(
-        encodings: &'ch compression_header::DataSeriesEncodings,
+        encodings: &compression_header::DataSeriesEncodings,
         readers: &ExternalDataReaders<'_>,
     ) -> Self {
         Self {

@@ -44,7 +44,7 @@ impl fmt::Display for ReadRecordError {
     }
 }
 
-pub struct Reader<'c, 'ch: 'c> {
+pub struct Reader<'c> {
     core_data_reader: BitReader<'c>,
     external_data_readers: ExternalDataReaders<'c>,
     reference_sequence_context: ReferenceSequenceContext,
@@ -52,13 +52,13 @@ pub struct Reader<'c, 'ch: 'c> {
     prev_alignment_start: Option<Position>,
     records_have_names: bool,
     alignment_starts_are_deltas: bool,
-    data_series_encodings: DataSeriesEncodings<'ch>,
-    resolved_tag_sets: Vec<Vec<data::Field<'ch>>>,
+    data_series_encodings: DataSeriesEncodings,
+    resolved_tag_sets: Vec<Vec<data::Field>>,
 }
 
-impl<'c, 'ch: 'c> Reader<'c, 'ch> {
+impl<'c> Reader<'c> {
     pub fn new(
-        compression_header: &'ch CompressionHeader,
+        compression_header: &CompressionHeader,
         core_data_reader: BitReader<'c>,
         external_data_readers: ExternalDataReaders<'c>,
         reference_sequence_context: ReferenceSequenceContext,
@@ -677,10 +677,10 @@ impl<'c, 'ch: 'c> Reader<'c, 'ch> {
     }
 }
 
-fn resolve_tag_sets<'ch>(
-    compression_header: &'ch CompressionHeader,
+fn resolve_tag_sets(
+    compression_header: &CompressionHeader,
     external_data_readers: &ExternalDataReaders<'_>,
-) -> io::Result<Vec<Vec<data::Field<'ch>>>> {
+) -> io::Result<Vec<Vec<data::Field>>> {
     compression_header
         .preservation_map()
         .tag_sets()

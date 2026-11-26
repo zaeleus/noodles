@@ -17,15 +17,15 @@ use crate::{
 
 const NUL: u8 = 0x00;
 
-pub(super) struct Field<'ch> {
+pub(super) struct Field {
     tag: Tag,
-    decoder: ValueDecoder<'ch>,
+    decoder: ValueDecoder,
 }
 
-impl<'ch> Field<'ch> {
+impl Field {
     pub(super) fn resolve(
         key: tag_sets::Key,
-        encoding: &'ch Encoding<ByteArray>,
+        encoding: &Encoding<ByteArray>,
         external_data_readers: &ExternalDataReaders<'_>,
     ) -> Self {
         let encoding = super::codec::ByteArray::from_codec(encoding.get(), external_data_readers);
@@ -130,7 +130,7 @@ impl<'ch> Field<'ch> {
 }
 
 #[derive(Clone)]
-enum ValueDecoder<'ch> {
+enum ValueDecoder {
     Character(usize),
     Int8(usize),
     UInt8(usize),
@@ -149,11 +149,11 @@ enum ValueDecoder<'ch> {
     },
     Generic {
         ty: Type,
-        encoding: super::codec::ByteArray<'ch>,
+        encoding: super::codec::ByteArray,
     },
 }
 
-impl ValueDecoder<'_> {
+impl ValueDecoder {
     fn decode<'de>(
         &self,
         core_data_reader: &mut BitReader<'de>,
