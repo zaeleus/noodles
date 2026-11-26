@@ -1,5 +1,6 @@
 mod byte;
 mod byte_array;
+mod huffman;
 mod integer;
 
 use std::io;

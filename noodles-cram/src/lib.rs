@@ -8,7 +8,6 @@ pub mod container;
 pub mod crai;
 pub mod file_definition;
 pub mod fs;
-mod huffman;
 pub mod io;
 pub mod record;
 

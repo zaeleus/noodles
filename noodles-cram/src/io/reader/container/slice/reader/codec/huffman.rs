@@ -11,12 +11,12 @@ struct Level {
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct CanonicalHuffmanDecoder {
+pub struct Decoder {
     levels: Vec<Level>,
     symbols: Vec<i32>,
 }
 
-impl CanonicalHuffmanDecoder {
+impl Decoder {
     pub fn new(alphabet: &[i32], bit_lens: &[u32]) -> Self {
         let mut pairs: Vec<_> = bit_lens
             .iter()
@@ -103,7 +103,7 @@ mod tests {
     fn test_decode() -> io::Result<()> {
         let symbols = [0x4e, 0x44, 0x4c];
         let bit_lens = [1, 2, 2];
-        let decoder = CanonicalHuffmanDecoder::new(&symbols, &bit_lens);
+        let decoder = Decoder::new(&symbols, &bit_lens);
 
         let data = [0b01011000];
         let mut reader = BitReader::new(&data[..]);

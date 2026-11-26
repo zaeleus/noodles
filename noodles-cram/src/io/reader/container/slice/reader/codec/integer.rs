@@ -1,12 +1,11 @@
 use std::io;
 
-use super::{missing_data_series_encoding, missing_external_block};
+use super::{huffman, missing_data_series_encoding, missing_external_block};
 use crate::{
     container::{
         block,
         compression_header::{self, Encoding, data_series_encodings::DataSeries},
     },
-    huffman::CanonicalHuffmanDecoder,
     io::{
         BitReader,
         reader::{container::slice::reader::ExternalDataReaders, num::read_itf8},
@@ -17,7 +16,7 @@ use crate::{
 pub(crate) enum Integer<'ch> {
     External(usize),
     Constant(i32),
-    Huffman(Box<CanonicalHuffmanDecoder>),
+    Huffman(Box<huffman::Decoder>),
     Beta { offset: i32, len: u32 },
     Gamma { offset: i32 },
     Unsupported(&'ch compression_header::encoding::codec::Integer),
@@ -52,7 +51,7 @@ impl<'ch> Integer<'ch> {
                 match alphabet.as_slice() {
                     [n] => Self::Constant(*n),
                     _ => {
-                        let decoder = CanonicalHuffmanDecoder::new(alphabet, bit_lens);
+                        let decoder = huffman::Decoder::new(alphabet, bit_lens);
                         Self::Huffman(Box::new(decoder))
                     }
                 }

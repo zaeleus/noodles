@@ -1,12 +1,11 @@
 use std::{borrow::Cow, io};
 
-use super::{missing_data_series_encoding, missing_external_block, unexpected_eof};
+use super::{huffman, missing_data_series_encoding, missing_external_block, unexpected_eof};
 use crate::{
     container::{
         block,
         compression_header::{self, Encoding, data_series_encodings::DataSeries},
     },
-    huffman::CanonicalHuffmanDecoder,
     io::{BitReader, reader::container::slice::reader::ExternalDataReaders},
 };
 
@@ -14,7 +13,7 @@ use crate::{
 pub(crate) enum Byte {
     External(usize),
     Constant(u8),
-    Huffman(Box<CanonicalHuffmanDecoder>),
+    Huffman(Box<huffman::Decoder>),
     MissingDataSeries(DataSeries),
     MissingExternalBlock(block::ContentId),
 }
@@ -46,7 +45,7 @@ impl Byte {
                 match alphabet.as_slice() {
                     [n] => Self::Constant(*n as u8),
                     _ => {
-                        let decoder = CanonicalHuffmanDecoder::new(alphabet, bit_lens);
+                        let decoder = huffman::Decoder::new(alphabet, bit_lens);
                         Self::Huffman(Box::new(decoder))
                     }
                 }
