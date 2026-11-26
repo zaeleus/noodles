@@ -2,7 +2,6 @@ use std::io;
 
 use crate::{
     container::{block, compression_header::encoding::Encode},
-    huffman::CanonicalHuffmanDecoder,
     io::{BitWriter, writer::container::slice::records::ExternalDataWriters},
 };
 
@@ -14,21 +13,10 @@ pub enum Byte {
     Huffman {
         alphabet: Vec<i32>,
         bit_lens: Vec<u32>,
-        decoder: CanonicalHuffmanDecoder,
     },
 }
 
 impl Byte {
-    pub fn huffman(alphabet: Vec<i32>, bit_lens: Vec<u32>) -> Self {
-        let decoder = CanonicalHuffmanDecoder::new(&alphabet, &bit_lens);
-
-        Self::Huffman {
-            alphabet,
-            bit_lens,
-            decoder,
-        }
-    }
-
     pub fn encode_extend(
         &self,
         _core_data_writer: &mut BitWriter,

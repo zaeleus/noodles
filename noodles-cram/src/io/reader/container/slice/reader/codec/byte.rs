@@ -10,18 +10,18 @@ use crate::{
     io::{BitReader, reader::container::slice::reader::ExternalDataReaders},
 };
 
-#[derive(Clone, Copy)]
-pub(crate) enum Byte<'ch> {
+#[derive(Clone)]
+pub(crate) enum Byte {
     External(usize),
     Constant(u8),
-    Huffman(&'ch CanonicalHuffmanDecoder),
+    Huffman(Box<CanonicalHuffmanDecoder>),
     MissingDataSeries(DataSeries),
     MissingExternalBlock(block::ContentId),
 }
 
-impl<'ch> Byte<'ch> {
+impl Byte {
     pub(crate) fn resolve(
-        encoding: Option<&'ch Encoding<compression_header::encoding::codec::Byte>>,
+        encoding: Option<&Encoding<compression_header::encoding::codec::Byte>>,
         data_series: DataSeries,
         external_data_readers: &ExternalDataReaders<'_>,
     ) -> Self {
@@ -32,7 +32,7 @@ impl<'ch> Byte<'ch> {
     }
 
     pub(super) fn from_codec(
-        codec: &'ch compression_header::encoding::codec::Byte,
+        codec: &compression_header::encoding::codec::Byte,
         external_data_readers: &ExternalDataReaders<'_>,
     ) -> Self {
         match codec {
@@ -42,52 +42,55 @@ impl<'ch> Byte<'ch> {
                     None => Self::MissingExternalBlock(*block_content_id),
                 }
             }
-            compression_header::encoding::codec::Byte::Huffman {
-                alphabet, decoder, ..
-            } => match alphabet.as_slice() {
-                [n] => Self::Constant(*n as u8),
-                _ => Self::Huffman(decoder),
-            },
+            compression_header::encoding::codec::Byte::Huffman { alphabet, bit_lens } => {
+                match alphabet.as_slice() {
+                    [n] => Self::Constant(*n as u8),
+                    _ => {
+                        let decoder = CanonicalHuffmanDecoder::new(alphabet, bit_lens);
+                        Self::Huffman(Box::new(decoder))
+                    }
+                }
+            }
         }
     }
 
     pub(crate) fn decode<'de>(
-        self,
+        &self,
         core_data_reader: &mut BitReader<'de>,
         external_data_readers: &mut ExternalDataReaders<'de>,
     ) -> io::Result<u8> {
         match self {
             Self::External(i) => {
-                let src = external_data_readers.get_index_mut(i);
+                let src = external_data_readers.get_index_mut(*i);
                 let n = src.split_off_first().ok_or_else(unexpected_eof)?;
                 Ok(*n)
             }
-            Self::Constant(n) => Ok(n),
+            Self::Constant(n) => Ok(*n),
             Self::Huffman(decoder) => decoder.decode(core_data_reader).map(|i| i as u8),
-            Self::MissingDataSeries(data_series) => Err(missing_data_series_encoding(data_series)),
-            Self::MissingExternalBlock(id) => Err(missing_external_block(id)),
+            Self::MissingDataSeries(data_series) => Err(missing_data_series_encoding(*data_series)),
+            Self::MissingExternalBlock(id) => Err(missing_external_block(*id)),
         }
     }
 
     pub(crate) fn decode_take<'de>(
-        self,
+        &self,
         core_data_reader: &mut BitReader<'de>,
         external_data_readers: &mut ExternalDataReaders<'de>,
         len: usize,
     ) -> io::Result<Cow<'de, [u8]>> {
         match self {
             Self::External(i) => {
-                let src = external_data_readers.get_index_mut(i);
+                let src = external_data_readers.get_index_mut(*i);
                 let buf = src.split_off(..len).ok_or_else(unexpected_eof)?;
                 Ok(Cow::from(buf))
             }
-            Self::Constant(n) => Ok(Cow::from(vec![n; len])),
+            Self::Constant(n) => Ok(Cow::from(vec![*n; len])),
             Self::Huffman(decoder) => (0..len)
                 .map(|_| decoder.decode(core_data_reader).map(|i| i as u8))
                 .collect::<io::Result<Vec<_>>>()
                 .map(Cow::from),
-            Self::MissingDataSeries(data_series) => Err(missing_data_series_encoding(data_series)),
-            Self::MissingExternalBlock(id) => Err(missing_external_block(id)),
+            Self::MissingDataSeries(data_series) => Err(missing_data_series_encoding(*data_series)),
+            Self::MissingExternalBlock(id) => Err(missing_external_block(*id)),
         }
     }
 }
@@ -124,17 +127,17 @@ mod tests {
             0x0d,
         )?;
         t(
-            &Encoding::new(compression_header::encoding::codec::Byte::huffman(
-                vec![0x4e],
-                vec![0],
-            )),
+            &Encoding::new(compression_header::encoding::codec::Byte::Huffman {
+                alphabet: vec![0x4e],
+                bit_lens: vec![0],
+            }),
             0x4e,
         )?;
         t(
-            &Encoding::new(compression_header::encoding::codec::Byte::huffman(
-                vec![0x4e, 0x44, 0x4c],
-                vec![1, 2, 2],
-            )),
+            &Encoding::new(compression_header::encoding::codec::Byte::Huffman {
+                alphabet: vec![0x4e, 0x44, 0x4c],
+                bit_lens: vec![1, 2, 2],
+            }),
             0x44,
         )?;
 
@@ -196,18 +199,18 @@ mod tests {
             b"ndls",
         )?;
         t(
-            &Encoding::new(compression_header::encoding::codec::Byte::huffman(
-                vec![0x4e],
-                vec![0],
-            )),
+            &Encoding::new(compression_header::encoding::codec::Byte::Huffman {
+                alphabet: vec![0x4e],
+                bit_lens: vec![0],
+            }),
             4,
             &[0x4e, 0x4e, 0x4e, 0x4e],
         )?;
         t(
-            &Encoding::new(compression_header::encoding::codec::Byte::huffman(
-                vec![0x4e, 0x44, 0x4c],
-                vec![1, 2, 2],
-            )),
+            &Encoding::new(compression_header::encoding::codec::Byte::Huffman {
+                alphabet: vec![0x4e, 0x44, 0x4c],
+                bit_lens: vec![1, 2, 2],
+            }),
             4,
             &[0x44, 0x4e, 0x4e, 0x4e],
         )?;

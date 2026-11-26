@@ -129,7 +129,7 @@ impl<'ch> Field<'ch> {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum ValueDecoder<'ch> {
     Character(usize),
     Int8(usize),
@@ -155,60 +155,60 @@ enum ValueDecoder<'ch> {
 
 impl ValueDecoder<'_> {
     fn decode<'de>(
-        self,
+        &self,
         core_data_reader: &mut BitReader<'de>,
         external_data_readers: &mut ExternalDataReaders<'de>,
     ) -> io::Result<Value<'de>> {
         match self {
             ValueDecoder::Character(i) => {
-                let src = external_data_readers.get_index_mut(i);
+                let src = external_data_readers.get_index_mut(*i);
                 get_u8(src).map(Value::Character)
             }
             ValueDecoder::Int8(i) => {
-                let src = external_data_readers.get_index_mut(i);
+                let src = external_data_readers.get_index_mut(*i);
                 get_u8(src).map(|n| Value::Int8(n as i8))
             }
             ValueDecoder::UInt8(i) => {
-                let src = external_data_readers.get_index_mut(i);
+                let src = external_data_readers.get_index_mut(*i);
                 get_u8(src).map(Value::UInt8)
             }
             ValueDecoder::Int16(i) => {
-                let src = external_data_readers.get_index_mut(i);
+                let src = external_data_readers.get_index_mut(*i);
                 get_u16_le(src).map(|n| Value::Int16(n as i16))
             }
             ValueDecoder::UInt16(i) => {
-                let src = external_data_readers.get_index_mut(i);
+                let src = external_data_readers.get_index_mut(*i);
                 get_u16_le(src).map(Value::UInt16)
             }
             ValueDecoder::Int32(i) => {
-                let src = external_data_readers.get_index_mut(i);
+                let src = external_data_readers.get_index_mut(*i);
                 get_u32_le(src).map(|n| Value::Int32(n as i32))
             }
             ValueDecoder::UInt32(i) => {
-                let src = external_data_readers.get_index_mut(i);
+                let src = external_data_readers.get_index_mut(*i);
                 get_u32_le(src).map(Value::UInt32)
             }
             ValueDecoder::Float(i) => {
-                let src = external_data_readers.get_index_mut(i);
+                let src = external_data_readers.get_index_mut(*i);
                 get_f32_le(src).map(Value::Float)
             }
             ValueDecoder::String {
                 stop_byte,
                 reader_index,
             } => {
-                let src = external_data_readers.get_index_mut(reader_index);
-                get_string(src, stop_byte).map(Value::String)
+                let src = external_data_readers.get_index_mut(*reader_index);
+                get_string(src, *stop_byte).map(Value::String)
             }
             ValueDecoder::Hex {
                 stop_byte,
                 reader_index,
             } => {
-                let src = external_data_readers.get_index_mut(reader_index);
-                get_string(src, stop_byte).map(Value::Hex)
+                let src = external_data_readers.get_index_mut(*reader_index);
+                get_string(src, *stop_byte).map(Value::Hex)
             }
             ValueDecoder::Generic { ty, encoding } => encoding
                 .decode(core_data_reader, external_data_readers)
-                .and_then(|src| read_value(src, ty)),
+                .and_then(|src| read_value(src, *ty)),
         }
     }
 }

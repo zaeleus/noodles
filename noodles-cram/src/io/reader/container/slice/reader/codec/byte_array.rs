@@ -11,12 +11,12 @@ use crate::{
     io::{BitReader, reader::container::slice::reader::ExternalDataReaders},
 };
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 #[expect(clippy::enum_variant_names)]
 pub(crate) enum ByteArray<'ch> {
     ByteArrayLength {
         len_codec: Integer<'ch>,
-        value_codec: Byte<'ch>,
+        value_codec: Byte,
     },
     ByteArrayStop {
         stop_byte: u8,
@@ -64,7 +64,7 @@ impl<'ch> ByteArray<'ch> {
     }
 
     pub(crate) fn decode<'de>(
-        self,
+        &self,
         core_data_reader: &mut BitReader<'de>,
         external_data_readers: &mut ExternalDataReaders<'de>,
     ) -> io::Result<Cow<'de, [u8]>> {
@@ -86,11 +86,11 @@ impl<'ch> ByteArray<'ch> {
                 stop_byte,
                 reader_index,
             } => {
-                let src = external_data_readers.get_index_mut(reader_index);
+                let src = external_data_readers.get_index_mut(*reader_index);
 
                 let i = src
                     .as_bstr()
-                    .find_byte(stop_byte)
+                    .find_byte(*stop_byte)
                     .ok_or_else(unexpected_eof)?;
 
                 let (buf, rest) = src.split_at(i);
@@ -98,8 +98,8 @@ impl<'ch> ByteArray<'ch> {
 
                 Ok(Cow::from(buf))
             }
-            Self::MissingDataSeries(data_series) => Err(missing_data_series_encoding(data_series)),
-            Self::MissingExternalBlock(id) => Err(missing_external_block(id)),
+            Self::MissingDataSeries(data_series) => Err(missing_data_series_encoding(*data_series)),
+            Self::MissingExternalBlock(id) => Err(missing_external_block(*id)),
         }
     }
 }

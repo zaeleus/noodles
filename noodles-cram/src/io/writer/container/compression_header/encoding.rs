@@ -20,9 +20,7 @@ where
 {
     match encoding.get() {
         Byte::External { block_content_id } => write_external_codec(writer, *block_content_id),
-        Byte::Huffman {
-            alphabet, bit_lens, ..
-        } => write_huffman_codec(writer, alphabet, bit_lens),
+        Byte::Huffman { alphabet, bit_lens } => write_huffman_codec(writer, alphabet, bit_lens),
     }
 }
 
