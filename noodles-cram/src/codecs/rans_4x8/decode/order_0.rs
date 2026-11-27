@@ -72,7 +72,7 @@ fn read_tables(
 
     loop {
         let f = read_itf8_as(src)?;
-        fill_symbol(sym, f, &mut cumulative_frequency, symbols, entries);
+        fill_symbol(sym, f, &mut cumulative_frequency, symbols, entries)?;
 
         sym = read_u8(src)?;
 
@@ -85,7 +85,7 @@ fn read_tables(
 
             for _ in 0..len {
                 let f = read_itf8_as(src)?;
-                fill_symbol(sym, f, &mut cumulative_frequency, symbols, entries);
+                fill_symbol(sym, f, &mut cumulative_frequency, symbols, entries)?;
                 sym += 1;
             }
         }
@@ -102,13 +102,20 @@ fn fill_symbol(
     cumulative_frequency: &mut usize,
     symbols: &mut CumulativeFrequenciesSymbolsTable,
     entries: &mut Entries,
-) {
+) -> io::Result<()> {
     if frequency == 0 {
-        return;
+        return Ok(());
     }
 
     let start = *cumulative_frequency;
     let end = start + usize::from(frequency);
+
+    if end > symbols.len() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "invalid frequency table",
+        ));
+    }
 
     symbols[start..end].fill(sym);
 
@@ -120,6 +127,8 @@ fn fill_symbol(
     }
 
     *cumulative_frequency = end;
+
+    Ok(())
 }
 
 fn state_step(s: u32, frequency: u16, offset: u16) -> u32 {
