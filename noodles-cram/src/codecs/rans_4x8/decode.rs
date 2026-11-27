@@ -25,7 +25,13 @@ fn read_states(src: &mut &[u8]) -> io::Result<[u32; STATE_COUNT]> {
     let mut states = [0; STATE_COUNT];
 
     for state in &mut states {
-        *state = read_u32_le(src)?;
+        let s = read_u32_le(src)?;
+
+        if s < LOWER_BOUND {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid state"));
+        }
+
+        *state = s;
     }
 
     Ok(states)
@@ -94,13 +100,28 @@ mod tests {
     #[test]
     fn test_read_states() -> io::Result<()> {
         let src = [
-            0x05, 0x00, 0x00, 0x00, // states[0] = 5
-            0x08, 0x00, 0x00, 0x00, // states[1] = 8
-            0x0d, 0x00, 0x00, 0x00, // states[2] = 13
-            0x15, 0x00, 0x00, 0x00, // states[3] = 21
+            0x05, 0x00, 0x80, 0x00, // states[0]
+            0x08, 0x00, 0x80, 0x00, // states[1]
+            0x0d, 0x00, 0x80, 0x00, // states[2]
+            0x15, 0x00, 0x80, 0x00, // states[3]
         ];
 
-        assert_eq!(read_states(&mut &src[..])?, [5, 8, 13, 21]);
+        assert_eq!(
+            read_states(&mut &src[..])?,
+            [0x00800005, 0x00800008, 0x0080000d, 0x00800015]
+        );
+
+        let src = [
+            0x05, 0x00, 0x00, 0x00, // states[0] = 5
+            0x08, 0x00, 0x80, 0x00, // states[1]
+            0x0d, 0x00, 0x80, 0x00, // states[2]
+            0x15, 0x00, 0x80, 0x00, // states[3]
+        ];
+
+        assert!(matches!(
+            read_states(&mut &src[..]),
+            Err(e) if e.kind() == io::ErrorKind::InvalidData
+        ));
 
         Ok(())
     }
