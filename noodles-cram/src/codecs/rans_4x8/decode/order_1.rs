@@ -167,24 +167,16 @@ fn read_frequencies(src: &mut &[u8], frequencies: &mut Frequencies) -> io::Resul
 fn fill_tables(frequencies: &mut Frequencies, symbols: &mut Symbols) -> io::Result<()> {
     let mut cumulative_frequency = 0;
 
-    for (sym, entry) in frequencies.iter_mut().enumerate() {
-        entry.cumulative_frequency = cumulative_frequency as u16;
+    for sym in 0..frequencies.len() {
+        let f = frequencies[sym].frequency;
 
-        if entry.frequency != 0 {
-            let next_cumulative_frequency = cumulative_frequency + usize::from(entry.frequency);
-
-            if next_cumulative_frequency > symbols.len() {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "invalid frequency table",
-                ));
-            }
-
-            let range = cumulative_frequency..next_cumulative_frequency;
-            let dst = &mut symbols[range];
-            dst.fill(sym as u8);
-            cumulative_frequency = next_cumulative_frequency;
-        }
+        fill_symbol(
+            sym as u8,
+            f,
+            &mut cumulative_frequency,
+            frequencies,
+            symbols,
+        )?;
     }
 
     if cumulative_frequency == 4095 {
@@ -195,6 +187,40 @@ fn fill_tables(frequencies: &mut Frequencies, symbols: &mut Symbols) -> io::Resu
             "invalid frequency table",
         ));
     }
+
+    Ok(())
+}
+
+fn fill_symbol(
+    sym: u8,
+    frequency: u16,
+    cumulative_frequency: &mut usize,
+    frequencies: &mut Frequencies,
+    symbols: &mut Symbols,
+) -> io::Result<()> {
+    let start = *cumulative_frequency;
+
+    frequencies[usize::from(sym)] = Frequency {
+        frequency,
+        cumulative_frequency: start as u16,
+    };
+
+    if frequency == 0 {
+        return Ok(());
+    }
+
+    let end = start + usize::from(frequency);
+
+    if end > symbols.len() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "invalid frequency table",
+        ));
+    }
+
+    symbols[start..end].fill(sym);
+
+    *cumulative_frequency = end;
 
     Ok(())
 }
