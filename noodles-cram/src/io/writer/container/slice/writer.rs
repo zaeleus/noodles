@@ -14,7 +14,7 @@ use crate::{
     container::{
         CompressionHeader, ReferenceSequenceContext, block,
         compression_header::{
-            Encoding,
+            Encoding, PreservationMap,
             data_series_encodings::DataSeries,
             encoding::codec::ByteArray,
             preservation_map::{substitution_matrix::Base, tag_sets},
@@ -48,7 +48,7 @@ impl fmt::Display for WriteRecordError {
 }
 
 pub struct Writer<'a> {
-    compression_header: &'a CompressionHeader,
+    preservation_map: &'a PreservationMap,
     core_data_writer: &'a mut BitWriter,
     external_data_writers: &'a mut ExternalDataWriters,
     reference_sequence_context: ReferenceSequenceContext,
@@ -77,7 +77,7 @@ impl<'a> Writer<'a> {
         let resolved_tag_sets = resolve_tag_sets(compression_header)?;
 
         Ok(Self {
-            compression_header,
+            preservation_map: compression_header.preservation_map(),
             core_data_writer,
             external_data_writers,
             reference_sequence_context,
@@ -178,12 +178,7 @@ impl<'a> Writer<'a> {
                 .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))
         }
 
-        let alignment_starts_are_deltas = self
-            .compression_header
-            .preservation_map()
-            .alignment_starts_are_deltas();
-
-        let alignment_start_or_delta = if alignment_starts_are_deltas {
+        let alignment_start_or_delta = if self.preservation_map.alignment_starts_are_deltas() {
             let start = alignment_start
                 .map(position_to_i32)
                 .transpose()?
@@ -227,9 +222,7 @@ impl<'a> Writer<'a> {
     }
 
     fn write_names(&mut self, record: &Record) -> io::Result<()> {
-        let preservation_map = self.compression_header.preservation_map();
-
-        if preservation_map.records_have_names() {
+        if self.preservation_map.records_have_names() {
             let name = record.name.as_ref().map(|s| s.as_ref());
             self.write_name(name)?;
         }
@@ -253,9 +246,7 @@ impl<'a> Writer<'a> {
         if record.cram_flags.is_detached() {
             self.write_mate_flags(record.mate_flags)?;
 
-            let preservation_map = self.compression_header.preservation_map();
-
-            if !preservation_map.records_have_names() {
+            if !self.preservation_map.records_have_names() {
                 let name = record.name.as_ref().map(|s| s.as_ref());
                 self.write_name(name)?;
             }
@@ -346,8 +337,7 @@ impl<'a> Writer<'a> {
             .collect();
 
         let tag_set_id = self
-            .compression_header
-            .preservation_map()
+            .preservation_map
             .tag_sets()
             .iter()
             .position(|set| **set == tag_set)
@@ -508,8 +498,7 @@ impl<'a> Writer<'a> {
         read_base: Base,
     ) -> io::Result<()> {
         let code = self
-            .compression_header
-            .preservation_map()
+            .preservation_map
             .substitution_matrix()
             .find(reference_base, read_base);
 
