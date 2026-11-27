@@ -1,8 +1,7 @@
 use std::io;
 
 use super::{
-    order_0, read_states, state_cumulative_frequency, state_renormalize, state_step,
-    states_renormalize,
+    order_0, read_states, state_cumulative_frequency, state_renormalize, states_renormalize,
 };
 use crate::{
     codecs::rans_4x8::{ALPHABET_SIZE, STATE_COUNT},
@@ -122,9 +121,28 @@ fn read_context(
     };
 
     order_0::read_frequencies(src, &mut ctx.frequencies)?;
-    order_0::fill_tables(&mut ctx.frequencies, &mut ctx.symbols);
+    fill_tables(&mut ctx.frequencies, &mut ctx.symbols);
 
     Ok(())
+}
+
+fn fill_tables(
+    frequencies: &mut order_0::Frequencies,
+    cumulative_frequencies_symbols_table: &mut order_0::CumulativeFrequenciesSymbolsTable,
+) {
+    let mut cumulative_frequency = 0;
+
+    for (sym, entry) in frequencies.iter_mut().enumerate() {
+        entry.cumulative_frequency = cumulative_frequency as u16;
+
+        if entry.frequency != 0 {
+            let next_cumulative_frequency = cumulative_frequency + usize::from(entry.frequency);
+            let range = cumulative_frequency..next_cumulative_frequency;
+            let dst = &mut cumulative_frequencies_symbols_table[range];
+            dst.fill(sym as u8);
+            cumulative_frequency = next_cumulative_frequency;
+        }
+    }
 }
 
 fn split_chunks(dst: &mut [u8]) -> [&mut [u8]; 5] {
@@ -138,9 +156,13 @@ fn split_chunks(dst: &mut [u8]) -> [&mut [u8]; 5] {
     [chunk_0, chunk_1, chunk_2, chunk_3, chunk_4]
 }
 
+fn state_step(s: u32, f: u16, g: u16) -> u32 {
+    u32::from(f) * (s >> 12) + (s & 0x0fff) - u32::from(g)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{order_0::Frequency, *};
 
     #[test]
     fn test_read_contexts() -> io::Result<()> {
@@ -206,5 +228,43 @@ mod tests {
         assert_eq!(frequencies, expected);
 
         Ok(())
+    }
+
+    #[test]
+    fn test_fill_tables() {
+        let mut frequencies = [Frequency::default(); ALPHABET_SIZE];
+        frequencies[usize::from(b'a')] = Frequency {
+            frequency: 5,
+            cumulative_frequency: 0,
+        };
+        frequencies[usize::from(b'b')] = Frequency {
+            frequency: 2,
+            cumulative_frequency: 0,
+        };
+        frequencies[usize::from(b'c')] = Frequency {
+            frequency: 1,
+            cumulative_frequency: 0,
+        };
+        frequencies[usize::from(b'd')] = Frequency {
+            frequency: 1,
+            cumulative_frequency: 0,
+        };
+        frequencies[usize::from(b'r')] = Frequency {
+            frequency: 2,
+            cumulative_frequency: 0,
+        };
+
+        let mut cumulative_frequencies_symbols_table = [0; 4096];
+        fill_tables(&mut frequencies, &mut cumulative_frequencies_symbols_table);
+
+        let mut expected = [0; ALPHABET_SIZE];
+        expected[..usize::from(b'b')].fill(0);
+        expected[usize::from(b'b')..usize::from(b'c')].fill(5);
+        expected[usize::from(b'c')..usize::from(b'd')].fill(7);
+        expected[usize::from(b'd')..usize::from(b'e')].fill(8);
+        expected[usize::from(b'e')..usize::from(b's')].fill(9);
+        expected[usize::from(b's')..].fill(11);
+
+        assert_eq!(frequencies.map(|e| e.cumulative_frequency), expected);
     }
 }

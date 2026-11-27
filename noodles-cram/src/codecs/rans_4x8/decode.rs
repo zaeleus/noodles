@@ -35,10 +35,6 @@ pub fn state_cumulative_frequency(s: u32) -> u16 {
     (s & 0x0fff) as u16
 }
 
-pub fn state_step(s: u32, f: u16, g: u16) -> u32 {
-    u32::from(f) * (s >> 12) + (s & 0x0fff) - u32::from(g)
-}
-
 pub fn states_renormalize(states: &mut [u32; STATE_COUNT], src: &mut &[u8]) -> io::Result<()> {
     if let Some(buf) = src.first_chunk::<8>() {
         let mut i = 0;

@@ -1,8 +1,6 @@
 use std::io;
 
-use super::{
-    read_states, state_cumulative_frequency, state_renormalize, state_step, states_renormalize,
-};
+use super::{read_states, state_cumulative_frequency, state_renormalize, states_renormalize};
 use crate::{
     codecs::rans_4x8::{ALPHABET_SIZE, STATE_COUNT},
     io::reader::num::{read_itf8_as, read_u8},
@@ -15,14 +13,27 @@ pub(super) struct Frequency {
 }
 
 pub(super) type Frequencies = [Frequency; ALPHABET_SIZE]; // (F, C)
-type CumulativeFrequenciesSymbolsTable = [u8; 4096];
+pub(super) type CumulativeFrequenciesSymbolsTable = [u8; 4096];
+
+#[derive(Clone, Copy, Default)]
+struct Entry {
+    frequency: u16,
+    offset: u16,
+}
+
+type Entries = [Entry; 4096];
 
 pub fn decode(mut src: &[u8], dst: &mut [u8]) -> io::Result<()> {
     let mut frequencies = [Frequency::default(); ALPHABET_SIZE];
     read_frequencies(&mut src, &mut frequencies)?;
 
     let mut cumulative_frequencies_symbols_table = [0; 4096];
-    fill_tables(&mut frequencies, &mut cumulative_frequencies_symbols_table);
+    let mut entries = [Entry::default(); 4096];
+    fill_tables(
+        &frequencies,
+        &mut cumulative_frequencies_symbols_table,
+        &mut entries,
+    );
 
     let mut states = read_states(&mut src)?;
     let (chunks, remainder) = dst.as_chunks_mut::<STATE_COUNT>();
@@ -30,12 +41,13 @@ pub fn decode(mut src: &[u8], dst: &mut [u8]) -> io::Result<()> {
     for chunk in chunks {
         for (d, state) in chunk.iter_mut().zip(&mut states) {
             let f = state_cumulative_frequency(*state);
-            let sym = cumulative_frequencies_symbols_table[usize::from(f)];
+            let i = usize::from(f);
 
+            let sym = cumulative_frequencies_symbols_table[i];
             *d = sym;
 
-            let entry = frequencies[usize::from(sym)];
-            *state = state_step(*state, entry.frequency, entry.cumulative_frequency);
+            let entry = entries[i];
+            *state = state_step(*state, entry.frequency, entry.offset);
         }
 
         states_renormalize(&mut states, &mut src)?;
@@ -43,12 +55,13 @@ pub fn decode(mut src: &[u8], dst: &mut [u8]) -> io::Result<()> {
 
     for (d, state) in remainder.iter_mut().zip(&mut states) {
         let f = state_cumulative_frequency(*state);
-        let sym = cumulative_frequencies_symbols_table[usize::from(f)];
+        let i = usize::from(f);
 
+        let sym = cumulative_frequencies_symbols_table[i];
         *d = sym;
 
-        let entry = frequencies[usize::from(sym)];
-        *state = state_step(*state, entry.frequency, entry.cumulative_frequency);
+        let entry = entries[i];
+        *state = state_step(*state, entry.frequency, entry.offset);
         *state = state_renormalize(*state, &mut src)?;
     }
 
@@ -87,23 +100,39 @@ pub(super) fn read_frequencies(src: &mut &[u8], frequencies: &mut Frequencies) -
     Ok(())
 }
 
-pub(super) fn fill_tables(
-    frequencies: &mut Frequencies,
+fn fill_tables(
+    frequencies: &Frequencies,
     cumulative_frequencies_symbols_table: &mut CumulativeFrequenciesSymbolsTable,
+    entries: &mut Entries,
 ) {
     let mut cumulative_frequency = 0;
 
-    for (sym, entry) in frequencies.iter_mut().enumerate() {
-        entry.cumulative_frequency = cumulative_frequency as u16;
-
-        if entry.frequency != 0 {
-            let next_cumulative_frequency = cumulative_frequency + usize::from(entry.frequency);
-            let range = cumulative_frequency..next_cumulative_frequency;
-            let dst = &mut cumulative_frequencies_symbols_table[range];
-            dst.fill(sym as u8);
-            cumulative_frequency = next_cumulative_frequency;
+    for (sym, entry) in frequencies.iter().enumerate() {
+        if entry.frequency == 0 {
+            continue;
         }
+
+        let next_cumulative_frequency = cumulative_frequency + usize::from(entry.frequency);
+        let range = cumulative_frequency..next_cumulative_frequency;
+
+        {
+            let dst = &mut cumulative_frequencies_symbols_table[range.clone()];
+            dst.fill(sym as u8);
+        }
+
+        for (i, dst) in entries[range].iter_mut().enumerate() {
+            *dst = Entry {
+                frequency: entry.frequency,
+                offset: i as u16,
+            };
+        }
+
+        cumulative_frequency = next_cumulative_frequency;
     }
+}
+
+fn state_step(s: u32, frequency: u16, offset: u16) -> u32 {
+    u32::from(frequency) * (s >> 12) + u32::from(offset)
 }
 
 #[cfg(test)]
@@ -137,43 +166,5 @@ mod tests {
         assert_eq!(frequencies.map(|e| e.frequency), expected);
 
         Ok(())
-    }
-
-    #[test]
-    fn test_fill_tables() {
-        let mut frequencies = [Frequency::default(); ALPHABET_SIZE];
-        frequencies[usize::from(b'a')] = Frequency {
-            frequency: 5,
-            cumulative_frequency: 0,
-        };
-        frequencies[usize::from(b'b')] = Frequency {
-            frequency: 2,
-            cumulative_frequency: 0,
-        };
-        frequencies[usize::from(b'c')] = Frequency {
-            frequency: 1,
-            cumulative_frequency: 0,
-        };
-        frequencies[usize::from(b'd')] = Frequency {
-            frequency: 1,
-            cumulative_frequency: 0,
-        };
-        frequencies[usize::from(b'r')] = Frequency {
-            frequency: 2,
-            cumulative_frequency: 0,
-        };
-
-        let mut cumulative_frequencies_symbols_table = [0; 4096];
-        fill_tables(&mut frequencies, &mut cumulative_frequencies_symbols_table);
-
-        let mut expected = [0; ALPHABET_SIZE];
-        expected[..usize::from(b'b')].fill(0);
-        expected[usize::from(b'b')..usize::from(b'c')].fill(5);
-        expected[usize::from(b'c')..usize::from(b'd')].fill(7);
-        expected[usize::from(b'd')..usize::from(b'e')].fill(8);
-        expected[usize::from(b'e')..usize::from(b's')].fill(9);
-        expected[usize::from(b's')..].fill(11);
-
-        assert_eq!(frequencies.map(|e| e.cumulative_frequency), expected);
     }
 }
