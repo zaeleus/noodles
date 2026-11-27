@@ -1,5 +1,6 @@
 #![allow(dead_code)]
 
+mod byte;
 mod integer;
 
 use std::io;
