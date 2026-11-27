@@ -102,6 +102,11 @@ fn read_tables(
             frequency: last_entry.frequency,
             offset: last_entry.offset + 1,
         };
+    } else if cumulative_frequency != 4096 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "invalid frequency table",
+        ));
     }
 
     Ok(())
