@@ -152,7 +152,7 @@ fn state_step(s: u32, frequency: u16, offset: u16) -> u32 {
     u32::from(frequency) * (s >> 12) + u32::from(offset)
 }
 
-fn states_renormalize(states: &mut [u32; STATE_COUNT], buf: &[u8; 8]) -> usize {
+pub(super) fn states_renormalize(states: &mut [u32; STATE_COUNT], buf: &[u8; 8]) -> usize {
     let mut i = 0;
 
     for state in states {

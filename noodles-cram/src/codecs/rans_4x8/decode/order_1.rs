@@ -1,8 +1,8 @@
 use std::io;
 
-use super::{Symbols, read_states, state_cumulative_frequency, state_renormalize};
+use super::{Symbols, order_0, read_states, state_cumulative_frequency, state_renormalize};
 use crate::{
-    codecs::rans_4x8::{ALPHABET_SIZE, LOWER_BOUND, STATE_COUNT},
+    codecs::rans_4x8::{ALPHABET_SIZE, STATE_COUNT},
     io::reader::num::{read_itf8_as, read_u8},
 };
 
@@ -189,6 +189,11 @@ fn fill_tables(frequencies: &mut Frequencies, symbols: &mut Symbols) -> io::Resu
 
     if cumulative_frequency == 4095 {
         symbols[4095] = symbols[4094];
+    } else if cumulative_frequency != 4096 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "invalid frequency table",
+        ));
     }
 
     Ok(())
@@ -211,26 +216,8 @@ fn state_step(s: u32, f: u16, g: u16) -> u32 {
 
 fn states_renormalize(states: &mut [u32; STATE_COUNT], src: &mut &[u8]) -> io::Result<()> {
     if let Some(buf) = src.first_chunk::<8>() {
-        let mut i = 0;
-
-        for state in states.iter_mut() {
-            let next_state = (*state << 8) | u32::from(buf[i]);
-            let n = usize::from(*state < LOWER_BOUND);
-            *state = [*state, next_state][n];
-            i += n;
-
-            if *state < LOWER_BOUND {
-                *state = (*state << 8) | u32::from(buf[i]);
-                i += 1;
-
-                if *state < LOWER_BOUND {
-                    *src = &src[i..];
-                    return states_renormalize_generic(states, src);
-                }
-            }
-        }
-
-        *src = &src[i..];
+        let n = order_0::states_renormalize(states, buf);
+        *src = &src[n..];
     } else {
         states_renormalize_generic(states, src)?;
     }
@@ -258,34 +245,34 @@ mod tests {
         // "abracadabraabracadabraabracadabraabracadabrad".
         let src = [
             0x00, // symbols[0] = '\0' {
-            b'a', //   symbols[1] = 'a'
-            0x04, //     frequencies['\0']['a'] = 4
+            b'a', // symbols[1] = 'a'
+            0x8f, 0xff, // frequencies['\0']['a'] = 4095
             0x00, // }
             b'a', // symbols[0] = 'a' {
-            b'a', //   symbols[1] = 'a'
-            0x03, //     frequencies['a']['a'] = 3
-            b'b', //   symbols[1] = 'b'
-            0x02, //     run length = 2
-            0x08, //     frequencies['a']['b'] = 8
-            0x04, //     frequencies['a']['c'] = 4
-            0x05, //     frequencies['a']['d'] = 5
+            b'a', // symbols[1] = 'a'
+            0x82, 0x66, // frequencies['a']['a'] = 614
+            b'b', // symbols[1] = 'b'
+            0x02, // run length = 2
+            0x86, 0x67, // frequencies['a']['b'] = 1639
+            0x83, 0x33, // frequencies['a']['c'] = 819
+            0x83, 0xff, // frequencies['a']['d'] = 1023
             0x00, // }
             b'b', // symbols[0] = 'b' {
-            0x02, //   run length = 2
-            b'r', //   symbols[1] = 'r'
-            0x08, //     frequencies['b']['r'] = 8
+            0x02, // run length = 2
+            b'r', // symbols[1] = 'r'
+            0x8f, 0xff, // frequencies['b']['r'] = 4095
             0x00, // }
             //    // symbols[0] = 'c' {
-            b'a', //   symbols[1] = 'a'
-            0x04, //     frequencies['c']['a'] = 4
+            b'a', //  symbols[1] = 'a'
+            0x8f, 0xff, // frequencies['c']['a'] = 4095
             0x00, // }
             //    // symbols[0] = 'd' {
-            b'a', //   symbols[1] = 'a'
-            0x04, //     frequencies['d']['a'] = 4
+            b'a', //  symbols[1] = 'a'
+            0x8f, 0xff, // frequencies['d']['a'] = 4095
             0x00, // }
             b'r', // symbols[0] = 'r' {
-            b'a', //   symbols[1] = 'a'
-            0x08, //     frequencies['r']['a'] = 8
+            b'a', //  symbols[1] = 'a'
+            0x8f, 0xff, // frequencies['r']['a'] = 4095
             0x00, // }
             0x00, // EOF
         ];
@@ -301,15 +288,15 @@ mod tests {
         }
 
         let mut expected = [[0; ALPHABET_SIZE]; ALPHABET_SIZE];
-        expected[usize::from(NUL)][usize::from(b'a')] = 4;
-        expected[usize::from(b'a')][usize::from(b'a')] = 3;
-        expected[usize::from(b'a')][usize::from(b'b')] = 8;
-        expected[usize::from(b'a')][usize::from(b'c')] = 4;
-        expected[usize::from(b'a')][usize::from(b'd')] = 5;
-        expected[usize::from(b'b')][usize::from(b'r')] = 8;
-        expected[usize::from(b'c')][usize::from(b'a')] = 4;
-        expected[usize::from(b'd')][usize::from(b'a')] = 4;
-        expected[usize::from(b'r')][usize::from(b'a')] = 8;
+        expected[usize::from(NUL)][usize::from(b'a')] = 4095;
+        expected[usize::from(b'a')][usize::from(b'a')] = 614;
+        expected[usize::from(b'a')][usize::from(b'b')] = 1639;
+        expected[usize::from(b'a')][usize::from(b'c')] = 819;
+        expected[usize::from(b'a')][usize::from(b'd')] = 1023;
+        expected[usize::from(b'b')][usize::from(b'r')] = 4095;
+        expected[usize::from(b'c')][usize::from(b'a')] = 4095;
+        expected[usize::from(b'd')][usize::from(b'a')] = 4095;
+        expected[usize::from(b'r')][usize::from(b'a')] = 4095;
 
         assert_eq!(frequencies, expected);
 
@@ -349,23 +336,23 @@ mod tests {
     fn test_fill_tables() -> io::Result<()> {
         let mut frequencies = [Frequency::default(); ALPHABET_SIZE];
         frequencies[usize::from(b'a')] = Frequency {
-            frequency: 5,
+            frequency: 1863,
             cumulative_frequency: 0,
         };
         frequencies[usize::from(b'b')] = Frequency {
-            frequency: 2,
+            frequency: 744,
             cumulative_frequency: 0,
         };
         frequencies[usize::from(b'c')] = Frequency {
-            frequency: 1,
+            frequency: 372,
             cumulative_frequency: 0,
         };
         frequencies[usize::from(b'd')] = Frequency {
-            frequency: 1,
+            frequency: 372,
             cumulative_frequency: 0,
         };
         frequencies[usize::from(b'r')] = Frequency {
-            frequency: 2,
+            frequency: 744,
             cumulative_frequency: 0,
         };
 
@@ -374,11 +361,11 @@ mod tests {
 
         let mut expected = [0; ALPHABET_SIZE];
         expected[..usize::from(b'b')].fill(0);
-        expected[usize::from(b'b')..usize::from(b'c')].fill(5);
-        expected[usize::from(b'c')..usize::from(b'd')].fill(7);
-        expected[usize::from(b'd')..usize::from(b'e')].fill(8);
-        expected[usize::from(b'e')..usize::from(b's')].fill(9);
-        expected[usize::from(b's')..].fill(11);
+        expected[usize::from(b'b')..usize::from(b'c')].fill(1863);
+        expected[usize::from(b'c')..usize::from(b'd')].fill(2607);
+        expected[usize::from(b'd')..usize::from(b'e')].fill(2979);
+        expected[usize::from(b'e')..usize::from(b's')].fill(3351);
+        expected[usize::from(b's')..].fill(4095);
 
         assert_eq!(frequencies.map(|e| e.cumulative_frequency), expected);
 
