@@ -1,3 +1,4 @@
+mod codec;
 mod external_data_writers;
 
 use std::{error, fmt, io};

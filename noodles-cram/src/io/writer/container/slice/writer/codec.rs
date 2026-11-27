@@ -1,0 +1,22 @@
+#![allow(dead_code)]
+
+mod integer;
+
+use std::io;
+
+use super::WriteRecordError;
+use crate::container::{block, compression_header::data_series_encodings::DataSeries};
+
+fn missing_data_series_encoding(data_series: DataSeries) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidData,
+        WriteRecordError::MissingDataSeriesEncoding(data_series),
+    )
+}
+
+fn missing_external_block(block_content_id: block::ContentId) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidData,
+        format!("missing external block: {block_content_id}"),
+    )
+}

@@ -28,11 +28,11 @@ impl ExternalDataWriters {
         self.get_index_of(id).map(|i| self.get_index_mut(i))
     }
 
-    fn get_index_of(&self, id: &block::ContentId) -> Option<usize> {
+    pub fn get_index_of(&self, id: &block::ContentId) -> Option<usize> {
         self.ids.iter().position(|k| k == id)
     }
 
-    fn get_index_mut(&mut self, i: usize) -> &mut Vec<u8> {
+    pub fn get_index_mut(&mut self, i: usize) -> &mut Vec<u8> {
         &mut self.writers[i]
     }
 }
