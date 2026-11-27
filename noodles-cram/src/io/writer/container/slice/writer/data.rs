@@ -11,6 +11,10 @@ use crate::{
 use super::{ExternalDataWriters, codec};
 
 pub(super) enum Field {
+    ByteArrayConstantLength {
+        len: i32,
+        value_writer_index: usize,
+    },
     ByteArrayLength {
         len_writer_index: usize,
         value_writer_index: usize,
@@ -28,6 +32,13 @@ impl Field {
         external_data_writers: &ExternalDataWriters,
     ) -> Self {
         match codec::ByteArray::from_codec(encoding.get(), external_data_writers) {
+            codec::ByteArray::ByteArrayLength {
+                len_codec: codec::Integer::Constant(len),
+                value_codec: codec::Byte::External(value_writer_index),
+            } => Self::ByteArrayConstantLength {
+                len,
+                value_writer_index,
+            },
             codec::ByteArray::ByteArrayLength {
                 len_codec: codec::Integer::External(len_writer_index),
                 value_codec: codec::Byte::External(value_writer_index),
@@ -53,6 +64,24 @@ impl Field {
         value: &Value,
     ) -> io::Result<()> {
         match self {
+            Self::ByteArrayConstantLength {
+                len,
+                value_writer_index,
+            } => {
+                let actual_len = encoded_value_len(value)?;
+
+                if actual_len != *len {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        format!("invalid constant value length: expected {len}, got {actual_len}"),
+                    ));
+                }
+
+                let dst = external_data_writers.get_index_mut(*value_writer_index);
+                write_value(dst, &value.into())?;
+
+                Ok(())
+            }
             Self::ByteArrayLength {
                 len_writer_index,
                 value_writer_index,
@@ -147,6 +176,17 @@ mod tests {
         }
 
         let block_content_id = 1;
+
+        let encoding = Encoding::new(ByteArray::ByteArrayLength {
+            len_encoding: Encoding::new(Integer::Huffman {
+                alphabet: vec![0x01],
+                bit_lens: vec![0],
+            }),
+            value_encoding: Encoding::new(Byte::External { block_content_id }),
+        });
+
+        t(&encoding, &Value::Character(b'n'), b"n")?;
+
         let encoding = Encoding::new(ByteArray::ByteArrayLength {
             len_encoding: Encoding::new(Integer::External { block_content_id }),
             value_encoding: Encoding::new(Byte::External { block_content_id }),
@@ -190,6 +230,19 @@ mod tests {
         });
 
         t(&encoding, &Value::Character(b'n'), &[b'n', 0x00])?;
+
+        // length mismatch
+        let encoding = Encoding::new(ByteArray::ByteArrayLength {
+            len_encoding: Encoding::new(Integer::Huffman {
+                alphabet: vec![0x01],
+                bit_lens: vec![0],
+            }),
+            value_encoding: Encoding::new(Byte::External { block_content_id }),
+        });
+        assert!(matches!(
+            t(&encoding, &Value::Int32(0), &[]),
+            Err(e) if e.kind() == io::ErrorKind::InvalidInput
+        ));
 
         Ok(())
     }
