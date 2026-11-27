@@ -279,7 +279,7 @@ fn write_records(
     use crate::container::compression_header::data_series_encodings::data_series::STANDARD_DATA_SERIES;
 
     let mut core_data_writer = BitWriter::default();
-    let mut external_data_writers = ExternalDataWriters::default();
+    let mut external_data_writers = ExternalDataWriters::new();
 
     for data_series in STANDARD_DATA_SERIES {
         let block_content_id = block::ContentId::from(*data_series);

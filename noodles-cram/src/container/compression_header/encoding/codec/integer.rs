@@ -81,14 +81,15 @@ mod tests {
             let mut core_data_writer = BitWriter::default();
 
             let block_content_id = 1;
-            let mut external_data_writers = [(block_content_id, Vec::new())].into_iter().collect();
+            let mut external_data_writers = ExternalDataWriters::new();
+            external_data_writers.insert(block_content_id, Vec::new());
 
             encoding.encode(&mut core_data_writer, &mut external_data_writers, value)?;
 
             let actual_core_data = core_data_writer.finish()?;
             assert_eq!(actual_core_data, expected_core_data);
 
-            let actual_external_data = &external_data_writers[&block_content_id];
+            let actual_external_data = external_data_writers.get_mut(&block_content_id).unwrap();
             assert_eq!(actual_external_data, expected_external_data);
 
             Ok(())
