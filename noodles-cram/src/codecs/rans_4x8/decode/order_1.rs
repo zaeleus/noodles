@@ -127,7 +127,7 @@ fn read_context(
     };
 
     read_frequencies(src, &mut ctx.frequencies)?;
-    fill_tables(&mut ctx.frequencies, &mut ctx.symbols);
+    fill_tables(&mut ctx.frequencies, &mut ctx.symbols)?;
 
     Ok(())
 }
@@ -164,7 +164,7 @@ fn read_frequencies(src: &mut &[u8], frequencies: &mut Frequencies) -> io::Resul
     Ok(())
 }
 
-fn fill_tables(frequencies: &mut Frequencies, symbols: &mut Symbols) {
+fn fill_tables(frequencies: &mut Frequencies, symbols: &mut Symbols) -> io::Result<()> {
     let mut cumulative_frequency = 0;
 
     for (sym, entry) in frequencies.iter_mut().enumerate() {
@@ -172,12 +172,22 @@ fn fill_tables(frequencies: &mut Frequencies, symbols: &mut Symbols) {
 
         if entry.frequency != 0 {
             let next_cumulative_frequency = cumulative_frequency + usize::from(entry.frequency);
+
+            if next_cumulative_frequency > symbols.len() {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "invalid frequency table",
+                ));
+            }
+
             let range = cumulative_frequency..next_cumulative_frequency;
             let dst = &mut symbols[range];
             dst.fill(sym as u8);
             cumulative_frequency = next_cumulative_frequency;
         }
     }
+
+    Ok(())
 }
 
 fn split_chunks(dst: &mut [u8]) -> [&mut [u8]; 5] {
@@ -332,7 +342,7 @@ mod tests {
     }
 
     #[test]
-    fn test_fill_tables() {
+    fn test_fill_tables() -> io::Result<()> {
         let mut frequencies = [Frequency::default(); ALPHABET_SIZE];
         frequencies[usize::from(b'a')] = Frequency {
             frequency: 5,
@@ -356,7 +366,7 @@ mod tests {
         };
 
         let mut symbols = [0; 4096];
-        fill_tables(&mut frequencies, &mut symbols);
+        fill_tables(&mut frequencies, &mut symbols)?;
 
         let mut expected = [0; ALPHABET_SIZE];
         expected[..usize::from(b'b')].fill(0);
@@ -367,5 +377,7 @@ mod tests {
         expected[usize::from(b's')..].fill(11);
 
         assert_eq!(frequencies.map(|e| e.cumulative_frequency), expected);
+
+        Ok(())
     }
 }
