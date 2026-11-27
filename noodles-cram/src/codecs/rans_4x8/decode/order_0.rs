@@ -102,33 +102,46 @@ pub(super) fn read_frequencies(src: &mut &[u8], frequencies: &mut Frequencies) -
 
 fn fill_tables(
     frequencies: &Frequencies,
-    cumulative_frequencies_symbols_table: &mut CumulativeFrequenciesSymbolsTable,
+    symbols: &mut CumulativeFrequenciesSymbolsTable,
     entries: &mut Entries,
 ) {
     let mut cumulative_frequency = 0;
 
     for (sym, entry) in frequencies.iter().enumerate() {
-        if entry.frequency == 0 {
-            continue;
-        }
-
-        let next_cumulative_frequency = cumulative_frequency + usize::from(entry.frequency);
-        let range = cumulative_frequency..next_cumulative_frequency;
-
-        {
-            let dst = &mut cumulative_frequencies_symbols_table[range.clone()];
-            dst.fill(sym as u8);
-        }
-
-        for (i, dst) in entries[range].iter_mut().enumerate() {
-            *dst = Entry {
-                frequency: entry.frequency,
-                offset: i as u16,
-            };
-        }
-
-        cumulative_frequency = next_cumulative_frequency;
+        fill_symbol(
+            sym as u8,
+            entry.frequency,
+            &mut cumulative_frequency,
+            symbols,
+            entries,
+        );
     }
+}
+
+fn fill_symbol(
+    sym: u8,
+    frequency: u16,
+    cumulative_frequency: &mut usize,
+    symbols: &mut CumulativeFrequenciesSymbolsTable,
+    entries: &mut Entries,
+) {
+    if frequency == 0 {
+        return;
+    }
+
+    let start = *cumulative_frequency;
+    let end = start + usize::from(frequency);
+
+    symbols[start..end].fill(sym);
+
+    for (i, dst) in entries[start..end].iter_mut().enumerate() {
+        *dst = Entry {
+            frequency,
+            offset: i as u16,
+        };
+    }
+
+    *cumulative_frequency = end;
 }
 
 fn state_step(s: u32, frequency: u16, offset: u16) -> u32 {
