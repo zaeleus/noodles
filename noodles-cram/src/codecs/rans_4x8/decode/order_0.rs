@@ -36,19 +36,21 @@ pub fn decode(mut src: &[u8], dst: &mut [u8]) -> io::Result<()> {
             break;
         };
 
-        for (d, state) in chunk.iter_mut().zip(&mut states) {
+        let mut indices = [0; STATE_COUNT];
+
+        for (i, state) in indices.iter_mut().zip(&mut states) {
             let f = state_cumulative_frequency(*state);
-            let i = usize::from(f);
-
-            let sym = cumulative_frequencies_symbols_table[i];
-            *d = sym;
-
-            let entry = entries[i];
+            *i = usize::from(f);
+            let entry = entries[*i];
             *state = state_step(*state, entry.frequency, entry.offset);
         }
 
         let n = states_renormalize(&mut states, buf);
         src = &src[n..];
+
+        for (d, i) in chunk.iter_mut().zip(indices) {
+            *d = cumulative_frequencies_symbols_table[i];
+        }
     }
 
     for chunk in iter.map(|chunk| chunk.as_mut_slice()).chain([remainder]) {
