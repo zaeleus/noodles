@@ -2,7 +2,7 @@ use std::io;
 
 use super::{Symbols, read_states, state_cumulative_frequency, state_renormalize};
 use crate::{
-    codecs::rans_4x8::{LOWER_BOUND, STATE_COUNT},
+    codecs::rans_4x8::{LOWER_BOUND, NORMALIZATION_BITS, STATE_COUNT},
     io::reader::num::{read_itf8_as, read_u8},
 };
 
@@ -149,7 +149,7 @@ fn fill_symbol(
 }
 
 fn state_step(s: u32, frequency: u16, offset: u16) -> u32 {
-    u32::from(frequency) * (s >> 12) + u32::from(offset)
+    u32::from(frequency) * (s >> NORMALIZATION_BITS) + u32::from(offset)
 }
 
 pub(super) fn states_renormalize(states: &mut [u32; STATE_COUNT], buf: &[u8; 8]) -> usize {

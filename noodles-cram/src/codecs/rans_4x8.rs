@@ -7,10 +7,12 @@ mod order;
 pub use self::order::Order;
 pub(crate) use self::{decode::decode, encode::encode};
 
-// § 2.2 "rANS entropy encoding" (2023-03-15)
+// § 2.2 "rANS entropy encoding" (2025-04-07)
 const ALPHABET_SIZE: usize = 256; // b
 const STATE_COUNT: usize = 4; // |R|
 const LOWER_BOUND: u32 = 1 << 23; // L
+
+const NORMALIZATION_BITS: u32 = 12;
 
 #[cfg(test)]
 mod tests {

@@ -2,7 +2,7 @@ use std::io;
 
 use super::{Symbols, order_0, read_states, state_cumulative_frequency, state_renormalize};
 use crate::{
-    codecs::rans_4x8::{ALPHABET_SIZE, STATE_COUNT},
+    codecs::rans_4x8::{ALPHABET_SIZE, NORMALIZATION_BITS, STATE_COUNT},
     io::reader::num::{read_itf8_as, read_u8},
 };
 
@@ -217,7 +217,7 @@ fn split_chunks(dst: &mut [u8]) -> [&mut [u8]; 5] {
 }
 
 fn state_step(s: u32, f: u16, g: u16) -> u32 {
-    u32::from(f) * (s >> 12) + (s & 0x0fff) - u32::from(g)
+    u32::from(f) * (s >> NORMALIZATION_BITS) + (s & 0x0fff) - u32::from(g)
 }
 
 fn states_renormalize(states: &mut [u32; STATE_COUNT], src: &mut &[u8]) -> io::Result<()> {
