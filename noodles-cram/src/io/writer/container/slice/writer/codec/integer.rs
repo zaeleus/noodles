@@ -14,6 +14,7 @@ use crate::{
 
 pub(crate) enum Integer {
     External(usize),
+    Constant(i32),
     Unsupported(Box<compression_header::encoding::codec::Integer>),
     MissingDataSeries(DataSeries),
     MissingExternalBlock(block::ContentId),
@@ -42,6 +43,12 @@ impl Integer {
                     None => Self::MissingExternalBlock(*block_content_id),
                 }
             }
+            compression_header::encoding::codec::Integer::Huffman { alphabet, bit_lens } => {
+                match (alphabet.as_slice(), bit_lens.as_slice()) {
+                    ([n], [0]) => Self::Constant(*n),
+                    _ => Self::Unsupported(Box::new(codec.clone())),
+                }
+            }
             _ => Self::Unsupported(Box::new(codec.clone())),
         }
     }
@@ -54,6 +61,16 @@ impl Integer {
     ) -> io::Result<()> {
         match self {
             Self::External(i) => write_itf8(external_data_writers.get_index_mut(*i), value),
+            Self::Constant(expected) => {
+                if value == *expected {
+                    Ok(())
+                } else {
+                    Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        format!("invalid constant value: expected {expected}, got {value}"),
+                    ))
+                }
+            }
             Self::Unsupported(codec) => todo!("Integer::encode: {codec:?}"),
             Self::MissingDataSeries(data_series) => Err(missing_data_series_encoding(*data_series)),
             Self::MissingExternalBlock(id) => Err(missing_external_block(*id)),
@@ -98,9 +115,29 @@ mod tests {
             &[],
             &[0x0d],
         )?;
+        t(
+            &Encoding::new(compression_header::encoding::codec::Integer::Huffman {
+                alphabet: vec![0x4e],
+                bit_lens: vec![0],
+            }),
+            0x4e,
+            &[],
+            &[],
+        )?;
 
         let mut core_data_writer = BitWriter::default();
         let mut external_data_writers = ExternalDataWriters::new();
+
+        // constant mismatch
+        let encoding = Encoding::new(compression_header::encoding::codec::Integer::Huffman {
+            alphabet: vec![0x4e],
+            bit_lens: vec![0],
+        });
+        let codec = Integer::from_codec(encoding.get(), &external_data_writers);
+        assert!(matches!(
+            codec.encode(&mut core_data_writer, &mut external_data_writers, 0),
+            Err(e) if e.kind() == io::ErrorKind::InvalidInput
+        ));
 
         // missing data series
         let codec = Integer::resolve(None, DataSeries::BamFlags, &external_data_writers);
