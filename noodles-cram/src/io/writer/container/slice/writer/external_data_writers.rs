@@ -24,10 +24,6 @@ impl ExternalDataWriters {
         }
     }
 
-    pub fn get_mut(&mut self, id: &block::ContentId) -> Option<&mut Vec<u8>> {
-        self.get_index_of(id).map(|i| self.get_index_mut(i))
-    }
-
     pub fn get_index_of(&self, id: &block::ContentId) -> Option<usize> {
         self.ids.iter().position(|k| k == id)
     }
@@ -65,21 +61,6 @@ mod tests {
             writers.writers,
             [b"a".to_vec(), b"b".to_vec(), b"c".to_vec()]
         );
-    }
-
-    #[test]
-    fn test_get_mut() {
-        let mut writers = ExternalDataWriters::new();
-
-        writers.insert(0, b"a".to_vec());
-        writers.insert(63, b"b".to_vec());
-        writers.insert(64, b"c".to_vec());
-
-        assert_eq!(writers.get_mut(&0), Some(&mut b"a".to_vec()));
-        assert!(writers.get_mut(&1).is_none());
-        assert_eq!(writers.get_mut(&63), Some(&mut b"b".to_vec()));
-        assert_eq!(writers.get_mut(&64), Some(&mut b"c".to_vec()));
-        assert!(writers.get_mut(&65).is_none());
     }
 
     #[test]

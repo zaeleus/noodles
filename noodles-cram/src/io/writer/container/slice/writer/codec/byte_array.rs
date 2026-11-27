@@ -35,7 +35,7 @@ impl ByteArray {
         }
     }
 
-    pub(super) fn from_codec(
+    pub(crate) fn from_codec(
         codec: &compression_header::encoding::codec::ByteArray,
         external_data_writers: &ExternalDataWriters,
     ) -> Self {

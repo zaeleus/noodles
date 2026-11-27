@@ -14,9 +14,8 @@ use crate::{
     container::{
         CompressionHeader, ReferenceSequenceContext, block,
         compression_header::{
-            Encoding, PreservationMap,
+            PreservationMap,
             data_series_encodings::DataSeries,
-            encoding::codec::ByteArray,
             preservation_map::{substitution_matrix::Base, tag_sets},
         },
     },
@@ -54,7 +53,7 @@ pub struct Writer<'a> {
     reference_sequence_context: ReferenceSequenceContext,
     prev_alignment_start: Option<Position>,
     data_series_encodings: DataSeriesEncodings,
-    resolved_tag_sets: Vec<Vec<(tag_sets::Key, &'a Encoding<ByteArray>)>>,
+    resolved_tag_sets: Vec<Vec<codec::ByteArray>>,
 }
 
 impl<'a> Writer<'a> {
@@ -74,7 +73,7 @@ impl<'a> Writer<'a> {
             external_data_writers,
         );
 
-        let resolved_tag_sets = resolve_tag_sets(compression_header)?;
+        let resolved_tag_sets = resolve_tag_sets(compression_header, external_data_writers)?;
 
         Ok(Self {
             preservation_map: compression_header.preservation_map(),
@@ -352,7 +351,7 @@ impl<'a> Writer<'a> {
 
         let mut buf = Vec::new();
 
-        for ((_, encoding), (_, value)) in tag_set.iter().zip(&record.data) {
+        for (encoding, (_, value)) in tag_set.iter().zip(&record.data) {
             write_value(&mut buf, &value.into())?;
             encoding.encode(self.core_data_writer, self.external_data_writers, &buf)?;
             buf.clear();
@@ -607,10 +606,10 @@ impl<'a> Writer<'a> {
     }
 }
 
-#[expect(clippy::type_complexity)]
 fn resolve_tag_sets(
     compression_header: &CompressionHeader,
-) -> io::Result<Vec<Vec<(tag_sets::Key, &Encoding<ByteArray>)>>> {
+    external_data_writers: &ExternalDataWriters,
+) -> io::Result<Vec<Vec<codec::ByteArray>>> {
     compression_header
         .preservation_map()
         .tag_sets()
@@ -629,7 +628,10 @@ fn resolve_tag_sets(
                             )
                         })?;
 
-                    Ok((key, encoding))
+                    Ok(codec::ByteArray::from_codec(
+                        encoding.get(),
+                        external_data_writers,
+                    ))
                 })
                 .collect()
         })
