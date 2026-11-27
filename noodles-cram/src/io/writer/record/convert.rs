@@ -198,7 +198,7 @@ fn cigar_to_features(
                                     read_base,
                                 }
                             } else {
-                                let quality_score = quality_scores[read_position];
+                                let quality_score = quality_scores[position];
 
                                 Feature::ReadBase {
                                     position,
@@ -780,6 +780,24 @@ mod tests {
             position: Position::try_from(2)?,
             reference_base: Base::C,
             read_base: Base::T,
+        }];
+        assert_eq!(actual, expected);
+
+        let cigar: Cigar = [Op::new(Kind::Match, 2)].into_iter().collect();
+        let sequence = Sequence::from(b"AR");
+        let quality_scores = [45, 35].into_iter().collect();
+        let actual = cigar_to_features(
+            &cigar,
+            &reference_sequence,
+            flags,
+            alignment_start,
+            &sequence,
+            &quality_scores,
+        )?;
+        let expected = vec![Feature::ReadBase {
+            position: Position::try_from(2)?,
+            base: b'R',
+            quality_score: 35,
         }];
         assert_eq!(actual, expected);
 

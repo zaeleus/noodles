@@ -19,6 +19,9 @@
 
   * cram/io/writer/record/convert: Filter read group from data ([#440]).
 
+  * cram/io/writer/record/convert: Fix read base quality score position when
+    building features.
+
   * cram/record/quality_scores/iter: Fix state transition for single trailing
     missing score.
 
