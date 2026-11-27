@@ -1,9 +1,12 @@
-use std::{collections::HashMap, error, fmt, io};
+mod external_data_writers;
+
+use std::{error, fmt, io};
 
 use bstr::BStr;
 use noodles_core::Position;
 use noodles_sam as sam;
 
+pub use self::external_data_writers::ExternalDataWriters;
 use crate::{
     container::{
         CompressionHeader, ReferenceSequenceContext, block,
@@ -20,8 +23,6 @@ use crate::{
     },
     record::{Flags, MateFlags},
 };
-
-pub type ExternalDataWriters = HashMap<block::ContentId, Vec<u8>>;
 
 #[allow(clippy::enum_variant_names)]
 #[derive(Clone, Debug, Eq, PartialEq)]
