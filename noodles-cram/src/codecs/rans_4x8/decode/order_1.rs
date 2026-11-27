@@ -1,8 +1,10 @@
 use std::io;
 
-use super::{Symbols, order_0, read_states, state_cumulative_frequency, state_renormalize};
+use super::{
+    Symbols, order_0, read_states, state_cumulative_frequency, state_renormalize, state_step,
+};
 use crate::{
-    codecs::rans_4x8::{ALPHABET_SIZE, NORMALIZATION_BITS, STATE_COUNT},
+    codecs::rans_4x8::{ALPHABET_SIZE, STATE_COUNT},
     io::reader::num::{read_itf8_as, read_u8},
 };
 
@@ -34,14 +36,15 @@ pub fn decode(mut src: &[u8], dst: &mut [u8]) -> io::Result<()> {
         for ((state, i), d) in states.iter_mut().zip(&mut context_indices).zip(dsts) {
             let ctx = &contexts[*i];
 
-            let f = state_cumulative_frequency(*state);
-            let sym = ctx.symbols[usize::from(f)];
+            let c = state_cumulative_frequency(*state);
+            let sym = ctx.symbols[usize::from(c)];
 
             *d = sym;
 
             let j = usize::from(sym);
             let entry = ctx.entries[j];
-            *state = state_step(*state, entry.frequency, entry.cumulative_frequency);
+            let offset = c - entry.cumulative_frequency;
+            *state = state_step(*state, entry.frequency, offset);
 
             *i = usize::from(context_map[j]);
         }
@@ -55,14 +58,15 @@ pub fn decode(mut src: &[u8], dst: &mut [u8]) -> io::Result<()> {
     for d in chunk_4 {
         let ctx = &contexts[i];
 
-        let f = state_cumulative_frequency(state);
-        let sym = ctx.symbols[usize::from(f)];
+        let c = state_cumulative_frequency(state);
+        let sym = ctx.symbols[usize::from(c)];
 
         *d = sym;
 
         let j = usize::from(sym);
         let entry = ctx.entries[j];
-        state = state_step(state, entry.frequency, entry.cumulative_frequency);
+        let offset = c - entry.cumulative_frequency;
+        state = state_step(state, entry.frequency, offset);
         state = state_renormalize(state, &mut src)?;
 
         i = usize::from(context_map[j]);
@@ -214,10 +218,6 @@ fn split_chunks(dst: &mut [u8]) -> [&mut [u8]; 5] {
     let (chunk_3, chunk_4) = chunk_3_4.split_at_mut(chunk_size);
 
     [chunk_0, chunk_1, chunk_2, chunk_3, chunk_4]
-}
-
-fn state_step(s: u32, f: u16, g: u16) -> u32 {
-    u32::from(f) * (s >> NORMALIZATION_BITS) + (s & 0x0fff) - u32::from(g)
 }
 
 fn states_renormalize(states: &mut [u32; STATE_COUNT], src: &mut &[u8]) -> io::Result<()> {

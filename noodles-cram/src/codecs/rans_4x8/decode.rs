@@ -5,7 +5,7 @@ mod order_1;
 use std::io;
 
 use self::header::read_header;
-use super::{LOWER_BOUND, Order, STATE_COUNT};
+use super::{LOWER_BOUND, NORMALIZATION_BITS, Order, STATE_COUNT};
 use crate::io::reader::num::read_u32_le;
 
 type Symbols = [u8; 4096];
@@ -39,8 +39,13 @@ fn read_states(src: &mut &[u8]) -> io::Result<[u32; STATE_COUNT]> {
     Ok(states)
 }
 
-pub fn state_cumulative_frequency(s: u32) -> u16 {
-    (s & 0x0fff) as u16
+fn state_cumulative_frequency(s: u32) -> u16 {
+    const MASK: u32 = (1 << NORMALIZATION_BITS) - 1;
+    (s & MASK) as u16
+}
+
+fn state_step(s: u32, frequency: u16, offset: u16) -> u32 {
+    u32::from(frequency) * (s >> NORMALIZATION_BITS) + u32::from(offset)
 }
 
 pub fn state_renormalize(mut s: u32, src: &mut &[u8]) -> io::Result<u32> {
