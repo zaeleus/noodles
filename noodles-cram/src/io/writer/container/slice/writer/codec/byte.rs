@@ -11,6 +11,7 @@ use crate::{
 
 pub(crate) enum Byte {
     External(usize),
+    Constant(u8),
     Unsupported(Box<compression_header::encoding::codec::Byte>),
     MissingDataSeries(DataSeries),
     MissingExternalBlock(block::ContentId),
@@ -39,7 +40,15 @@ impl Byte {
                     None => Self::MissingExternalBlock(*block_content_id),
                 }
             }
-            _ => Self::Unsupported(Box::new(codec.clone())),
+            compression_header::encoding::codec::Byte::Huffman { alphabet, bit_lens } => {
+                match (alphabet.as_slice(), bit_lens.as_slice()) {
+                    ([n], [0]) => match u8::try_from(*n) {
+                        Ok(b) => Self::Constant(b),
+                        Err(_) => Self::Unsupported(Box::new(codec.clone())),
+                    },
+                    _ => Self::Unsupported(Box::new(codec.clone())),
+                }
+            }
         }
     }
 
@@ -54,6 +63,16 @@ impl Byte {
                 let dst = external_data_writers.get_index_mut(*i);
                 dst.push(value);
                 Ok(())
+            }
+            Self::Constant(expected) => {
+                if value == *expected {
+                    Ok(())
+                } else {
+                    Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        format!("invalid constant value: expected {expected}, got {value}"),
+                    ))
+                }
             }
             Self::Unsupported(codec) => todo!("Byte::encode: {codec:?}"),
             Self::MissingDataSeries(data_series) => Err(missing_data_series_encoding(*data_series)),
@@ -72,6 +91,16 @@ impl Byte {
                 let dst = external_data_writers.get_index_mut(*i);
                 dst.extend(src);
                 Ok(())
+            }
+            Self::Constant(expected) => {
+                if src.iter().all(|&b| b == *expected) {
+                    Ok(())
+                } else {
+                    Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        format!("invalid constant value: expected {expected}"),
+                    ))
+                }
             }
             Self::Unsupported(codec) => todo!("Byte::encode_extend: {codec:?}"),
             Self::MissingDataSeries(data_series) => Err(missing_data_series_encoding(*data_series)),
@@ -117,9 +146,29 @@ mod tests {
             &[],
             &[0x0d],
         )?;
+        t(
+            &Encoding::new(compression_header::encoding::codec::Byte::Huffman {
+                alphabet: vec![0x4e],
+                bit_lens: vec![0],
+            }),
+            0x4e,
+            &[],
+            &[],
+        )?;
 
         let mut core_data_writer = BitWriter::default();
         let mut external_data_writers = ExternalDataWriters::new();
+
+        // constant mismatch
+        let encoding = Encoding::new(compression_header::encoding::codec::Byte::Huffman {
+            alphabet: vec![0x4e],
+            bit_lens: vec![0],
+        });
+        let codec = Byte::from_codec(encoding.get(), &external_data_writers);
+        assert!(matches!(
+            codec.encode(&mut core_data_writer, &mut external_data_writers, 0),
+            Err(e) if e.kind() == io::ErrorKind::InvalidInput
+        ));
 
         // missing data series
         let codec = Byte::resolve(None, DataSeries::BamFlags, &external_data_writers);
