@@ -1,10 +1,8 @@
 use std::io;
 
-use super::{
-    order_0, read_states, state_cumulative_frequency, state_renormalize, states_renormalize,
-};
+use super::{order_0, read_states, state_cumulative_frequency, state_renormalize};
 use crate::{
-    codecs::rans_4x8::{ALPHABET_SIZE, STATE_COUNT},
+    codecs::rans_4x8::{ALPHABET_SIZE, LOWER_BOUND, STATE_COUNT},
     io::reader::num::{read_itf8_as, read_u8},
 };
 
@@ -198,6 +196,43 @@ fn split_chunks(dst: &mut [u8]) -> [&mut [u8]; 5] {
 
 fn state_step(s: u32, f: u16, g: u16) -> u32 {
     u32::from(f) * (s >> 12) + (s & 0x0fff) - u32::from(g)
+}
+
+fn states_renormalize(states: &mut [u32; STATE_COUNT], src: &mut &[u8]) -> io::Result<()> {
+    if let Some(buf) = src.first_chunk::<8>() {
+        let mut i = 0;
+
+        for state in states.iter_mut() {
+            let next_state = (*state << 8) | u32::from(buf[i]);
+            let n = usize::from(*state < LOWER_BOUND);
+            *state = [*state, next_state][n];
+            i += n;
+
+            if *state < LOWER_BOUND {
+                *state = (*state << 8) | u32::from(buf[i]);
+                i += 1;
+
+                if *state < LOWER_BOUND {
+                    *src = &src[i..];
+                    return states_renormalize_generic(states, src);
+                }
+            }
+        }
+
+        *src = &src[i..];
+    } else {
+        states_renormalize_generic(states, src)?;
+    }
+
+    Ok(())
+}
+
+fn states_renormalize_generic(states: &mut [u32; STATE_COUNT], src: &mut &[u8]) -> io::Result<()> {
+    for state in states {
+        *state = state_renormalize(*state, src)?;
+    }
+
+    Ok(())
 }
 
 #[cfg(test)]

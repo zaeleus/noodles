@@ -1,8 +1,8 @@
 use std::io;
 
-use super::{read_states, state_cumulative_frequency, state_renormalize, states_renormalize};
+use super::{read_states, state_cumulative_frequency, state_renormalize};
 use crate::{
-    codecs::rans_4x8::STATE_COUNT,
+    codecs::rans_4x8::{LOWER_BOUND, STATE_COUNT},
     io::reader::num::{read_itf8_as, read_u8},
 };
 
@@ -29,7 +29,13 @@ pub fn decode(mut src: &[u8], dst: &mut [u8]) -> io::Result<()> {
     let mut states = read_states(&mut src)?;
     let (chunks, remainder) = dst.as_chunks_mut::<STATE_COUNT>();
 
-    for chunk in chunks {
+    let mut iter = chunks.iter_mut();
+
+    while let Some(buf) = src.first_chunk::<8>() {
+        let Some(chunk) = iter.next() else {
+            break;
+        };
+
         for (d, state) in chunk.iter_mut().zip(&mut states) {
             let f = state_cumulative_frequency(*state);
             let i = usize::from(f);
@@ -41,19 +47,22 @@ pub fn decode(mut src: &[u8], dst: &mut [u8]) -> io::Result<()> {
             *state = state_step(*state, entry.frequency, entry.offset);
         }
 
-        states_renormalize(&mut states, &mut src)?;
+        let n = states_renormalize(&mut states, buf);
+        src = &src[n..];
     }
 
-    for (d, state) in remainder.iter_mut().zip(&mut states) {
-        let f = state_cumulative_frequency(*state);
-        let i = usize::from(f);
+    for chunk in iter.map(|chunk| chunk.as_mut_slice()).chain([remainder]) {
+        for (d, state) in chunk.iter_mut().zip(&mut states) {
+            let f = state_cumulative_frequency(*state);
+            let i = usize::from(f);
 
-        let sym = cumulative_frequencies_symbols_table[i];
-        *d = sym;
+            let sym = cumulative_frequencies_symbols_table[i];
+            *d = sym;
 
-        let entry = entries[i];
-        *state = state_step(*state, entry.frequency, entry.offset);
-        *state = state_renormalize(*state, &mut src)?;
+            let entry = entries[i];
+            *state = state_step(*state, entry.frequency, entry.offset);
+            *state = state_renormalize(*state, &mut src)?;
+        }
     }
 
     Ok(())
@@ -149,4 +158,22 @@ fn fill_symbol(
 
 fn state_step(s: u32, frequency: u16, offset: u16) -> u32 {
     u32::from(frequency) * (s >> 12) + u32::from(offset)
+}
+
+fn states_renormalize(states: &mut [u32; STATE_COUNT], buf: &[u8; 8]) -> usize {
+    let mut i = 0;
+
+    for state in states {
+        let next_state = (*state << 8) | u32::from(buf[i]);
+        let n = usize::from(*state < LOWER_BOUND);
+        *state = [*state, next_state][n];
+        i += n;
+
+        if *state < LOWER_BOUND {
+            *state = (*state << 8) | u32::from(buf[i]);
+            i += 1;
+        }
+    }
+
+    i
 }

@@ -41,43 +41,6 @@ pub fn state_cumulative_frequency(s: u32) -> u16 {
     (s & 0x0fff) as u16
 }
 
-pub fn states_renormalize(states: &mut [u32; STATE_COUNT], src: &mut &[u8]) -> io::Result<()> {
-    if let Some(buf) = src.first_chunk::<8>() {
-        let mut i = 0;
-
-        for state in states.iter_mut() {
-            let next_state = (*state << 8) | u32::from(buf[i]);
-            let n = usize::from(*state < LOWER_BOUND);
-            *state = [*state, next_state][n];
-            i += n;
-
-            if *state < LOWER_BOUND {
-                *state = (*state << 8) | u32::from(buf[i]);
-                i += 1;
-
-                if *state < LOWER_BOUND {
-                    *src = &src[i..];
-                    return states_renormalize_generic(states, src);
-                }
-            }
-        }
-
-        *src = &src[i..];
-    } else {
-        states_renormalize_generic(states, src)?;
-    }
-
-    Ok(())
-}
-
-fn states_renormalize_generic(states: &mut [u32; STATE_COUNT], src: &mut &[u8]) -> io::Result<()> {
-    for state in states {
-        *state = state_renormalize(*state, src)?;
-    }
-
-    Ok(())
-}
-
 pub fn state_renormalize(mut s: u32, src: &mut &[u8]) -> io::Result<u32> {
     while s < LOWER_BOUND {
         let b = read_u8(src).map(u32::from)?;
