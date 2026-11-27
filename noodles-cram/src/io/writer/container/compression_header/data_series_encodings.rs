@@ -2,12 +2,15 @@ use std::io::{self, Write};
 
 use super::{write_byte_array_encoding, write_byte_encoding, write_integer_encoding};
 use crate::{
-    container::compression_header::{
-        DataSeriesEncodings, Encoding,
-        data_series_encodings::DataSeries,
-        encoding::codec::{Byte, ByteArray, Integer},
+    container::{
+        block,
+        compression_header::{
+            DataSeriesEncodings, Encoding, PreservationMap,
+            data_series_encodings::DataSeries,
+            encoding::codec::{Byte, ByteArray, Integer},
+        },
     },
-    io::writer::{collections::write_array, num::write_itf8},
+    io::writer::{Record, collections::write_array, num::write_itf8},
 };
 
 pub(crate) fn write_data_series_encodings<W>(
@@ -174,6 +177,115 @@ where
     Ok(())
 }
 
+pub(super) fn build_data_series_encodings(
+    preservation_map: &PreservationMap,
+    records: &[Record],
+) -> DataSeriesEncodings {
+    const MISSING_READ_GROUP_ID: i32 = -1;
+    const UNMAPPED_REFERENCE_SEQUENCE_ID: i32 = -1;
+    const MISSING_POSITION: i32 = 0;
+    const MISSING_MAPPING_QUALITY: u8 = 255;
+
+    let mut encodings = DataSeriesEncodings::init();
+
+    encodings.bam_flags = Some(build_integer_encoding(
+        DataSeries::BamFlags,
+        records
+            .iter()
+            .map(|r| Some(i32::from(u16::from(r.bam_flags)))),
+    ));
+
+    encodings.read_lengths = Some(build_integer_encoding(
+        DataSeries::ReadLengths,
+        records.iter().map(|r| i32::try_from(r.read_length).ok()),
+    ));
+
+    encodings.read_group_ids = Some(build_integer_encoding(
+        DataSeries::ReadGroupIds,
+        records.iter().map(|r| match r.read_group_id {
+            Some(id) => i32::try_from(id).ok(),
+            None => Some(MISSING_READ_GROUP_ID),
+        }),
+    ));
+
+    encodings.mate_flags = Some(build_integer_encoding(
+        DataSeries::MateFlags,
+        records
+            .iter()
+            .map(|r| Some(i32::from(u8::from(r.mate_flags)))),
+    ));
+
+    encodings.mate_reference_sequence_ids = Some(build_integer_encoding(
+        DataSeries::MateReferenceSequenceIds,
+        records.iter().map(|r| match r.mate_reference_sequence_id {
+            Some(id) => i32::try_from(id).ok(),
+            None => Some(UNMAPPED_REFERENCE_SEQUENCE_ID),
+        }),
+    ));
+
+    encodings.mate_alignment_starts = Some(build_integer_encoding(
+        DataSeries::MateAlignmentStarts,
+        records.iter().map(|r| match r.mate_alignment_start {
+            Some(position) => i32::try_from(usize::from(position)).ok(),
+            None => Some(MISSING_POSITION),
+        }),
+    ));
+
+    encodings.template_lengths = Some(build_integer_encoding(
+        DataSeries::TemplateLengths,
+        records.iter().map(|r| Some(r.template_length)),
+    ));
+
+    if preservation_map.tag_sets().len() == 1 {
+        encodings.tag_set_ids = Some(Encoding::new(Integer::Huffman {
+            alphabet: vec![0],
+            bit_lens: vec![0],
+        }));
+    }
+
+    encodings.feature_counts = Some(build_integer_encoding(
+        DataSeries::FeatureCounts,
+        records
+            .iter()
+            .filter(|r| !r.bam_flags.is_unmapped())
+            .map(|r| i32::try_from(r.features.len()).ok()),
+    ));
+
+    encodings.mapping_qualities = Some(build_integer_encoding(
+        DataSeries::MappingQualities,
+        records
+            .iter()
+            .filter(|r| !r.bam_flags.is_unmapped())
+            .map(|r| {
+                Some(i32::from(
+                    r.mapping_quality
+                        .map(u8::from)
+                        .unwrap_or(MISSING_MAPPING_QUALITY),
+                ))
+            }),
+    ));
+
+    encodings
+}
+
+fn build_integer_encoding<I>(data_series: DataSeries, mut values: I) -> Encoding<Integer>
+where
+    I: Iterator<Item = Option<i32>>,
+{
+    if let Some(Some(n)) = values.next()
+        && values.all(|m| m == Some(n))
+    {
+        Encoding::new(Integer::Huffman {
+            alphabet: vec![n],
+            bit_lens: vec![0],
+        })
+    } else {
+        Encoding::new(Integer::External {
+            block_content_id: block::ContentId::from(data_series),
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -209,5 +321,48 @@ mod tests {
         };
 
         assert_eq!(data_series_encodings_len(&encodings), 6);
+    }
+
+    #[test]
+    fn test_build_integer_encoding() {
+        const DATA_SERIES: DataSeries = DataSeries::BamFlags;
+
+        fn external() -> Encoding<Integer> {
+            Encoding::new(Integer::External {
+                block_content_id: block::ContentId::from(DATA_SERIES),
+            })
+        }
+
+        fn constant(n: i32) -> Encoding<Integer> {
+            Encoding::new(Integer::Huffman {
+                alphabet: vec![n],
+                bit_lens: vec![0],
+            })
+        }
+
+        assert_eq!(
+            build_integer_encoding(DATA_SERIES, [].into_iter()),
+            external()
+        );
+        assert_eq!(
+            build_integer_encoding(DATA_SERIES, [Some(8)].into_iter()),
+            constant(8)
+        );
+        assert_eq!(
+            build_integer_encoding(DATA_SERIES, [Some(8), Some(8)].into_iter()),
+            constant(8)
+        );
+        assert_eq!(
+            build_integer_encoding(DATA_SERIES, [Some(8), Some(13)].into_iter()),
+            external()
+        );
+        assert_eq!(
+            build_integer_encoding(DATA_SERIES, [None].into_iter()),
+            external()
+        );
+        assert_eq!(
+            build_integer_encoding(DATA_SERIES, [Some(8), None].into_iter()),
+            external()
+        );
     }
 }

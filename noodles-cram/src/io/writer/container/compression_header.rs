@@ -6,13 +6,13 @@ mod tag_encodings;
 use std::io::{self, Write};
 
 use self::{
-    data_series_encodings::write_data_series_encodings,
+    data_series_encodings::{build_data_series_encodings, write_data_series_encodings},
     encoding::{write_byte_array_encoding, write_byte_encoding, write_integer_encoding},
     preservation_map::{build_preservation_map, write_preservation_map},
     tag_encodings::{build_tag_encodings, write_tag_encodings},
 };
 use crate::{
-    container::{CompressionHeader, compression_header::DataSeriesEncodings},
+    container::CompressionHeader,
     io::writer::{Context, Record},
 };
 
@@ -30,9 +30,13 @@ where
 }
 
 pub(super) fn build_compression_header(ctx: &Context, records: &[Record]) -> CompressionHeader {
+    let preservation_map = build_preservation_map(ctx, records);
+    let data_series_encodings = build_data_series_encodings(&preservation_map, records);
+    let tag_encodings = build_tag_encodings(records);
+
     CompressionHeader {
-        preservation_map: build_preservation_map(ctx, records),
-        data_series_encodings: DataSeriesEncodings::init(),
-        tag_encodings: build_tag_encodings(records),
+        preservation_map,
+        data_series_encodings,
+        tag_encodings,
     }
 }
