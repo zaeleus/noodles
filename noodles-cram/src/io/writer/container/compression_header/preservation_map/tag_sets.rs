@@ -32,13 +32,13 @@ fn encode(tag_sets: &TagSets) -> Vec<u8> {
     buf
 }
 
-pub(super) fn build_tag_sets(records: &[Record]) -> TagSets {
+pub(super) fn build_tag_sets(records: &mut [Record]) -> TagSets {
     use crate::container::compression_header::preservation_map::tag_sets::Key;
 
     let mut tag_sets: TagSets = Vec::new();
 
     for record in records {
-        let has_tag_set = tag_sets.iter().any(|set| {
+        let tag_set_id = tag_sets.iter().position(|set| {
             set.len() == record.data.len()
                 && set
                     .iter()
@@ -46,15 +46,22 @@ pub(super) fn build_tag_sets(records: &[Record]) -> TagSets {
                     .all(|(key, (tag, value))| *key == Key::new(*tag, value.ty()))
         });
 
-        if !has_tag_set {
-            let set = record
-                .data
-                .iter()
-                .map(|(tag, value)| Key::new(*tag, value.ty()))
-                .collect();
+        record.tag_set_id = match tag_set_id {
+            Some(id) => id,
+            None => {
+                let id = tag_sets.len();
 
-            tag_sets.push(set);
-        }
+                let set = record
+                    .data
+                    .iter()
+                    .map(|(tag, value)| Key::new(*tag, value.ty()))
+                    .collect();
+
+                tag_sets.push(set);
+
+                id
+            }
+        };
     }
 
     tag_sets
@@ -99,7 +106,7 @@ mod tests {
     fn test_build_tag_sets() {
         use noodles_sam::alignment::record_buf::data::field::Value;
 
-        let records = [
+        let mut records = [
             Record::default(),
             Record {
                 data: vec![(Tag::ALIGNMENT_HIT_COUNT, Value::Int8(1))],
@@ -118,7 +125,8 @@ mod tests {
             },
         ];
 
-        let actual = build_tag_sets(&records);
+        let actual = build_tag_sets(&mut records);
+
         let expected = vec![
             vec![],
             vec![Key::new(Tag::ALIGNMENT_HIT_COUNT, Type::Int8)],
@@ -129,5 +137,10 @@ mod tests {
         ];
 
         assert_eq!(actual, expected);
+
+        assert_eq!(records[0].tag_set_id, 0);
+        assert_eq!(records[1].tag_set_id, 1);
+        assert_eq!(records[2].tag_set_id, 1);
+        assert_eq!(records[3].tag_set_id, 2);
     }
 }

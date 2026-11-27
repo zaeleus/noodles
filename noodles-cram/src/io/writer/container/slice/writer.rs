@@ -328,24 +328,11 @@ impl<'a> Writer<'a> {
     }
 
     fn write_data(&mut self, record: &Record) -> io::Result<()> {
-        let tag_set_id = self
-            .preservation_map
-            .tag_sets()
-            .iter()
-            .position(|set| {
-                set.len() == record.data.len()
-                    && set
-                        .iter()
-                        .zip(&record.data)
-                        .all(|(key, (tag, value))| *key == tag_sets::Key::new(*tag, value.ty()))
-            })
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing tag set"))?;
-
-        self.write_tag_set_id(tag_set_id)?;
+        self.write_tag_set_id(record.tag_set_id)?;
 
         let tag_set = self
             .resolved_tag_sets
-            .get(tag_set_id)
+            .get(record.tag_set_id)
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "invalid tag set"))?;
 
         for (field, (_, value)) in tag_set.iter().zip(&record.data) {

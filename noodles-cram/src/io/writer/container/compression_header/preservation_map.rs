@@ -85,7 +85,7 @@ where
     }
 }
 
-pub(super) fn build_preservation_map(ctx: &Context, records: &[Record]) -> PreservationMap {
+pub(super) fn build_preservation_map(ctx: &Context, records: &mut [Record]) -> PreservationMap {
     // § 8.4 Compression header block (2020-06-22): "The boolean values are optional, defaulting to
     // true when absent, although it is recommended to explicitly set them."
     PreservationMap {

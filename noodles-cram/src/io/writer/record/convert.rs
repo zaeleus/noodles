@@ -90,6 +90,7 @@ impl Record {
             mate_alignment_start: record.mate_alignment_start().transpose()?,
             template_length: record.template_length()?,
             mate_distance: None,
+            tag_set_id: 0,
             data: data_buf,
             features: features.unwrap_or_default(),
             mapping_quality: record.mapping_quality().transpose()?,

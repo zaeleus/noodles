@@ -28,6 +28,7 @@ pub struct Record {
     pub(crate) mate_alignment_start: Option<Position>,
     pub(crate) template_length: i32,
     pub(crate) mate_distance: Option<usize>,
+    pub(crate) tag_set_id: usize,
     pub(crate) data: Vec<(Tag, Value)>,
     pub(crate) features: Vec<Feature>,
     pub(crate) mapping_quality: Option<MappingQuality>,
