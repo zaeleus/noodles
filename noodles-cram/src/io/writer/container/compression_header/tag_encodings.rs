@@ -1,7 +1,6 @@
-use std::{
-    collections::HashSet,
-    io::{self, Write},
-};
+use std::io::{self, Write};
+
+use noodles_sam::alignment::record::data::field::Type;
 
 use super::write_byte_array_encoding;
 use crate::{
@@ -10,10 +9,10 @@ use crate::{
         compression_header::{
             Encoding, TagEncodings,
             encoding::codec::{Byte, ByteArray, Integer},
-            preservation_map::tag_sets::Key,
+            preservation_map::TagSets,
         },
     },
-    io::writer::{Record, collections::write_array, num::write_itf8},
+    io::writer::{collections::write_array, num::write_itf8},
 };
 
 pub fn write_tag_encodings<W>(writer: &mut W, tag_encodings: &TagEncodings) -> io::Result<()>
@@ -46,27 +45,114 @@ where
     Ok(())
 }
 
-pub(super) fn build_tag_encodings(records: &[Record]) -> TagEncodings {
-    let mut block_content_ids = HashSet::new();
+pub(super) fn build_tag_encodings(tag_sets: &TagSets) -> TagEncodings {
+    let mut tag_encodings = TagEncodings::new();
 
-    for record in records {
-        for (tag, value) in &record.data {
-            let key = Key::new(*tag, value.ty());
-            let block_content_id = block::ContentId::from(key);
-            block_content_ids.insert(block_content_id);
-        }
+    for &key in tag_sets.iter().flatten() {
+        let block_content_id = block::ContentId::from(key);
+
+        tag_encodings.entry(block_content_id).or_insert_with(|| {
+            let len_encoding = match key.ty() {
+                Type::Character | Type::Int8 | Type::UInt8 => Encoding::new(Integer::Huffman {
+                    alphabet: vec![1],
+                    bit_lens: vec![0],
+                }),
+                Type::Int16 | Type::UInt16 => Encoding::new(Integer::Huffman {
+                    alphabet: vec![2],
+                    bit_lens: vec![0],
+                }),
+                Type::Int32 | Type::UInt32 | Type::Float => Encoding::new(Integer::Huffman {
+                    alphabet: vec![4],
+                    bit_lens: vec![0],
+                }),
+                Type::String | Type::Hex | Type::Array => {
+                    Encoding::new(Integer::External { block_content_id })
+                }
+            };
+
+            let value_encoding = Encoding::new(Byte::External { block_content_id });
+
+            Encoding::new(ByteArray::ByteArrayLength {
+                len_encoding,
+                value_encoding,
+            })
+        });
     }
 
-    block_content_ids
-        .into_iter()
-        .map(|block_content_id| {
+    tag_encodings
+}
+
+#[cfg(test)]
+mod tests {
+    use noodles_sam::alignment::record::data::field::Tag;
+
+    use super::*;
+    use crate::container::compression_header::preservation_map::tag_sets::Key;
+
+    #[test]
+    fn test_build_tag_encodings() {
+        let keys = [
+            Key::new(Tag::new(b'x', b'a'), Type::Int8),
+            Key::new(Tag::new(b'x', b'b'), Type::Int16),
+            Key::new(Tag::new(b'x', b'c'), Type::Int32),
+            Key::new(Tag::new(b'x', b'd'), Type::String),
+        ];
+
+        let tag_sets = vec![keys.to_vec()];
+        let actual = build_tag_encodings(&tag_sets);
+
+        let expected = [
             (
-                block_content_id,
+                block::ContentId::from(keys[0]),
                 Encoding::new(ByteArray::ByteArrayLength {
-                    len_encoding: Encoding::new(Integer::External { block_content_id }),
-                    value_encoding: Encoding::new(Byte::External { block_content_id }),
+                    len_encoding: Encoding::new(Integer::Huffman {
+                        alphabet: vec![1],
+                        bit_lens: vec![0],
+                    }),
+                    value_encoding: Encoding::new(Byte::External {
+                        block_content_id: block::ContentId::from(keys[0]),
+                    }),
                 }),
-            )
-        })
-        .collect()
+            ),
+            (
+                block::ContentId::from(keys[1]),
+                Encoding::new(ByteArray::ByteArrayLength {
+                    len_encoding: Encoding::new(Integer::Huffman {
+                        alphabet: vec![2],
+                        bit_lens: vec![0],
+                    }),
+                    value_encoding: Encoding::new(Byte::External {
+                        block_content_id: block::ContentId::from(keys[1]),
+                    }),
+                }),
+            ),
+            (
+                block::ContentId::from(keys[2]),
+                Encoding::new(ByteArray::ByteArrayLength {
+                    len_encoding: Encoding::new(Integer::Huffman {
+                        alphabet: vec![4],
+                        bit_lens: vec![0],
+                    }),
+                    value_encoding: Encoding::new(Byte::External {
+                        block_content_id: block::ContentId::from(keys[2]),
+                    }),
+                }),
+            ),
+            (
+                block::ContentId::from(keys[3]),
+                Encoding::new(ByteArray::ByteArrayLength {
+                    len_encoding: Encoding::new(Integer::External {
+                        block_content_id: block::ContentId::from(keys[3]),
+                    }),
+                    value_encoding: Encoding::new(Byte::External {
+                        block_content_id: block::ContentId::from(keys[3]),
+                    }),
+                }),
+            ),
+        ]
+        .into_iter()
+        .collect();
+
+        assert_eq!(actual, expected);
+    }
 }

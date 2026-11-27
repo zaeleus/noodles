@@ -32,7 +32,7 @@ where
 pub(super) fn build_compression_header(ctx: &Context, records: &[Record]) -> CompressionHeader {
     let preservation_map = build_preservation_map(ctx, records);
     let data_series_encodings = build_data_series_encodings(&preservation_map, records);
-    let tag_encodings = build_tag_encodings(records);
+    let tag_encodings = build_tag_encodings(preservation_map.tag_sets());
 
     CompressionHeader {
         preservation_map,
