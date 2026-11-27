@@ -35,18 +35,24 @@ fn encode(tag_sets: &TagSets) -> Vec<u8> {
 pub(super) fn build_tag_sets(records: &[Record]) -> TagSets {
     use crate::container::compression_header::preservation_map::tag_sets::Key;
 
-    let mut tag_sets = Vec::new();
+    let mut tag_sets: TagSets = Vec::new();
 
     for record in records {
-        let set = record
-            .data
-            .iter()
-            .map(|(tag, value)| Key::new(*tag, value.ty()))
-            .collect();
+        let has_tag_set = tag_sets.iter().any(|set| {
+            set.len() == record.data.len()
+                && set
+                    .iter()
+                    .zip(&record.data)
+                    .all(|(key, (tag, value))| *key == Key::new(*tag, value.ty()))
+        });
 
-        if tag_sets.iter().any(|s| s == &set) {
-            continue;
-        } else {
+        if !has_tag_set {
+            let set = record
+                .data
+                .iter()
+                .map(|(tag, value)| Key::new(*tag, value.ty()))
+                .collect();
+
             tag_sets.push(set);
         }
     }
@@ -87,5 +93,41 @@ mod tests {
         assert_eq!(buf, expected);
 
         Ok(())
+    }
+
+    #[test]
+    fn test_build_tag_sets() {
+        use noodles_sam::alignment::record_buf::data::field::Value;
+
+        let records = [
+            Record::default(),
+            Record {
+                data: vec![(Tag::ALIGNMENT_HIT_COUNT, Value::Int8(1))],
+                ..Default::default()
+            },
+            Record {
+                data: vec![(Tag::ALIGNMENT_HIT_COUNT, Value::Int8(2))],
+                ..Default::default()
+            },
+            Record {
+                data: vec![
+                    (Tag::ALIGNMENT_HIT_COUNT, Value::Int8(1)),
+                    (Tag::COMMENT, Value::from("ndls")),
+                ],
+                ..Default::default()
+            },
+        ];
+
+        let actual = build_tag_sets(&records);
+        let expected = vec![
+            vec![],
+            vec![Key::new(Tag::ALIGNMENT_HIT_COUNT, Type::Int8)],
+            vec![
+                Key::new(Tag::ALIGNMENT_HIT_COUNT, Type::Int8),
+                Key::new(Tag::COMMENT, Type::String),
+            ],
+        ];
+
+        assert_eq!(actual, expected);
     }
 }
