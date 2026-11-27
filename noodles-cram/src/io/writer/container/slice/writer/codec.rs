@@ -1,12 +1,10 @@
-#![allow(dead_code)]
-
 mod byte;
 mod byte_array;
 mod integer;
 
 use std::io;
 
-use self::{byte::Byte, integer::Integer};
+pub(super) use self::{byte::Byte, byte_array::ByteArray, integer::Integer};
 use super::WriteRecordError;
 use crate::container::{block, compression_header::data_series_encodings::DataSeries};
 

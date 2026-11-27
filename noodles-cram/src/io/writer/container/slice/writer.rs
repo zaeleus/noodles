@@ -1,4 +1,5 @@
 mod codec;
+mod data_series_encodings;
 mod external_data_writers;
 
 use std::{error, fmt, io};
@@ -7,6 +8,7 @@ use bstr::BStr;
 use noodles_core::Position;
 use noodles_sam as sam;
 
+use self::data_series_encodings::DataSeriesEncodings;
 pub use self::external_data_writers::ExternalDataWriters;
 use crate::{
     container::{
@@ -51,6 +53,7 @@ pub struct Writer<'a> {
     external_data_writers: &'a mut ExternalDataWriters,
     reference_sequence_context: ReferenceSequenceContext,
     prev_alignment_start: Option<Position>,
+    data_series_encodings: DataSeriesEncodings,
     resolved_tag_sets: Vec<Vec<(tag_sets::Key, &'a Encoding<ByteArray>)>>,
 }
 
@@ -66,6 +69,11 @@ impl<'a> Writer<'a> {
             _ => None,
         };
 
+        let data_series_encodings = DataSeriesEncodings::resolve(
+            compression_header.data_series_encodings(),
+            external_data_writers,
+        );
+
         let resolved_tag_sets = resolve_tag_sets(compression_header)?;
 
         Ok(Self {
@@ -74,6 +82,7 @@ impl<'a> Writer<'a> {
             external_data_writers,
             reference_sequence_context,
             prev_alignment_start: initial_alignment_start,
+            data_series_encodings,
             resolved_tag_sets,
         })
     }
@@ -102,21 +111,21 @@ impl<'a> Writer<'a> {
     fn write_bam_flags(&mut self, bam_flags: sam::alignment::record::Flags) -> io::Result<()> {
         let n = i32::from(u16::from(bam_flags));
 
-        self.compression_header
-            .data_series_encodings()
-            .bam_flags()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::BamFlags))?
-            .encode(self.core_data_writer, self.external_data_writers, n)
+        self.data_series_encodings.bam_flags.encode(
+            self.core_data_writer,
+            self.external_data_writers,
+            n,
+        )
     }
 
     fn write_cram_flags(&mut self, flags: Flags) -> io::Result<()> {
         let n = i32::from(u8::from(flags));
 
-        self.compression_header
-            .data_series_encodings()
-            .cram_flags()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::CramFlags))?
-            .encode(self.core_data_writer, self.external_data_writers, n)
+        self.data_series_encodings.cram_flags.encode(
+            self.core_data_writer,
+            self.external_data_writers,
+            n,
+        )
     }
 
     fn write_positions(&mut self, record: &Record) -> io::Result<()> {
@@ -143,22 +152,22 @@ impl<'a> Writer<'a> {
             UNMAPPED
         };
 
-        self.compression_header
-            .data_series_encodings()
-            .reference_sequence_ids()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::ReferenceSequenceIds))?
-            .encode(self.core_data_writer, self.external_data_writers, n)
+        self.data_series_encodings.reference_sequence_ids.encode(
+            self.core_data_writer,
+            self.external_data_writers,
+            n,
+        )
     }
 
     fn write_read_length(&mut self, read_length: usize) -> io::Result<()> {
         let n = i32::try_from(read_length)
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
 
-        self.compression_header
-            .data_series_encodings()
-            .read_lengths()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::ReadLengths))?
-            .encode(self.core_data_writer, self.external_data_writers, n)
+        self.data_series_encodings.read_lengths.encode(
+            self.core_data_writer,
+            self.external_data_writers,
+            n,
+        )
     }
 
     fn write_alignment_start(&mut self, alignment_start: Option<Position>) -> io::Result<()> {
@@ -193,15 +202,11 @@ impl<'a> Writer<'a> {
             MISSING
         };
 
-        self.compression_header
-            .data_series_encodings()
-            .alignment_starts()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::AlignmentStarts))?
-            .encode(
-                self.core_data_writer,
-                self.external_data_writers,
-                alignment_start_or_delta,
-            )
+        self.data_series_encodings.alignment_starts.encode(
+            self.core_data_writer,
+            self.external_data_writers,
+            alignment_start_or_delta,
+        )
     }
 
     fn write_read_group_id(&mut self, read_group_id: Option<usize>) -> io::Result<()> {
@@ -214,11 +219,11 @@ impl<'a> Writer<'a> {
             MISSING
         };
 
-        self.compression_header
-            .data_series_encodings()
-            .read_group_ids()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::ReadGroupIds))?
-            .encode(self.core_data_writer, self.external_data_writers, n)
+        self.data_series_encodings.read_group_ids.encode(
+            self.core_data_writer,
+            self.external_data_writers,
+            n,
+        )
     }
 
     fn write_names(&mut self, record: &Record) -> io::Result<()> {
@@ -237,11 +242,11 @@ impl<'a> Writer<'a> {
 
         let buf = name.map(|s| s.as_ref()).unwrap_or(MISSING);
 
-        self.compression_header
-            .data_series_encodings()
-            .names()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::Names))?
-            .encode(self.core_data_writer, self.external_data_writers, buf)
+        self.data_series_encodings.names.encode(
+            self.core_data_writer,
+            self.external_data_writers,
+            buf,
+        )
     }
 
     fn write_mate(&mut self, record: &Record) -> io::Result<()> {
@@ -268,11 +273,11 @@ impl<'a> Writer<'a> {
     fn write_mate_flags(&mut self, mate_flags: MateFlags) -> io::Result<()> {
         let n = i32::from(u8::from(mate_flags));
 
-        self.compression_header
-            .data_series_encodings()
-            .mate_flags()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::MateFlags))?
-            .encode(self.core_data_writer, self.external_data_writers, n)
+        self.data_series_encodings.mate_flags.encode(
+            self.core_data_writer,
+            self.external_data_writers,
+            n,
+        )
     }
 
     fn write_mate_reference_sequence_id(
@@ -287,12 +292,8 @@ impl<'a> Writer<'a> {
             UNMAPPED
         };
 
-        self.compression_header
-            .data_series_encodings()
-            .mate_reference_sequence_ids()
-            .ok_or_else(|| {
-                missing_data_series_encoding_error(DataSeries::MateReferenceSequenceIds)
-            })?
+        self.data_series_encodings
+            .mate_reference_sequence_ids
             .encode(self.core_data_writer, self.external_data_writers, n)
     }
 
@@ -309,34 +310,30 @@ impl<'a> Writer<'a> {
             MISSING
         };
 
-        self.compression_header
-            .data_series_encodings()
-            .mate_alignment_starts()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::MateAlignmentStarts))?
-            .encode(self.core_data_writer, self.external_data_writers, n)
+        self.data_series_encodings.mate_alignment_starts.encode(
+            self.core_data_writer,
+            self.external_data_writers,
+            n,
+        )
     }
 
     fn write_template_length(&mut self, template_length: i32) -> io::Result<()> {
-        self.compression_header
-            .data_series_encodings()
-            .template_lengths()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::TemplateLengths))?
-            .encode(
-                self.core_data_writer,
-                self.external_data_writers,
-                template_length,
-            )
+        self.data_series_encodings.template_lengths.encode(
+            self.core_data_writer,
+            self.external_data_writers,
+            template_length,
+        )
     }
 
     fn write_mate_distance(&mut self, mate_distance: usize) -> io::Result<()> {
         let n = i32::try_from(mate_distance)
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
 
-        self.compression_header
-            .data_series_encodings()
-            .mate_distances()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::MateDistances))?
-            .encode(self.core_data_writer, self.external_data_writers, n)
+        self.data_series_encodings.mate_distances.encode(
+            self.core_data_writer,
+            self.external_data_writers,
+            n,
+        )
     }
 
     fn write_data(&mut self, record: &Record) -> io::Result<()> {
@@ -378,11 +375,11 @@ impl<'a> Writer<'a> {
         let n = i32::try_from(tag_set_id)
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
 
-        self.compression_header
-            .data_series_encodings()
-            .tag_set_ids()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::TagSetIds))?
-            .encode(self.core_data_writer, self.external_data_writers, n)
+        self.data_series_encodings.tag_set_ids.encode(
+            self.core_data_writer,
+            self.external_data_writers,
+            n,
+        )
     }
 
     fn write_mapped_read(&mut self, record: &Record) -> io::Result<()> {
@@ -409,11 +406,11 @@ impl<'a> Writer<'a> {
         let n = i32::try_from(feature_count)
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
 
-        self.compression_header
-            .data_series_encodings()
-            .feature_counts()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::FeatureCounts))?
-            .encode(self.core_data_writer, self.external_data_writers, n)
+        self.data_series_encodings.feature_counts.encode(
+            self.core_data_writer,
+            self.external_data_writers,
+            n,
+        )
     }
 
     fn write_feature(&mut self, feature: &Feature, position: usize) -> io::Result<()> {
@@ -454,38 +451,34 @@ impl<'a> Writer<'a> {
     }
 
     fn write_feature_code(&mut self, code: u8) -> io::Result<()> {
-        self.compression_header
-            .data_series_encodings()
-            .feature_codes()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::FeatureCodes))?
-            .encode(self.core_data_writer, self.external_data_writers, code)
+        self.data_series_encodings.feature_codes.encode(
+            self.core_data_writer,
+            self.external_data_writers,
+            code,
+        )
     }
 
     fn write_feature_position_delta(&mut self, delta: usize) -> io::Result<()> {
         let n = i32::try_from(delta).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
 
-        self.compression_header
-            .data_series_encodings()
-            .feature_position_deltas()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::FeaturePositionDeltas))?
-            .encode(self.core_data_writer, self.external_data_writers, n)
+        self.data_series_encodings.feature_position_deltas.encode(
+            self.core_data_writer,
+            self.external_data_writers,
+            n,
+        )
     }
 
     fn write_stretches_of_bases(&mut self, bases: &[u8]) -> io::Result<()> {
-        self.compression_header
-            .data_series_encodings()
-            .stretches_of_bases()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::StretchesOfBases))?
-            .encode(self.core_data_writer, self.external_data_writers, bases)
+        self.data_series_encodings.stretches_of_bases.encode(
+            self.core_data_writer,
+            self.external_data_writers,
+            bases,
+        )
     }
 
     fn write_stretches_of_quality_scores(&mut self, quality_scores: &[u8]) -> io::Result<()> {
-        self.compression_header
-            .data_series_encodings()
-            .stretches_of_quality_scores()
-            .ok_or_else(|| {
-                missing_data_series_encoding_error(DataSeries::StretchesOfQualityScores)
-            })?
+        self.data_series_encodings
+            .stretches_of_quality_scores
             .encode(
                 self.core_data_writer,
                 self.external_data_writers,
@@ -494,23 +487,19 @@ impl<'a> Writer<'a> {
     }
 
     fn write_base(&mut self, base: u8) -> io::Result<()> {
-        self.compression_header
-            .data_series_encodings()
-            .bases()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::Bases))?
-            .encode(self.core_data_writer, self.external_data_writers, base)
+        self.data_series_encodings.bases.encode(
+            self.core_data_writer,
+            self.external_data_writers,
+            base,
+        )
     }
 
     fn write_quality_score(&mut self, quality_score: u8) -> io::Result<()> {
-        self.compression_header
-            .data_series_encodings()
-            .quality_scores()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::QualityScores))?
-            .encode(
-                self.core_data_writer,
-                self.external_data_writers,
-                quality_score,
-            )
+        self.data_series_encodings.quality_scores.encode(
+            self.core_data_writer,
+            self.external_data_writers,
+            quality_score,
+        )
     }
 
     fn write_base_substitution_code(
@@ -524,67 +513,67 @@ impl<'a> Writer<'a> {
             .substitution_matrix()
             .find(reference_base, read_base);
 
-        self.compression_header
-            .data_series_encodings()
-            .base_substitution_codes()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::BaseSubstitutionCodes))?
-            .encode(self.core_data_writer, self.external_data_writers, code)
+        self.data_series_encodings.base_substitution_codes.encode(
+            self.core_data_writer,
+            self.external_data_writers,
+            code,
+        )
     }
 
     fn write_insertion_bases(&mut self, bases: &[u8]) -> io::Result<()> {
-        self.compression_header
-            .data_series_encodings()
-            .insertion_bases()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::InsertionBases))?
-            .encode(self.core_data_writer, self.external_data_writers, bases)
+        self.data_series_encodings.insertion_bases.encode(
+            self.core_data_writer,
+            self.external_data_writers,
+            bases,
+        )
     }
 
     fn write_deletion_length(&mut self, len: usize) -> io::Result<()> {
         let n = i32::try_from(len).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
 
-        self.compression_header
-            .data_series_encodings()
-            .deletion_lengths()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::DeletionLengths))?
-            .encode(self.core_data_writer, self.external_data_writers, n)
+        self.data_series_encodings.deletion_lengths.encode(
+            self.core_data_writer,
+            self.external_data_writers,
+            n,
+        )
     }
 
     fn write_reference_skip_length(&mut self, len: usize) -> io::Result<()> {
         let n = i32::try_from(len).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
 
-        self.compression_header
-            .data_series_encodings()
-            .reference_skip_lengths()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::ReferenceSkipLengths))?
-            .encode(self.core_data_writer, self.external_data_writers, n)
+        self.data_series_encodings.reference_skip_lengths.encode(
+            self.core_data_writer,
+            self.external_data_writers,
+            n,
+        )
     }
 
     fn write_soft_clip(&mut self, bases: &[u8]) -> io::Result<()> {
-        self.compression_header
-            .data_series_encodings()
-            .soft_clip_bases()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::SoftClipBases))?
-            .encode(self.core_data_writer, self.external_data_writers, bases)
+        self.data_series_encodings.soft_clip_bases.encode(
+            self.core_data_writer,
+            self.external_data_writers,
+            bases,
+        )
     }
 
     fn write_padding_length(&mut self, len: usize) -> io::Result<()> {
         let n = i32::try_from(len).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
 
-        self.compression_header
-            .data_series_encodings()
-            .padding_lengths()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::PaddingLengths))?
-            .encode(self.core_data_writer, self.external_data_writers, n)
+        self.data_series_encodings.padding_lengths.encode(
+            self.core_data_writer,
+            self.external_data_writers,
+            n,
+        )
     }
 
     fn write_hard_clip_length(&mut self, len: usize) -> io::Result<()> {
         let n = i32::try_from(len).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
 
-        self.compression_header
-            .data_series_encodings()
-            .hard_clip_lengths()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::HardClipLengths))?
-            .encode(self.core_data_writer, self.external_data_writers, n)
+        self.data_series_encodings.hard_clip_lengths.encode(
+            self.core_data_writer,
+            self.external_data_writers,
+            n,
+        )
     }
 
     fn write_mapping_quality(
@@ -595,11 +584,11 @@ impl<'a> Writer<'a> {
 
         let n = i32::from(mapping_quality.map(u8::from).unwrap_or(MISSING));
 
-        self.compression_header
-            .data_series_encodings()
-            .mapping_qualities()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::MappingQualities))?
-            .encode(self.core_data_writer, self.external_data_writers, n)
+        self.data_series_encodings.mapping_qualities.encode(
+            self.core_data_writer,
+            self.external_data_writers,
+            n,
+        )
     }
 
     fn write_unmapped_read(&mut self, record: &Record) -> io::Result<()> {
@@ -613,25 +602,19 @@ impl<'a> Writer<'a> {
     }
 
     fn write_sequence(&mut self, sequence: &[u8]) -> io::Result<()> {
-        self.compression_header
-            .data_series_encodings()
-            .bases()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::Bases))?
-            .get()
-            .encode_extend(self.core_data_writer, self.external_data_writers, sequence)
+        self.data_series_encodings.bases.encode_extend(
+            self.core_data_writer,
+            self.external_data_writers,
+            sequence,
+        )
     }
 
     fn write_quality_scores(&mut self, quality_scores: &[u8]) -> io::Result<()> {
-        self.compression_header
-            .data_series_encodings()
-            .quality_scores()
-            .ok_or_else(|| missing_data_series_encoding_error(DataSeries::QualityScores))?
-            .get()
-            .encode_extend(
-                self.core_data_writer,
-                self.external_data_writers,
-                quality_scores,
-            )
+        self.data_series_encodings.quality_scores.encode_extend(
+            self.core_data_writer,
+            self.external_data_writers,
+            quality_scores,
+        )
     }
 }
 
@@ -662,11 +645,4 @@ fn resolve_tag_sets(
                 .collect()
         })
         .collect()
-}
-
-fn missing_data_series_encoding_error(data_series: DataSeries) -> io::Error {
-    io::Error::new(
-        io::ErrorKind::InvalidData,
-        WriteRecordError::MissingDataSeriesEncoding(data_series),
-    )
 }
