@@ -1,6 +1,6 @@
 use std::io;
 
-use super::{order_0, read_states, state_cumulative_frequency, state_renormalize};
+use super::{Symbols, read_states, state_cumulative_frequency, state_renormalize};
 use crate::{
     codecs::rans_4x8::{ALPHABET_SIZE, LOWER_BOUND, STATE_COUNT},
     io::reader::num::{read_itf8_as, read_u8},
@@ -164,10 +164,7 @@ fn read_frequencies(src: &mut &[u8], frequencies: &mut Frequencies) -> io::Resul
     Ok(())
 }
 
-fn fill_tables(
-    frequencies: &mut Frequencies,
-    cumulative_frequencies_symbols_table: &mut order_0::CumulativeFrequenciesSymbolsTable,
-) {
+fn fill_tables(frequencies: &mut Frequencies, symbols: &mut Symbols) {
     let mut cumulative_frequency = 0;
 
     for (sym, entry) in frequencies.iter_mut().enumerate() {
@@ -176,7 +173,7 @@ fn fill_tables(
         if entry.frequency != 0 {
             let next_cumulative_frequency = cumulative_frequency + usize::from(entry.frequency);
             let range = cumulative_frequency..next_cumulative_frequency;
-            let dst = &mut cumulative_frequencies_symbols_table[range];
+            let dst = &mut symbols[range];
             dst.fill(sym as u8);
             cumulative_frequency = next_cumulative_frequency;
         }
@@ -358,8 +355,8 @@ mod tests {
             cumulative_frequency: 0,
         };
 
-        let mut cumulative_frequencies_symbols_table = [0; 4096];
-        fill_tables(&mut frequencies, &mut cumulative_frequencies_symbols_table);
+        let mut symbols = [0; 4096];
+        fill_tables(&mut frequencies, &mut symbols);
 
         let mut expected = [0; ALPHABET_SIZE];
         expected[..usize::from(b'b')].fill(0);

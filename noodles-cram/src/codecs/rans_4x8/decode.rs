@@ -8,6 +8,8 @@ use self::header::read_header;
 use super::{LOWER_BOUND, Order, STATE_COUNT};
 use crate::io::reader::num::read_u32_le;
 
+type Symbols = [u8; 4096];
+
 pub fn decode(mut src: &[u8]) -> io::Result<Vec<u8>> {
     let (order, _, uncompressed_size) = read_header(&mut src)?;
 

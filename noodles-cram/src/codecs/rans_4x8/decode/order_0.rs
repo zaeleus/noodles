@@ -1,12 +1,10 @@
 use std::io;
 
-use super::{read_states, state_cumulative_frequency, state_renormalize};
+use super::{Symbols, read_states, state_cumulative_frequency, state_renormalize};
 use crate::{
     codecs::rans_4x8::{LOWER_BOUND, STATE_COUNT},
     io::reader::num::{read_itf8_as, read_u8},
 };
-
-pub(super) type CumulativeFrequenciesSymbolsTable = [u8; 4096];
 
 #[derive(Clone, Copy, Default)]
 struct Entry {
@@ -17,14 +15,10 @@ struct Entry {
 type Entries = [Entry; 4096];
 
 pub fn decode(mut src: &[u8], dst: &mut [u8]) -> io::Result<()> {
-    let mut cumulative_frequencies_symbols_table = [0; 4096];
+    let mut symbols = [0; 4096];
     let mut entries = [Entry::default(); 4096];
 
-    read_tables(
-        &mut src,
-        &mut cumulative_frequencies_symbols_table,
-        &mut entries,
-    )?;
+    read_tables(&mut src, &mut symbols, &mut entries)?;
 
     let mut states = read_states(&mut src)?;
     let (chunks, remainder) = dst.as_chunks_mut::<STATE_COUNT>();
@@ -49,7 +43,7 @@ pub fn decode(mut src: &[u8], dst: &mut [u8]) -> io::Result<()> {
         src = &src[n..];
 
         for (d, i) in chunk.iter_mut().zip(indices) {
-            *d = cumulative_frequencies_symbols_table[i];
+            *d = symbols[i];
         }
     }
 
@@ -58,7 +52,7 @@ pub fn decode(mut src: &[u8], dst: &mut [u8]) -> io::Result<()> {
             let f = state_cumulative_frequency(*state);
             let i = usize::from(f);
 
-            let sym = cumulative_frequencies_symbols_table[i];
+            let sym = symbols[i];
             *d = sym;
 
             let entry = entries[i];
@@ -70,11 +64,7 @@ pub fn decode(mut src: &[u8], dst: &mut [u8]) -> io::Result<()> {
     Ok(())
 }
 
-fn read_tables(
-    src: &mut &[u8],
-    symbols: &mut CumulativeFrequenciesSymbolsTable,
-    entries: &mut Entries,
-) -> io::Result<()> {
+fn read_tables(src: &mut &[u8], symbols: &mut Symbols, entries: &mut Entries) -> io::Result<()> {
     const NUL: u8 = 0x00;
 
     let mut sym = read_u8(src)?;
@@ -127,7 +117,7 @@ fn fill_symbol(
     sym: u8,
     frequency: u16,
     cumulative_frequency: &mut usize,
-    symbols: &mut CumulativeFrequenciesSymbolsTable,
+    symbols: &mut Symbols,
     entries: &mut Entries,
 ) -> io::Result<()> {
     if frequency == 0 {
