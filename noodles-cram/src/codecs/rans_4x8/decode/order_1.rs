@@ -5,11 +5,19 @@ use super::{
 };
 use crate::{
     codecs::rans_4x8::{ALPHABET_SIZE, STATE_COUNT},
-    io::reader::num::read_u8,
+    io::reader::num::{read_itf8_as, read_u8},
 };
 
+#[derive(Clone, Copy, Default)]
+struct Frequency {
+    frequency: u16,
+    cumulative_frequency: u16,
+}
+
+type Frequencies = [Frequency; ALPHABET_SIZE]; // (F, C)
+
 struct Context {
-    frequencies: order_0::Frequencies,
+    frequencies: Frequencies,
     symbols: [u8; 4096],
 }
 
@@ -113,21 +121,53 @@ fn read_context(
 
         // TODO: Use `Vec::push_mut` when MSRV >= 1.95.0.
         contexts.push(Context {
-            frequencies: [order_0::Frequency::default(); ALPHABET_SIZE],
+            frequencies: [Frequency::default(); ALPHABET_SIZE],
             symbols: [0; 4096],
         });
 
         contexts.last_mut().unwrap()
     };
 
-    order_0::read_frequencies(src, &mut ctx.frequencies)?;
+    read_frequencies(src, &mut ctx.frequencies)?;
     fill_tables(&mut ctx.frequencies, &mut ctx.symbols);
 
     Ok(())
 }
 
+fn read_frequencies(src: &mut &[u8], frequencies: &mut Frequencies) -> io::Result<()> {
+    const NUL: u8 = 0x00;
+
+    let mut sym = read_u8(src)?;
+    let mut prev_sym = sym;
+
+    loop {
+        let f = read_itf8_as(src)?;
+        frequencies[usize::from(sym)].frequency = f;
+
+        sym = read_u8(src)?;
+
+        if sym == NUL {
+            break;
+        }
+
+        if sym - 1 == prev_sym {
+            let len = read_u8(src)?;
+
+            for _ in 0..len {
+                let f = read_itf8_as(src)?;
+                frequencies[usize::from(sym)].frequency = f;
+                sym += 1;
+            }
+        }
+
+        prev_sym = sym;
+    }
+
+    Ok(())
+}
+
 fn fill_tables(
-    frequencies: &mut order_0::Frequencies,
+    frequencies: &mut Frequencies,
     cumulative_frequencies_symbols_table: &mut order_0::CumulativeFrequenciesSymbolsTable,
 ) {
     let mut cumulative_frequency = 0;
@@ -162,7 +202,7 @@ fn state_step(s: u32, f: u16, g: u16) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{order_0::Frequency, *};
+    use super::*;
 
     #[test]
     fn test_read_contexts() -> io::Result<()> {
@@ -226,6 +266,35 @@ mod tests {
         expected[usize::from(b'r')][usize::from(b'a')] = 8;
 
         assert_eq!(frequencies, expected);
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_read_frequencies() -> io::Result<()> {
+        let src = [
+            b'a', // symbol = 'a'
+            0x05, // frequencies['a'] = 5
+            b'b', // symbol = 'b'
+            0x02, // run length = 2
+            0x02, // frequencies['b'] = 2
+            0x01, // frequencies['c'] = 1
+            0x01, // frequencies['d'] = 1
+            b'r', // symbol = 'r'
+            0x02, // frequencies['r'] = 2
+            0x00, // EOF
+        ];
+
+        let mut expected = [0; ALPHABET_SIZE];
+        expected[usize::from(b'a')] = 5;
+        expected[usize::from(b'b')] = 2;
+        expected[usize::from(b'c')] = 1;
+        expected[usize::from(b'd')] = 1;
+        expected[usize::from(b'r')] = 2;
+
+        let mut frequencies = [Frequency::default(); ALPHABET_SIZE];
+        read_frequencies(&mut &src[..], &mut frequencies)?;
+        assert_eq!(frequencies.map(|e| e.frequency), expected);
 
         Ok(())
     }
