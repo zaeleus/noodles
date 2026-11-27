@@ -46,37 +46,50 @@ where
 }
 
 pub(super) fn build_tag_encodings(tag_sets: &TagSets) -> TagEncodings {
+    const TAB: u8 = b'\t';
+
     let mut tag_encodings = TagEncodings::new();
 
     for &key in tag_sets.iter().flatten() {
         let block_content_id = block::ContentId::from(key);
 
-        tag_encodings.entry(block_content_id).or_insert_with(|| {
-            let len_encoding = match key.ty() {
-                Type::Character | Type::Int8 | Type::UInt8 => Encoding::new(Integer::Huffman {
-                    alphabet: vec![1],
-                    bit_lens: vec![0],
-                }),
-                Type::Int16 | Type::UInt16 => Encoding::new(Integer::Huffman {
-                    alphabet: vec![2],
-                    bit_lens: vec![0],
-                }),
-                Type::Int32 | Type::UInt32 | Type::Float => Encoding::new(Integer::Huffman {
-                    alphabet: vec![4],
-                    bit_lens: vec![0],
-                }),
-                Type::String | Type::Hex | Type::Array => {
-                    Encoding::new(Integer::External { block_content_id })
+        tag_encodings
+            .entry(block_content_id)
+            .or_insert_with(|| match key.ty() {
+                Type::Character | Type::Int8 | Type::UInt8 => {
+                    Encoding::new(ByteArray::ByteArrayLength {
+                        len_encoding: Encoding::new(Integer::Huffman {
+                            alphabet: vec![1],
+                            bit_lens: vec![0],
+                        }),
+                        value_encoding: Encoding::new(Byte::External { block_content_id }),
+                    })
                 }
-            };
-
-            let value_encoding = Encoding::new(Byte::External { block_content_id });
-
-            Encoding::new(ByteArray::ByteArrayLength {
-                len_encoding,
-                value_encoding,
-            })
-        });
+                Type::Int16 | Type::UInt16 => Encoding::new(ByteArray::ByteArrayLength {
+                    len_encoding: Encoding::new(Integer::Huffman {
+                        alphabet: vec![2],
+                        bit_lens: vec![0],
+                    }),
+                    value_encoding: Encoding::new(Byte::External { block_content_id }),
+                }),
+                Type::Int32 | Type::UInt32 | Type::Float => {
+                    Encoding::new(ByteArray::ByteArrayLength {
+                        len_encoding: Encoding::new(Integer::Huffman {
+                            alphabet: vec![4],
+                            bit_lens: vec![0],
+                        }),
+                        value_encoding: Encoding::new(Byte::External { block_content_id }),
+                    })
+                }
+                Type::String | Type::Hex => Encoding::new(ByteArray::ByteArrayStop {
+                    stop_byte: TAB,
+                    block_content_id,
+                }),
+                Type::Array => Encoding::new(ByteArray::ByteArrayLength {
+                    len_encoding: Encoding::new(Integer::External { block_content_id }),
+                    value_encoding: Encoding::new(Byte::External { block_content_id }),
+                }),
+            });
     }
 
     tag_encodings
@@ -96,6 +109,7 @@ mod tests {
             Key::new(Tag::new(b'x', b'b'), Type::Int16),
             Key::new(Tag::new(b'x', b'c'), Type::Int32),
             Key::new(Tag::new(b'x', b'd'), Type::String),
+            Key::new(Tag::new(b'x', b'e'), Type::Array),
         ];
 
         let tag_sets = vec![keys.to_vec()];
@@ -140,12 +154,19 @@ mod tests {
             ),
             (
                 block::ContentId::from(keys[3]),
+                Encoding::new(ByteArray::ByteArrayStop {
+                    stop_byte: b'\t',
+                    block_content_id: block::ContentId::from(keys[3]),
+                }),
+            ),
+            (
+                block::ContentId::from(keys[4]),
                 Encoding::new(ByteArray::ByteArrayLength {
                     len_encoding: Encoding::new(Integer::External {
-                        block_content_id: block::ContentId::from(keys[3]),
+                        block_content_id: block::ContentId::from(keys[4]),
                     }),
                     value_encoding: Encoding::new(Byte::External {
-                        block_content_id: block::ContentId::from(keys[3]),
+                        block_content_id: block::ContentId::from(keys[4]),
                     }),
                 }),
             ),
