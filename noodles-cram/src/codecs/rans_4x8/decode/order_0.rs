@@ -94,23 +94,23 @@ fn read_tables(src: &mut &[u8], symbols: &mut Symbols, entries: &mut Entries) ->
         prev_sym = sym;
     }
 
-    if cumulative_frequency == 4095 {
-        let (last_symbol, last_entry) = (symbols[4094], entries[4094]);
+    match cumulative_frequency {
+        4095 => {
+            symbols[4095] = symbols[4094];
 
-        symbols[4095] = last_symbol;
+            entries[4095] = Entry {
+                frequency: entries[4094].frequency,
+                offset: entries[4094].offset + 1,
+            };
 
-        entries[4095] = Entry {
-            frequency: last_entry.frequency,
-            offset: last_entry.offset + 1,
-        };
-    } else if cumulative_frequency != 4096 {
-        return Err(io::Error::new(
+            Ok(())
+        }
+        4096 => Ok(()),
+        _ => Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "invalid frequency table",
-        ));
+        )),
     }
-
-    Ok(())
 }
 
 fn fill_symbol(

@@ -163,16 +163,17 @@ fn read_tables(src: &mut &[u8], symbols: &mut Symbols, entries: &mut Entries) ->
         prev_sym = sym;
     }
 
-    if cumulative_frequency == 4095 {
-        symbols[4095] = symbols[4094];
-    } else if cumulative_frequency != 4096 {
-        return Err(io::Error::new(
+    match cumulative_frequency {
+        4095 => {
+            symbols[4095] = symbols[4094];
+            Ok(())
+        }
+        4096 => Ok(()),
+        _ => Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "invalid frequency table",
-        ));
+        )),
     }
-
-    Ok(())
 }
 
 fn fill_symbol(
