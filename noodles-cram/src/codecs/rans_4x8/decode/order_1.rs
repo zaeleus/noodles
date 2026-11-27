@@ -126,21 +126,23 @@ fn read_context(
         contexts.last_mut().unwrap()
     };
 
-    read_frequencies(src, &mut ctx.frequencies)?;
-    fill_tables(&mut ctx.frequencies, &mut ctx.symbols)?;
-
-    Ok(())
+    read_tables(src, &mut ctx.frequencies, &mut ctx.symbols)
 }
 
-fn read_frequencies(src: &mut &[u8], frequencies: &mut Frequencies) -> io::Result<()> {
+fn read_tables(
+    src: &mut &[u8],
+    frequencies: &mut Frequencies,
+    symbols: &mut Symbols,
+) -> io::Result<()> {
     const NUL: u8 = 0x00;
 
     let mut sym = read_u8(src)?;
     let mut prev_sym = sym;
+    let mut cumulative_frequency = 0;
 
     loop {
         let f = read_itf8_as(src)?;
-        frequencies[usize::from(sym)].frequency = f;
+        fill_symbol(sym, f, &mut cumulative_frequency, frequencies, symbols)?;
 
         sym = read_u8(src)?;
 
@@ -153,30 +155,12 @@ fn read_frequencies(src: &mut &[u8], frequencies: &mut Frequencies) -> io::Resul
 
             for _ in 0..len {
                 let f = read_itf8_as(src)?;
-                frequencies[usize::from(sym)].frequency = f;
+                fill_symbol(sym, f, &mut cumulative_frequency, frequencies, symbols)?;
                 sym += 1;
             }
         }
 
         prev_sym = sym;
-    }
-
-    Ok(())
-}
-
-fn fill_tables(frequencies: &mut Frequencies, symbols: &mut Symbols) -> io::Result<()> {
-    let mut cumulative_frequency = 0;
-
-    for sym in 0..frequencies.len() {
-        let f = frequencies[sym].frequency;
-
-        fill_symbol(
-            sym as u8,
-            f,
-            &mut cumulative_frequency,
-            frequencies,
-            symbols,
-        )?;
     }
 
     if cumulative_frequency == 4095 {
@@ -330,70 +314,44 @@ mod tests {
     }
 
     #[test]
-    fn test_read_frequencies() -> io::Result<()> {
+    fn test_read_tables() -> io::Result<()> {
         let src = [
             b'a', // symbol = 'a'
-            0x05, // frequencies['a'] = 5
+            0x87, 0x47, // frequencies['a'] = 1863
             b'b', // symbol = 'b'
             0x02, // run length = 2
-            0x02, // frequencies['b'] = 2
-            0x01, // frequencies['c'] = 1
-            0x01, // frequencies['d'] = 1
+            0x82, 0xe8, // frequencies['b'] = 744
+            0x81, 0x74, // frequencies['c'] = 372
+            0x81, 0x74, // frequencies['d'] = 372
             b'r', // symbol = 'r'
-            0x02, // frequencies['r'] = 2
+            0x82, 0xe8, // frequencies['r'] = 744
             0x00, // EOF
         ];
 
-        let mut expected = [0; ALPHABET_SIZE];
-        expected[usize::from(b'a')] = 5;
-        expected[usize::from(b'b')] = 2;
-        expected[usize::from(b'c')] = 1;
-        expected[usize::from(b'd')] = 1;
-        expected[usize::from(b'r')] = 2;
-
         let mut frequencies = [Frequency::default(); ALPHABET_SIZE];
-        read_frequencies(&mut &src[..], &mut frequencies)?;
-        assert_eq!(frequencies.map(|e| e.frequency), expected);
-
-        Ok(())
-    }
-
-    #[test]
-    fn test_fill_tables() -> io::Result<()> {
-        let mut frequencies = [Frequency::default(); ALPHABET_SIZE];
-        frequencies[usize::from(b'a')] = Frequency {
-            frequency: 1863,
-            cumulative_frequency: 0,
-        };
-        frequencies[usize::from(b'b')] = Frequency {
-            frequency: 744,
-            cumulative_frequency: 0,
-        };
-        frequencies[usize::from(b'c')] = Frequency {
-            frequency: 372,
-            cumulative_frequency: 0,
-        };
-        frequencies[usize::from(b'd')] = Frequency {
-            frequency: 372,
-            cumulative_frequency: 0,
-        };
-        frequencies[usize::from(b'r')] = Frequency {
-            frequency: 744,
-            cumulative_frequency: 0,
-        };
-
         let mut symbols = [0; 4096];
-        fill_tables(&mut frequencies, &mut symbols)?;
+        read_tables(&mut &src[..], &mut frequencies, &mut symbols)?;
 
-        let mut expected = [0; ALPHABET_SIZE];
-        expected[..usize::from(b'b')].fill(0);
-        expected[usize::from(b'b')..usize::from(b'c')].fill(1863);
-        expected[usize::from(b'c')..usize::from(b'd')].fill(2607);
-        expected[usize::from(b'd')..usize::from(b'e')].fill(2979);
-        expected[usize::from(b'e')..usize::from(b's')].fill(3351);
-        expected[usize::from(b's')..].fill(4095);
+        let mut expected_frequencies = [(0, 0); ALPHABET_SIZE];
+        expected_frequencies[usize::from(b'a')] = (1863, 0);
+        expected_frequencies[usize::from(b'b')] = (744, 1863);
+        expected_frequencies[usize::from(b'c')] = (372, 2607);
+        expected_frequencies[usize::from(b'd')] = (372, 2979);
+        expected_frequencies[usize::from(b'r')] = (744, 3351);
 
-        assert_eq!(frequencies.map(|e| e.cumulative_frequency), expected);
+        assert_eq!(
+            frequencies.map(|e| (e.frequency, e.cumulative_frequency)),
+            expected_frequencies,
+        );
+
+        let mut expected_symbols = [0; 4096];
+        expected_symbols[0..1863].fill(b'a');
+        expected_symbols[1863..2607].fill(b'b');
+        expected_symbols[2607..2979].fill(b'c');
+        expected_symbols[2979..3351].fill(b'd');
+        expected_symbols[3351..4096].fill(b'r');
+
+        assert_eq!(symbols, expected_symbols);
 
         Ok(())
     }
