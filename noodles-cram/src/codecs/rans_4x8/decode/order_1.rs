@@ -187,6 +187,10 @@ fn fill_tables(frequencies: &mut Frequencies, symbols: &mut Symbols) -> io::Resu
         }
     }
 
+    if cumulative_frequency == 4095 {
+        symbols[4095] = symbols[4094];
+    }
+
     Ok(())
 }
 
