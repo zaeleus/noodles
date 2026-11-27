@@ -1,5 +1,5 @@
 mod header;
-pub mod records;
+pub mod writer;
 
 use std::{collections::HashMap, io};
 
@@ -9,7 +9,7 @@ use noodles_fasta as fasta;
 use noodles_sam as sam;
 
 pub use self::header::write_header;
-use self::records::ExternalDataWriters;
+use self::writer::{ExternalDataWriters, Writer};
 use crate::{
     calculate_normalized_sequence_digest,
     codecs::Encoder,
@@ -290,7 +290,7 @@ fn write_records(
         external_data_writers.insert(*block_content_id, Vec::new());
     }
 
-    let mut writer = records::Writer::new(
+    let mut writer = Writer::new(
         compression_header,
         &mut core_data_writer,
         &mut external_data_writers,

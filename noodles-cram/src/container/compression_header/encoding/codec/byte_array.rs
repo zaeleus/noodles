@@ -11,7 +11,7 @@ use crate::{
             },
         },
     },
-    io::{BitWriter, writer::container::slice::records::ExternalDataWriters},
+    io::{BitWriter, writer::container::slice::writer::ExternalDataWriters},
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]

@@ -5,7 +5,7 @@ mod integer;
 use std::io;
 
 pub use self::{byte::Byte, byte_array::ByteArray, integer::Integer};
-use crate::io::{BitWriter, writer::container::slice::records::ExternalDataWriters};
+use crate::io::{BitWriter, writer::container::slice::writer::ExternalDataWriters};
 
 pub trait Encode<'en> {
     type Value;

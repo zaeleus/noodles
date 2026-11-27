@@ -6,7 +6,7 @@ pub use self::kind::Kind;
 use std::io;
 
 use self::codec::Encode;
-use crate::io::{BitWriter, writer::container::slice::records::ExternalDataWriters};
+use crate::io::{BitWriter, writer::container::slice::writer::ExternalDataWriters};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Encoding<C>(C);

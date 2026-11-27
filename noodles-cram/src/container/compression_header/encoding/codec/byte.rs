@@ -2,7 +2,7 @@ use std::io;
 
 use crate::{
     container::{block, compression_header::encoding::Encode},
-    io::{BitWriter, writer::container::slice::records::ExternalDataWriters},
+    io::{BitWriter, writer::container::slice::writer::ExternalDataWriters},
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]

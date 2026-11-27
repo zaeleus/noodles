@@ -4,7 +4,7 @@ use crate::{
     container::{block, compression_header::encoding::Encode},
     io::{
         BitWriter,
-        writer::{container::slice::records::ExternalDataWriters, num::write_itf8},
+        writer::{container::slice::writer::ExternalDataWriters, num::write_itf8},
     },
 };
 
