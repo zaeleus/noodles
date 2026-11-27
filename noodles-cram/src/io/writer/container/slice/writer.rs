@@ -329,17 +329,17 @@ impl<'a> Writer<'a> {
     fn write_data(&mut self, record: &Record) -> io::Result<()> {
         use noodles_bam::record::codec::encoder::data::field::write_value;
 
-        let tag_set: Vec<_> = record
-            .data
-            .iter()
-            .map(|(tag, value)| tag_sets::Key::new(*tag, value.ty()))
-            .collect();
-
         let tag_set_id = self
             .preservation_map
             .tag_sets()
             .iter()
-            .position(|set| **set == tag_set)
+            .position(|set| {
+                set.len() == record.data.len()
+                    && set
+                        .iter()
+                        .zip(&record.data)
+                        .all(|(key, (tag, value))| *key == tag_sets::Key::new(*tag, value.ty()))
+            })
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing tag set"))?;
 
         self.write_tag_set_id(tag_set_id)?;
