@@ -1,4 +1,5 @@
 mod codec;
+mod data;
 mod data_series_encodings;
 mod external_data_writers;
 
@@ -53,7 +54,7 @@ pub struct Writer<'a> {
     reference_sequence_context: ReferenceSequenceContext,
     prev_alignment_start: Option<Position>,
     data_series_encodings: DataSeriesEncodings,
-    resolved_tag_sets: Vec<Vec<codec::ByteArray>>,
+    resolved_tag_sets: Vec<Vec<data::Field>>,
 }
 
 impl<'a> Writer<'a> {
@@ -327,8 +328,6 @@ impl<'a> Writer<'a> {
     }
 
     fn write_data(&mut self, record: &Record) -> io::Result<()> {
-        use noodles_bam::record::codec::encoder::data::field::write_value;
-
         let tag_set_id = self
             .preservation_map
             .tag_sets()
@@ -349,12 +348,8 @@ impl<'a> Writer<'a> {
             .get(tag_set_id)
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "invalid tag set"))?;
 
-        let mut buf = Vec::new();
-
-        for (encoding, (_, value)) in tag_set.iter().zip(&record.data) {
-            write_value(&mut buf, &value.into())?;
-            encoding.encode(self.core_data_writer, self.external_data_writers, &buf)?;
-            buf.clear();
+        for (field, (_, value)) in tag_set.iter().zip(&record.data) {
+            field.encode(self.core_data_writer, self.external_data_writers, value)?;
         }
 
         Ok(())
@@ -609,7 +604,7 @@ impl<'a> Writer<'a> {
 fn resolve_tag_sets(
     compression_header: &CompressionHeader,
     external_data_writers: &ExternalDataWriters,
-) -> io::Result<Vec<Vec<codec::ByteArray>>> {
+) -> io::Result<Vec<Vec<data::Field>>> {
     compression_header
         .preservation_map()
         .tag_sets()
@@ -628,10 +623,7 @@ fn resolve_tag_sets(
                             )
                         })?;
 
-                    Ok(codec::ByteArray::from_codec(
-                        encoding.get(),
-                        external_data_writers,
-                    ))
+                    Ok(data::Field::resolve(encoding, external_data_writers))
                 })
                 .collect()
         })
