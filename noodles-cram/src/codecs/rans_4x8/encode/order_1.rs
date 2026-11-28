@@ -25,7 +25,7 @@ pub fn encode(src: &[u8]) -> io::Result<Vec<u8>> {
 
     let (alphabet, raw_frequencies) = build_raw_frequencies(src);
     let frequencies = normalize_frequencies(&alphabet, &raw_frequencies);
-    let symbols = build_symbols(&frequencies);
+    let symbols = build_symbols(&alphabet, &frequencies);
 
     let mut buf = Vec::new();
     let mut states = [LOWER_BOUND; STATE_COUNT];
@@ -188,8 +188,16 @@ fn normalize_frequencies(alphabet: &Alphabet, raw_frequencies: &RawFrequencies) 
     frequencies
 }
 
-fn build_symbols(frequencies: &Frequencies) -> Symbols {
-    frequencies.iter().map(order_0::build_symbols).collect()
+fn build_symbols(alphabet: &Alphabet, frequencies: &Frequencies) -> Symbols {
+    let mut symbols = vec![[Symbol::default(); ALPHABET_SIZE]; ALPHABET_SIZE];
+
+    for ((has_context, f), symbol) in alphabet.iter().zip(frequencies).zip(&mut symbols) {
+        if *has_context {
+            *symbol = order_0::build_symbols(f);
+        }
+    }
+
+    symbols
 }
 
 fn split_chunks(buf: &[u8]) -> [&[u8]; 5] {
