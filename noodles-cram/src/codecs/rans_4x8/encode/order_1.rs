@@ -41,30 +41,23 @@ pub fn encode(src: &[u8]) -> io::Result<Vec<u8>> {
         states[3] = symbol.step(states[3]);
     }
 
+    let chunks = [chunk_0, chunk_1, chunk_2, chunk_3];
+
     // SAFETY: Each chunk is nonempty because `src.len() >= STATE_COUNT`.
-    let (s0, c0) = chunk_0.split_last().unwrap();
-    let (s1, c1) = chunk_1.split_last().unwrap();
-    let (s2, c2) = chunk_2.split_last().unwrap();
-    let (s3, c3) = chunk_3.split_last().unwrap();
-
-    let mut next_syms = [*s0, *s1, *s2, *s3];
-
-    let syms_rev = c0
-        .iter()
-        .rev()
-        .zip(c1.iter().rev())
-        .zip(c2.iter().rev())
-        .zip(c3.iter().rev());
+    let n = chunk_0.len() - 1;
+    let mut next_syms = chunks.map(|chunk| usize::from(chunk[n]));
 
     let mut len = buf.len();
     buf.resize(len + chunk_0.len() * 8, 0);
 
-    for (((&s0, &s1), &s2), &s3) in syms_rev {
+    for i in (0..n).rev() {
+        let curr_syms = chunks.map(|chunk| usize::from(chunk[i]));
+
         let syms = [
-            &symbols[usize::from(s0)][usize::from(next_syms[0])],
-            &symbols[usize::from(s1)][usize::from(next_syms[1])],
-            &symbols[usize::from(s2)][usize::from(next_syms[2])],
-            &symbols[usize::from(s3)][usize::from(next_syms[3])],
+            &symbols[curr_syms[0]][next_syms[0]],
+            &symbols[curr_syms[1]][next_syms[1]],
+            &symbols[curr_syms[2]][next_syms[2]],
+            &symbols[curr_syms[3]][next_syms[3]],
         ];
 
         // SAFETY: `len + 8 <= buf.len()`.
@@ -75,10 +68,10 @@ pub fn encode(src: &[u8]) -> io::Result<Vec<u8>> {
             *state = sym.step(*state);
         }
 
-        next_syms = [s0, s1, s2, s3];
+        next_syms = curr_syms;
     }
 
-    let syms = next_syms.map(|sym| &symbols[usize::from(NUL)][usize::from(sym)]);
+    let syms = next_syms.map(|sym| &symbols[usize::from(NUL)][sym]);
 
     // SAFETY: `len + 8 <= buf.len()`.
     let chunk_dst = buf[len..].first_chunk_mut().unwrap();
