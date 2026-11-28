@@ -20,9 +20,9 @@ pub fn encode(src: &[u8]) -> io::Result<Vec<u8>> {
 
     for (i, &sym) in src.iter().enumerate().rev() {
         let state = &mut states[i % STATE_COUNT];
-        let j = usize::from(sym);
-        *state = state_renormalize(*state, frequencies[j], &mut buf)?;
-        *state = symbols[j].step(*state);
+        let symbol = symbols[usize::from(sym)];
+        *state = state_renormalize(*state, symbol.upper_bound(), &mut buf)?;
+        *state = symbol.step(*state);
     }
 
     let mut dst = vec![0; header::SIZE];

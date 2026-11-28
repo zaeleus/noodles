@@ -1,9 +1,10 @@
-use crate::codecs::rans_4x8::NORMALIZATION_BITS;
+use crate::codecs::rans_4x8::{LOWER_BOUND, NORMALIZATION_BITS};
 
 const SCALE: u32 = 1 << NORMALIZATION_BITS;
 
 #[derive(Clone, Copy, Default)]
 pub(super) struct Symbol {
+    upper_bound: u32,
     reciprocal_frequency: u32,
     bias: u16,
     complement_frequency: u16,
@@ -13,6 +14,7 @@ pub(super) struct Symbol {
 impl Symbol {
     pub(super) fn new(frequency: u16, cumulative_frequency: u16) -> Self {
         let f = u32::from(frequency);
+        let upper_bound = (LOWER_BOUND >> 4) * f;
         let complement_frequency = (SCALE - f) as u16;
 
         let (reciprocal_frequency, reciprocal_shift, bias) = if frequency == 1 {
@@ -28,11 +30,16 @@ impl Symbol {
         };
 
         Self {
+            upper_bound,
             reciprocal_frequency,
             bias,
             complement_frequency,
             reciprocal_shift,
         }
+    }
+
+    pub(super) fn upper_bound(&self) -> u32 {
+        self.upper_bound
     }
 
     pub(super) fn step(&self, s: u32) -> u32 {
@@ -46,7 +53,6 @@ impl Symbol {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::codecs::rans_4x8::LOWER_BOUND;
 
     #[test]
     fn test_step() {
@@ -59,7 +65,7 @@ mod tests {
 
         for f in 1..(SCALE as u16) {
             let sym = Symbol::new(f, cumulative_frequency);
-            let upper_bound = (LOWER_BOUND >> 4) * u32::from(f);
+            let upper_bound = sym.upper_bound();
 
             for s in [upper_bound >> 8, upper_bound - 1] {
                 assert_eq!(sym.step(s), state_step(s, f, cumulative_frequency));

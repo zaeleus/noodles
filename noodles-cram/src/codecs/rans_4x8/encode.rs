@@ -6,7 +6,7 @@ mod symbol;
 use std::io::{self, Write};
 
 use self::{header::write_header, symbol::Symbol};
-use super::{LOWER_BOUND, Order, STATE_COUNT};
+use super::{Order, STATE_COUNT};
 use crate::io::writer::num::{write_u8, write_u32_le};
 
 pub fn encode(order: Order, src: &[u8]) -> io::Result<Vec<u8>> {
@@ -28,11 +28,11 @@ where
     Ok(())
 }
 
-fn state_renormalize<W>(mut s: u32, f: u16, writer: &mut W) -> io::Result<u32>
+fn state_renormalize<W>(mut s: u32, upper_bound: u32, writer: &mut W) -> io::Result<u32>
 where
     W: Write,
 {
-    while s >= (LOWER_BOUND >> 4) * u32::from(f) {
+    while s >= upper_bound {
         let b = (s & 0xff) as u8;
         write_u8(writer, b)?;
         s >>= 8;
