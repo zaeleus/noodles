@@ -11,6 +11,7 @@ use crate::io::writer::num::{write_u8, write_u32_le};
 pub fn encode(order: Order, src: &[u8]) -> io::Result<Vec<u8>> {
     match order {
         Order::Zero => order_0::encode(src),
+        Order::One if src.len() < STATE_COUNT => order_0::encode(src),
         Order::One => order_1::encode(src),
     }
 }
