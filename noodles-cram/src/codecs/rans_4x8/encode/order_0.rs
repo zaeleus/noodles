@@ -127,15 +127,12 @@ pub(super) fn normalize_frequencies(raw_frequencies: &RawFrequencies) -> Frequen
 
     let mut normalized_frequencies = [0; ALPHABET_SIZE];
     let mut normalized_sum = 0;
+    let scale = (u64::from(SCALING_FACTOR) << 32).div_ceil(sum);
 
     for (&f, g) in raw_frequencies.iter().zip(&mut normalized_frequencies) {
-        if f == 0 {
-            continue;
-        }
-
-        let normalized_frequency = f * u32::from(SCALING_FACTOR) / sum;
+        let normalized_frequency = ((u64::from(f) * scale) >> 32) as u16;
         // SAFETY: `normalized_frequency <= SCALING_FACTOR`.
-        *g = (normalized_frequency as u16).max(1);
+        *g = normalized_frequency.max(u16::from(f > 0));
 
         normalized_sum += *g;
     }
@@ -149,19 +146,16 @@ pub(super) fn normalize_frequencies(raw_frequencies: &RawFrequencies) -> Frequen
     normalized_frequencies
 }
 
-fn describe_frequencies(raw_frequencies: &[u32]) -> (usize, u32) {
+fn describe_frequencies(raw_frequencies: &[u32]) -> (usize, u64) {
     let mut max = u32::MIN;
-    let mut max_index = 0;
     let mut sum = 0;
 
-    for (i, &f) in raw_frequencies.iter().enumerate() {
-        if f >= max {
-            max = f;
-            max_index = i;
-        }
-
-        sum += f;
+    for &f in raw_frequencies {
+        max = max.max(f);
+        sum += u64::from(f);
     }
+
+    let max_index = raw_frequencies.iter().rposition(|&f| f == max).unwrap_or(0);
 
     (max_index, sum)
 }
