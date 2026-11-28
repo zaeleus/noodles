@@ -1,6 +1,6 @@
 use std::io::{self, Write};
 
-use super::{Symbol, header, state_renormalize, write_header, write_states};
+use super::{Symbol, header, state_renormalize, states_renormalize, write_header, write_states};
 use crate::{
     codecs::rans_4x8::{ALPHABET_SIZE, LOWER_BOUND, Order, STATE_COUNT},
     io::writer::num::{write_itf8, write_u8},
@@ -18,18 +18,34 @@ pub fn encode(src: &[u8]) -> io::Result<Vec<u8>> {
     let mut buf = Vec::new();
     let mut states = [LOWER_BOUND; STATE_COUNT];
 
-    for (i, &sym) in src.iter().enumerate().rev() {
-        let state = &mut states[i % STATE_COUNT];
+    let (chunks, remainder) = src.as_chunks::<STATE_COUNT>();
+
+    for (state, &sym) in states.iter_mut().zip(remainder).rev() {
         let symbol = symbols[usize::from(sym)];
         *state = state_renormalize(*state, symbol.upper_bound(), &mut buf);
         *state = symbol.step(*state);
+    }
+
+    let mut len = buf.len();
+    buf.resize(len + chunks.len() * 8, 0);
+
+    for chunk in chunks.iter().rev() {
+        let syms = chunk.map(|sym| symbols[usize::from(sym)]);
+
+        // SAFETY: `len + 8 <= buf.len()`.
+        let chunk_dst = buf[len..].first_chunk_mut().unwrap();
+        len += states_renormalize(&mut states, syms.map(|s| s.upper_bound()), chunk_dst);
+
+        for (state, sym) in states.iter_mut().zip(syms) {
+            *state = sym.step(*state);
+        }
     }
 
     let mut dst = vec![0; header::SIZE];
 
     write_frequencies(&mut dst, &frequencies)?;
     write_states(&mut dst, &states)?;
-    dst.extend(buf.iter().rev());
+    dst.extend(buf[..len].iter().rev());
 
     let compressed_size = dst[header::SIZE..].len();
     // SAFETY: `dst.len() >= header::SIZE`.

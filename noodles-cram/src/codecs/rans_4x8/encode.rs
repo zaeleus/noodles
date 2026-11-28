@@ -28,6 +28,29 @@ where
     Ok(())
 }
 
+fn states_renormalize(
+    states: &mut [u32; STATE_COUNT],
+    upper_bounds: [u32; STATE_COUNT],
+    dst: &mut [u8; 8],
+) -> usize {
+    let mut i = 0;
+
+    for (state, upper_bound) in states.iter_mut().rev().zip(upper_bounds.into_iter().rev()) {
+        dst[i] = *state as u8;
+        let n = usize::from(*state >= upper_bound);
+        *state >>= n * 8;
+        i += n;
+
+        if *state >= upper_bound {
+            dst[i] = *state as u8;
+            *state >>= 8;
+            i += 1;
+        }
+    }
+
+    i
+}
+
 fn state_renormalize(mut s: u32, upper_bound: u32, dst: &mut Vec<u8>) -> u32 {
     while s >= upper_bound {
         let b = (s & 0xff) as u8;
