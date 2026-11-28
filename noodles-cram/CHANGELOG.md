@@ -17,6 +17,9 @@
 
 ### Fixed
 
+  * cram/io/writer/container/slice: Fix block uncompressed size when using
+    fqzcomp.
+
   * cram/io/writer/record/convert: Filter read group from data ([#440]).
 
   * cram/io/writer/record/convert: Fix read base quality score position when
