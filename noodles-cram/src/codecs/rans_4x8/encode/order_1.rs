@@ -11,7 +11,8 @@ use crate::{
 const CONTEXT_SIZE: usize = 2;
 const NUL: u8 = 0x00;
 
-type RawFrequencies = [[u32; ALPHABET_SIZE]; ALPHABET_SIZE];
+type Alphabet = [bool; ALPHABET_SIZE];
+type RawFrequencies = Vec<[u32; ALPHABET_SIZE]>;
 type Frequencies = [[u16; ALPHABET_SIZE]; ALPHABET_SIZE]; // F
 type Symbols = Vec<[Symbol; ALPHABET_SIZE]>;
 
@@ -22,7 +23,7 @@ pub fn encode(src: &[u8]) -> io::Result<Vec<u8>> {
         return Err(io::Error::from(io::ErrorKind::InvalidInput));
     }
 
-    let raw_frequencies = build_raw_frequencies(src);
+    let (alphabet, raw_frequencies) = build_raw_frequencies(src);
     let frequencies = normalize_frequencies(&raw_frequencies);
     let symbols = build_symbols(&frequencies);
 
@@ -89,7 +90,7 @@ pub fn encode(src: &[u8]) -> io::Result<Vec<u8>> {
 
     let mut dst = vec![0; header::SIZE];
 
-    write_frequencies(&mut dst, &frequencies)?;
+    write_frequencies(&mut dst, &alphabet, &frequencies)?;
     write_states(&mut dst, &states)?;
     dst.extend(buf[..len].iter().rev());
 
@@ -101,12 +102,14 @@ pub fn encode(src: &[u8]) -> io::Result<Vec<u8>> {
     Ok(dst)
 }
 
-fn write_frequencies<W>(writer: &mut W, frequencies: &Frequencies) -> io::Result<()>
+fn write_frequencies<W>(
+    writer: &mut W,
+    alphabet: &Alphabet,
+    frequencies: &Frequencies,
+) -> io::Result<()>
 where
     W: Write,
 {
-    let alphabet = build_alphabet(frequencies);
-
     let mut iter = alphabet.iter().zip(frequencies).enumerate();
     let mut prev_sym = None;
 
@@ -149,18 +152,9 @@ where
     Ok(())
 }
 
-fn build_alphabet(frequencies: &Frequencies) -> [bool; ALPHABET_SIZE] {
+fn build_raw_frequencies(src: &[u8]) -> (Alphabet, RawFrequencies) {
     let mut alphabet = [false; ALPHABET_SIZE];
-
-    for (a, fs) in alphabet.iter_mut().zip(frequencies) {
-        *a = fs.iter().any(|&g| g > 0);
-    }
-
-    alphabet
-}
-
-fn build_raw_frequencies(src: &[u8]) -> RawFrequencies {
-    let mut frequencies = [[0; ALPHABET_SIZE]; ALPHABET_SIZE];
+    let mut frequencies = vec![[0; ALPHABET_SIZE]; ALPHABET_SIZE];
 
     // § 2.1.2 "Frequency table: Order-1 encoding": "We use the ASCII value (`\0`) as the starting
     // context for each interleaved rANS state..."
@@ -169,15 +163,17 @@ fn build_raw_frequencies(src: &[u8]) -> RawFrequencies {
     for chunk in src.chunks_exact(chunk_size).take(STATE_COUNT) {
         // SAFETY: `chunk.len() > 0`.
         let (i, j) = (usize::from(NUL), usize::from(chunk[0]));
+        alphabet[i] = true;
         frequencies[i][j] += 1;
     }
 
     for syms in src.windows(CONTEXT_SIZE) {
         let (i, j) = (usize::from(syms[0]), usize::from(syms[1]));
+        alphabet[i] = true;
         frequencies[i][j] += 1;
     }
 
-    frequencies
+    (alphabet, frequencies)
 }
 
 fn normalize_frequencies(raw_frequencies: &RawFrequencies) -> Frequencies {
@@ -216,6 +212,14 @@ mod tests {
     fn test_write_frequencies() -> io::Result<()> {
         // § 2.1.2 "Frequency table: Order-1 encoding" (563e8ab 2025-04-07):
         // "abracadabraabracadabraabracadabraabracadabrad".
+        let mut alphabet = [false; ALPHABET_SIZE];
+        alphabet[usize::from(NUL)] = true;
+        alphabet[usize::from(b'a')] = true;
+        alphabet[usize::from(b'b')] = true;
+        alphabet[usize::from(b'c')] = true;
+        alphabet[usize::from(b'd')] = true;
+        alphabet[usize::from(b'r')] = true;
+
         let mut frequencies = [[0; ALPHABET_SIZE]; ALPHABET_SIZE];
         frequencies[usize::from(NUL)][usize::from(b'a')] = 4;
         frequencies[usize::from(b'a')][usize::from(b'a')] = 3;
@@ -228,7 +232,7 @@ mod tests {
         frequencies[usize::from(b'r')][usize::from(b'a')] = 8;
 
         let mut dst = Vec::new();
-        write_frequencies(&mut dst, &frequencies)?;
+        write_frequencies(&mut dst, &alphabet, &frequencies)?;
 
         let expected = [
             0x00, // symbols[0] = '\0' {
@@ -270,61 +274,66 @@ mod tests {
     }
 
     #[test]
-    fn test_build_alphabet() {
-        // § 2.1.2 "Frequency table: Order-1 encoding" (563e8ab 2025-04-07)
-        let src = b"abracadabraabracadabraabracadabraabracadabrad";
-        let frequencies = build_raw_frequencies(src);
-        let frequencies = normalize_frequencies(&frequencies);
-
-        let mut expected = [false; ALPHABET_SIZE];
-        expected[usize::from(NUL)] = true;
-        expected[usize::from(b'a')] = true;
-        expected[usize::from(b'b')] = true;
-        expected[usize::from(b'c')] = true;
-        expected[usize::from(b'd')] = true;
-        expected[usize::from(b'r')] = true;
-
-        assert_eq!(build_alphabet(&frequencies), expected);
-
-        let src = b"noodles";
-        let frequencies = build_raw_frequencies(src);
-        let frequencies = normalize_frequencies(&frequencies);
-
-        let mut expected = [false; ALPHABET_SIZE];
-        expected[usize::from(NUL)] = true;
-        expected[usize::from(b'n')] = true;
-        expected[usize::from(b'o')] = true;
-        expected[usize::from(b'd')] = true;
-        expected[usize::from(b'l')] = true;
-        expected[usize::from(b'e')] = true;
-
-        assert_eq!(build_alphabet(&frequencies), expected);
-    }
-
-    #[test]
     fn test_build_raw_frequencies() {
         // § 2.1.2 "Frequency table: Order-1 encoding" (563e8ab 2025-04-07)
         let src = b"abracadabraabracadabraabracadabraabracadabrad";
 
-        let mut expected = [[0; ALPHABET_SIZE]; ALPHABET_SIZE];
-        expected[usize::from(NUL)][usize::from(b'a')] = 4;
-        expected[usize::from(b'a')][usize::from(b'a')] = 3;
-        expected[usize::from(b'a')][usize::from(b'b')] = 8;
-        expected[usize::from(b'a')][usize::from(b'c')] = 4;
-        expected[usize::from(b'a')][usize::from(b'd')] = 5;
-        expected[usize::from(b'b')][usize::from(b'r')] = 8;
-        expected[usize::from(b'c')][usize::from(b'a')] = 4;
-        expected[usize::from(b'd')][usize::from(b'a')] = 4;
-        expected[usize::from(b'r')][usize::from(b'a')] = 8;
+        let mut expected_alphabet = [false; ALPHABET_SIZE];
+        expected_alphabet[usize::from(NUL)] = true;
+        expected_alphabet[usize::from(b'a')] = true;
+        expected_alphabet[usize::from(b'b')] = true;
+        expected_alphabet[usize::from(b'c')] = true;
+        expected_alphabet[usize::from(b'd')] = true;
+        expected_alphabet[usize::from(b'r')] = true;
 
-        assert_eq!(build_raw_frequencies(src), expected);
+        let mut expected_frequencies = vec![[0; ALPHABET_SIZE]; ALPHABET_SIZE];
+        expected_frequencies[usize::from(NUL)][usize::from(b'a')] = 4;
+        expected_frequencies[usize::from(b'a')][usize::from(b'a')] = 3;
+        expected_frequencies[usize::from(b'a')][usize::from(b'b')] = 8;
+        expected_frequencies[usize::from(b'a')][usize::from(b'c')] = 4;
+        expected_frequencies[usize::from(b'a')][usize::from(b'd')] = 5;
+        expected_frequencies[usize::from(b'b')][usize::from(b'r')] = 8;
+        expected_frequencies[usize::from(b'c')][usize::from(b'a')] = 4;
+        expected_frequencies[usize::from(b'd')][usize::from(b'a')] = 4;
+        expected_frequencies[usize::from(b'r')][usize::from(b'a')] = 8;
+
+        assert_eq!(
+            build_raw_frequencies(src),
+            (expected_alphabet, expected_frequencies)
+        );
+
+        let src = b"noodles";
+
+        let mut expected_alphabet = [false; ALPHABET_SIZE];
+        expected_alphabet[usize::from(NUL)] = true;
+        expected_alphabet[usize::from(b'n')] = true;
+        expected_alphabet[usize::from(b'o')] = true;
+        expected_alphabet[usize::from(b'd')] = true;
+        expected_alphabet[usize::from(b'l')] = true;
+        expected_alphabet[usize::from(b'e')] = true;
+
+        let mut expected_frequencies = vec![[0; ALPHABET_SIZE]; ALPHABET_SIZE];
+        expected_frequencies[usize::from(NUL)][usize::from(b'd')] = 1;
+        expected_frequencies[usize::from(NUL)][usize::from(b'n')] = 1;
+        expected_frequencies[usize::from(NUL)][usize::from(b'o')] = 2;
+        expected_frequencies[usize::from(b'd')][usize::from(b'l')] = 1;
+        expected_frequencies[usize::from(b'e')][usize::from(b's')] = 1;
+        expected_frequencies[usize::from(b'l')][usize::from(b'e')] = 1;
+        expected_frequencies[usize::from(b'n')][usize::from(b'o')] = 1;
+        expected_frequencies[usize::from(b'o')][usize::from(b'd')] = 1;
+        expected_frequencies[usize::from(b'o')][usize::from(b'o')] = 1;
+
+        assert_eq!(
+            build_raw_frequencies(src),
+            (expected_alphabet, expected_frequencies)
+        );
     }
 
     #[test]
     fn test_normalize_frequencies() {
         // § 2.1.2 "Frequency table: Order-1 encoding" (563e8ab 2025-04-07)
         let src = b"abracadabraabracadabraabracadabraabracadabrad";
-        let raw_frequencies = build_raw_frequencies(src);
+        let (_, raw_frequencies) = build_raw_frequencies(src);
 
         let mut expected = [[0; ALPHABET_SIZE]; ALPHABET_SIZE];
         expected[usize::from(NUL)][usize::from(b'a')] = 4095;
