@@ -24,7 +24,7 @@ pub fn encode(src: &[u8]) -> io::Result<Vec<u8>> {
     }
 
     let (alphabet, raw_frequencies) = build_raw_frequencies(src);
-    let frequencies = normalize_frequencies(&raw_frequencies);
+    let frequencies = normalize_frequencies(&alphabet, &raw_frequencies);
     let symbols = build_symbols(&frequencies);
 
     let mut buf = Vec::new();
@@ -176,11 +176,13 @@ fn build_raw_frequencies(src: &[u8]) -> (Alphabet, RawFrequencies) {
     (alphabet, frequencies)
 }
 
-fn normalize_frequencies(raw_frequencies: &RawFrequencies) -> Frequencies {
+fn normalize_frequencies(alphabet: &Alphabet, raw_frequencies: &RawFrequencies) -> Frequencies {
     let mut frequencies = [[0; ALPHABET_SIZE]; ALPHABET_SIZE];
 
-    for (f, g) in raw_frequencies.iter().zip(&mut frequencies) {
-        *g = order_0::normalize_frequencies(f);
+    for ((has_context, f), g) in alphabet.iter().zip(raw_frequencies).zip(&mut frequencies) {
+        if *has_context {
+            *g = order_0::normalize_frequencies(f);
+        }
     }
 
     frequencies
@@ -333,7 +335,7 @@ mod tests {
     fn test_normalize_frequencies() {
         // § 2.1.2 "Frequency table: Order-1 encoding" (563e8ab 2025-04-07)
         let src = b"abracadabraabracadabraabracadabraabracadabrad";
-        let (_, raw_frequencies) = build_raw_frequencies(src);
+        let (alphabet, raw_frequencies) = build_raw_frequencies(src);
 
         let mut expected = [[0; ALPHABET_SIZE]; ALPHABET_SIZE];
         expected[usize::from(NUL)][usize::from(b'a')] = 4095;
@@ -346,7 +348,7 @@ mod tests {
         expected[usize::from(b'd')][usize::from(b'a')] = 4095;
         expected[usize::from(b'r')][usize::from(b'a')] = 4095;
 
-        assert_eq!(normalize_frequencies(&raw_frequencies), expected);
+        assert_eq!(normalize_frequencies(&alphabet, &raw_frequencies), expected);
     }
 
     #[test]
