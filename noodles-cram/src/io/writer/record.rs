@@ -21,6 +21,7 @@ pub struct Record {
     pub(crate) reference_sequence_id: Option<usize>,
     pub(crate) read_length: usize,
     pub(crate) alignment_start: Option<Position>,
+    pub(crate) alignment_span_delta: isize,
     pub(crate) read_group_id: Option<usize>,
     pub(crate) name: Option<BString>,
     pub(crate) mate_flags: MateFlags,
@@ -42,7 +43,10 @@ impl Record {
             return None;
         }
 
-        let span = calculate_alignment_span(self.read_length, &self.features);
+        let span = self
+            .read_length
+            .checked_add_signed(self.alignment_span_delta)
+            .expect("invalid alignment span");
 
         if span == 0 { None } else { Some(span) }
     }
@@ -57,17 +61,4 @@ impl Record {
                 None => Some(start),
             })
     }
-}
-
-fn calculate_alignment_span(read_length: usize, features: &[Feature]) -> usize {
-    features
-        .iter()
-        .fold(read_length, |span, feature| match feature {
-            Feature::Insertion { bases, .. } => span - bases.len(),
-            Feature::InsertBase { .. } => span - 1,
-            Feature::Deletion { len, .. } => span + len,
-            Feature::ReferenceSkip { len, .. } => span + len,
-            Feature::SoftClip { bases, .. } => span - bases.len(),
-            _ => span,
-        })
 }

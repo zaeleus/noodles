@@ -46,29 +46,29 @@ impl Record {
         let reference_sequence_id = record.reference_sequence_id(header).transpose()?;
         let alignment_start = record.alignment_start().transpose()?;
 
-        let features = if let (Some(id), Some(start)) = (reference_sequence_id, alignment_start) {
-            let (reference_sequence_name, _) = header
-                .reference_sequences()
-                .get_index(id)
-                .expect("missing reference sequence ID");
+        let (features, alignment_span_delta) =
+            if let (Some(id), Some(start)) = (reference_sequence_id, alignment_start) {
+                let (reference_sequence_name, _) = header
+                    .reference_sequences()
+                    .get_index(id)
+                    .expect("missing reference sequence ID");
 
-            let reference_sequence = reference_sequence_repository
-                .get(reference_sequence_name)
-                .transpose()?
-                .expect("missing reference sequence");
+                let reference_sequence = reference_sequence_repository
+                    .get(reference_sequence_name)
+                    .transpose()?
+                    .expect("missing reference sequence");
 
-            cigar_to_features(
-                record.cigar().as_ref(),
-                reference_sequence.as_ref(),
-                cram_flags,
-                start,
-                &sequence,
-                &quality_scores,
-            )
-            .map(Some)?
-        } else {
-            None
-        };
+                cigar_to_features(
+                    record.cigar().as_ref(),
+                    reference_sequence.as_ref(),
+                    cram_flags,
+                    start,
+                    &sequence,
+                    &quality_scores,
+                )?
+            } else {
+                (Vec::new(), 0)
+            };
 
         let data = record.data();
         let (data_buf, read_group_name) = get_filtered_data(data.as_ref())?;
@@ -83,6 +83,7 @@ impl Record {
             reference_sequence_id,
             read_length: record.sequence().len(),
             alignment_start,
+            alignment_span_delta,
             read_group_id,
             name: record.name().map(|s| s.into()),
             mate_flags: MateFlags::default(),
@@ -92,7 +93,7 @@ impl Record {
             mate_distance: None,
             tag_set_id: 0,
             data: data_buf,
-            features: features.unwrap_or_default(),
+            features,
             mapping_quality: record.mapping_quality().transpose()?,
             sequence: sequence.into(),
             quality_scores: quality_scores.into(),
@@ -114,7 +115,7 @@ fn cigar_to_features(
     alignment_start: Position,
     sequence: &Sequence,
     quality_scores: &QualityScores,
-) -> io::Result<Vec<Feature>> {
+) -> io::Result<(Vec<Feature>, isize)> {
     use noodles_sam::alignment::record::cigar::op::Kind;
 
     let mut features = Vec::new();
@@ -311,7 +312,14 @@ fn cigar_to_features(
         }
     }
 
-    Ok(features)
+    let reference_len = usize::from(reference_position) - usize::from(alignment_start);
+    let read_len = usize::from(read_position) - usize::from(Position::MIN);
+
+    let alignment_span_delta = isize::try_from(reference_len)
+        .and_then(|n| isize::try_from(read_len).map(|m| n - m))
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+
+    Ok((features, alignment_span_delta))
 }
 
 #[allow(clippy::type_complexity)]
@@ -391,7 +399,7 @@ mod tests {
             position: Position::try_from(1)?,
             quality_score: 45,
         }];
-        assert_eq!(actual, expected);
+        assert_eq!(actual, (expected, 0));
 
         let cigar: Cigar = [Op::new(Kind::Match, 1)].into_iter().collect();
         let sequence = Sequence::from(b"C");
@@ -415,7 +423,7 @@ mod tests {
                 read_base: Base::C,
             },
         ];
-        assert_eq!(actual, expected);
+        assert_eq!(actual, (expected, 0));
 
         let cigar: Cigar = [Op::new(Kind::Match, 2)].into_iter().collect();
         let sequence = Sequence::from(b"AC");
@@ -432,7 +440,7 @@ mod tests {
             position: Position::try_from(1)?,
             quality_scores: vec![45, 35],
         }];
-        assert_eq!(actual, expected);
+        assert_eq!(actual, (expected, 0));
 
         let cigar: Cigar = [Op::new(Kind::Match, 2)].into_iter().collect();
         let sequence = Sequence::from(b"AT");
@@ -456,7 +464,7 @@ mod tests {
                 read_base: Base::T,
             },
         ];
-        assert_eq!(actual, expected);
+        assert_eq!(actual, (expected, 0));
 
         let cigar: Cigar = [Op::new(Kind::Insertion, 1), Op::new(Kind::Match, 1)]
             .into_iter()
@@ -490,7 +498,7 @@ mod tests {
                 read_base: Base::C,
             },
         ];
-        assert_eq!(actual, expected);
+        assert_eq!(actual, (expected, -1));
 
         let cigar: Cigar = [Op::new(Kind::Insertion, 2), Op::new(Kind::Match, 1)]
             .into_iter()
@@ -524,7 +532,7 @@ mod tests {
                 read_base: Base::G,
             },
         ];
-        assert_eq!(actual, expected);
+        assert_eq!(actual, (expected, -2));
 
         let cigar: Cigar = [Op::new(Kind::Deletion, 1), Op::new(Kind::Match, 2)]
             .into_iter()
@@ -559,7 +567,7 @@ mod tests {
                 read_base: Base::C,
             },
         ];
-        assert_eq!(actual, expected);
+        assert_eq!(actual, (expected, 1));
 
         let cigar: Cigar = [Op::new(Kind::Skip, 1), Op::new(Kind::Match, 1)]
             .into_iter()
@@ -589,7 +597,7 @@ mod tests {
                 read_base: Base::A,
             },
         ];
-        assert_eq!(actual, expected);
+        assert_eq!(actual, (expected, 1));
 
         let cigar: Cigar = [Op::new(Kind::SoftClip, 1), Op::new(Kind::Match, 1)]
             .into_iter()
@@ -623,7 +631,7 @@ mod tests {
                 read_base: Base::C,
             },
         ];
-        assert_eq!(actual, expected);
+        assert_eq!(actual, (expected, -1));
 
         let cigar: Cigar = [Op::new(Kind::SoftClip, 2), Op::new(Kind::Match, 1)]
             .into_iter()
@@ -657,7 +665,7 @@ mod tests {
                 read_base: Base::G,
             },
         ];
-        assert_eq!(actual, expected);
+        assert_eq!(actual, (expected, -2));
 
         let cigar: Cigar = [Op::new(Kind::HardClip, 1), Op::new(Kind::Match, 1)]
             .into_iter()
@@ -682,7 +690,7 @@ mod tests {
                 quality_score: 45,
             },
         ];
-        assert_eq!(actual, expected);
+        assert_eq!(actual, (expected, 0));
 
         let cigar: Cigar = [Op::new(Kind::Pad, 1), Op::new(Kind::Match, 1)]
             .into_iter()
@@ -707,7 +715,7 @@ mod tests {
                 quality_score: 45,
             },
         ];
-        assert_eq!(actual, expected);
+        assert_eq!(actual, (expected, 0));
 
         Ok(())
     }
@@ -732,7 +740,7 @@ mod tests {
             &quality_scores,
         )?;
         let expected = vec![];
-        assert_eq!(actual, expected);
+        assert_eq!(actual, (expected, 0));
 
         let cigar: Cigar = [Op::new(Kind::Match, 1)].into_iter().collect();
         let sequence = Sequence::from(b"C");
@@ -750,7 +758,7 @@ mod tests {
             reference_base: Base::A,
             read_base: Base::C,
         }];
-        assert_eq!(actual, expected);
+        assert_eq!(actual, (expected, 0));
 
         let cigar: Cigar = [Op::new(Kind::Match, 2)].into_iter().collect();
         let sequence = Sequence::from(b"AC");
@@ -764,7 +772,7 @@ mod tests {
             &quality_scores,
         )?;
         let expected = vec![];
-        assert_eq!(actual, expected);
+        assert_eq!(actual, (expected, 0));
 
         let cigar: Cigar = [Op::new(Kind::Match, 2)].into_iter().collect();
         let sequence = Sequence::from(b"AT");
@@ -782,7 +790,7 @@ mod tests {
             reference_base: Base::C,
             read_base: Base::T,
         }];
-        assert_eq!(actual, expected);
+        assert_eq!(actual, (expected, 0));
 
         let cigar: Cigar = [Op::new(Kind::Match, 2)].into_iter().collect();
         let sequence = Sequence::from(b"AR");
@@ -800,7 +808,7 @@ mod tests {
             base: b'R',
             quality_score: 35,
         }];
-        assert_eq!(actual, expected);
+        assert_eq!(actual, (expected, 0));
 
         let cigar: Cigar = [Op::new(Kind::Insertion, 1), Op::new(Kind::Match, 1)]
             .into_iter()
@@ -826,7 +834,7 @@ mod tests {
                 read_base: Base::C,
             },
         ];
-        assert_eq!(actual, expected);
+        assert_eq!(actual, (expected, -1));
 
         let cigar: Cigar = [Op::new(Kind::Insertion, 2), Op::new(Kind::Match, 1)]
             .into_iter()
@@ -852,7 +860,7 @@ mod tests {
                 read_base: Base::G,
             },
         ];
-        assert_eq!(actual, expected);
+        assert_eq!(actual, (expected, -2));
 
         let cigar: Cigar = [Op::new(Kind::Deletion, 1), Op::new(Kind::Match, 2)]
             .into_iter()
@@ -883,7 +891,7 @@ mod tests {
                 read_base: Base::C,
             },
         ];
-        assert_eq!(actual, expected);
+        assert_eq!(actual, (expected, 1));
 
         let cigar: Cigar = [Op::new(Kind::Skip, 1), Op::new(Kind::Match, 1)]
             .into_iter()
@@ -909,7 +917,7 @@ mod tests {
                 read_base: Base::A,
             },
         ];
-        assert_eq!(actual, expected);
+        assert_eq!(actual, (expected, 1));
 
         let cigar: Cigar = [Op::new(Kind::SoftClip, 1), Op::new(Kind::Match, 1)]
             .into_iter()
@@ -935,7 +943,7 @@ mod tests {
                 read_base: Base::C,
             },
         ];
-        assert_eq!(actual, expected);
+        assert_eq!(actual, (expected, -1));
 
         let cigar: Cigar = [Op::new(Kind::SoftClip, 2), Op::new(Kind::Match, 1)]
             .into_iter()
@@ -961,7 +969,7 @@ mod tests {
                 read_base: Base::G,
             },
         ];
-        assert_eq!(actual, expected);
+        assert_eq!(actual, (expected, -2));
 
         let cigar: Cigar = [Op::new(Kind::HardClip, 1), Op::new(Kind::Match, 1)]
             .into_iter()
@@ -980,7 +988,7 @@ mod tests {
             position: Position::try_from(1)?,
             len: 1,
         }];
-        assert_eq!(actual, expected);
+        assert_eq!(actual, (expected, 0));
 
         let cigar: Cigar = [Op::new(Kind::Pad, 1), Op::new(Kind::Match, 1)]
             .into_iter()
@@ -999,7 +1007,7 @@ mod tests {
             position: Position::try_from(1)?,
             len: 1,
         }];
-        assert_eq!(actual, expected);
+        assert_eq!(actual, (expected, 0));
 
         Ok(())
     }
