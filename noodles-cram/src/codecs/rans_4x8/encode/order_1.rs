@@ -128,17 +128,17 @@ where
             // SAFETY: `len < ALPHABET_SIZE`.
             write_u8(writer, len as u8)?;
 
-            symbols[sym] = write_context_frequencies(writer, f)?;
+            write_context_frequencies(writer, f, &mut symbols[sym])?;
 
             for (sym, (_, g)) in iter.by_ref().take(len) {
-                symbols[sym] = write_context_frequencies(writer, g)?;
+                write_context_frequencies(writer, g, &mut symbols[sym])?;
                 prev_sym = Some(sym);
             }
 
             continue;
         }
 
-        symbols[sym] = write_context_frequencies(writer, f)?;
+        write_context_frequencies(writer, f, &mut symbols[sym])?;
 
         prev_sym = Some(sym);
     }
@@ -151,13 +151,15 @@ where
 fn write_context_frequencies<W>(
     writer: &mut W,
     raw_frequencies: &[u32; ALPHABET_SIZE],
-) -> io::Result<[Symbol; ALPHABET_SIZE]>
+    symbols: &mut [Symbol; ALPHABET_SIZE],
+) -> io::Result<()>
 where
     W: Write,
 {
     let frequencies = order_0::normalize_frequencies(raw_frequencies);
     order_0::write_frequencies(writer, &frequencies)?;
-    Ok(order_0::build_symbols(&frequencies))
+    order_0::build_symbols(&frequencies, symbols);
+    Ok(())
 }
 
 fn build_raw_frequencies(src: &[u8]) -> (Alphabet, RawFrequencies) {

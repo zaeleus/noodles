@@ -13,7 +13,9 @@ type Symbols = [Symbol; ALPHABET_SIZE];
 pub fn encode(src: &[u8]) -> io::Result<Vec<u8>> {
     let raw_frequencies = build_raw_frequencies(src);
     let frequencies = normalize_frequencies(&raw_frequencies);
-    let symbols = build_symbols(&frequencies);
+
+    let mut symbols = [Symbol::default(); ALPHABET_SIZE];
+    build_symbols(&frequencies, &mut symbols);
 
     let mut buf = Vec::new();
     let mut states = [LOWER_BOUND; STATE_COUNT];
@@ -167,8 +169,7 @@ fn describe_frequencies(raw_frequencies: &[u32]) -> (usize, u64) {
     (max_index, sum)
 }
 
-pub(super) fn build_symbols(frequencies: &Frequencies) -> Symbols {
-    let mut symbols = [Symbol::default(); ALPHABET_SIZE];
+pub(super) fn build_symbols(frequencies: &Frequencies, symbols: &mut Symbols) {
     let mut cumulative_frequency = 0;
 
     for (sym, &f) in symbols.iter_mut().zip(frequencies) {
@@ -177,8 +178,6 @@ pub(super) fn build_symbols(frequencies: &Frequencies) -> Symbols {
             cumulative_frequency += f;
         }
     }
-
-    symbols
 }
 
 #[cfg(test)]
