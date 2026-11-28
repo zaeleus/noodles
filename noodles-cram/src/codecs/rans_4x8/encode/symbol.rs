@@ -1,8 +1,9 @@
 use crate::codecs::rans_4x8::{LOWER_BOUND, NORMALIZATION_BITS};
 
-const SCALE: u32 = 1 << NORMALIZATION_BITS;
+const SCALE: usize = 1 << NORMALIZATION_BITS;
 
-const RECIPROCAL_FREQUENCIES: [u32; 4096] = build_reciprocal_frequencies();
+const RECIPROCAL_FREQUENCIES: [u32; SCALE] = build_reciprocal_frequencies();
+const RECIPROCAL_SHIFTS: [u8; SCALE] = build_reciprocal_shifts();
 
 #[derive(Clone, Copy, Default)]
 pub(super) struct Symbol {
@@ -15,26 +16,23 @@ pub(super) struct Symbol {
 
 impl Symbol {
     pub(super) fn new(frequency: u16, cumulative_frequency: u16) -> Self {
-        let f = u32::from(frequency);
-        let upper_bound = (LOWER_BOUND >> 4) * f;
+        let upper_bound = (LOWER_BOUND >> 4) * u32::from(frequency);
+
+        let f = usize::from(frequency);
         let complement_frequency = (SCALE - f) as u16;
 
-        let (reciprocal_shift, bias) = if frequency == 1 {
-            let bias = cumulative_frequency + (SCALE - 1) as u16;
-            (32, bias)
+        let bias = if frequency == 1 {
+            cumulative_frequency + (SCALE - 1) as u16
         } else {
-            // shift = ceil(log2(f))
-            let shift = u32::BITS - (f - 1).leading_zeros();
-            let reciprocal_shift = (shift - 1 + 32) as u16;
-            (reciprocal_shift, cumulative_frequency)
+            cumulative_frequency
         };
 
         Self {
             upper_bound,
-            reciprocal_frequency: RECIPROCAL_FREQUENCIES[f as usize],
+            reciprocal_frequency: RECIPROCAL_FREQUENCIES[f],
             bias,
             complement_frequency,
-            reciprocal_shift,
+            reciprocal_shift: u16::from(RECIPROCAL_SHIFTS[f]),
         }
     }
 
@@ -50,20 +48,38 @@ impl Symbol {
     }
 }
 
-const fn build_reciprocal_frequencies() -> [u32; 4096] {
-    let mut table = [0; 4096];
+const fn build_reciprocal_frequencies() -> [u32; SCALE] {
+    let mut table = [0; SCALE];
     table[1] = u32::MAX;
 
     let mut f = 2;
 
-    while f < 4096 {
-        // shift = ceil(log2(f))
-        let shift = u32::BITS - ((f as u32) - 1).leading_zeros();
+    while f < SCALE {
+        let shift = ceil_log2(f as u32);
         table[f] = (1u64 << (shift + 31)).div_ceil(f as u64) as u32;
         f += 1;
     }
 
     table
+}
+
+const fn build_reciprocal_shifts() -> [u8; SCALE] {
+    let mut table = [0; SCALE];
+    table[1] = 32;
+
+    let mut f = 2;
+
+    while f < SCALE {
+        let shift = ceil_log2(f as u32);
+        table[f] = (shift - 1 + 32) as u8;
+        f += 1;
+    }
+
+    table
+}
+
+const fn ceil_log2(f: u32) -> u32 {
+    u32::BITS - (f - 1).leading_zeros()
 }
 
 #[cfg(test)]
