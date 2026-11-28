@@ -21,7 +21,7 @@ pub fn encode(src: &[u8]) -> io::Result<Vec<u8>> {
     for (i, &sym) in src.iter().enumerate().rev() {
         let state = &mut states[i % STATE_COUNT];
         let symbol = symbols[usize::from(sym)];
-        *state = state_renormalize(*state, symbol.upper_bound(), &mut buf)?;
+        *state = state_renormalize(*state, symbol.upper_bound(), &mut buf);
         *state = symbol.step(*state);
     }
 

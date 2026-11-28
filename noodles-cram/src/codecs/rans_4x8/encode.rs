@@ -7,7 +7,7 @@ use std::io::{self, Write};
 
 use self::{header::write_header, symbol::Symbol};
 use super::{Order, STATE_COUNT};
-use crate::io::writer::num::{write_u8, write_u32_le};
+use crate::io::writer::num::write_u32_le;
 
 pub fn encode(order: Order, src: &[u8]) -> io::Result<Vec<u8>> {
     match order {
@@ -28,17 +28,14 @@ where
     Ok(())
 }
 
-fn state_renormalize<W>(mut s: u32, upper_bound: u32, writer: &mut W) -> io::Result<u32>
-where
-    W: Write,
-{
+fn state_renormalize(mut s: u32, upper_bound: u32, dst: &mut Vec<u8>) -> u32 {
     while s >= upper_bound {
         let b = (s & 0xff) as u8;
-        write_u8(writer, b)?;
+        dst.push(b);
         s >>= 8;
     }
 
-    Ok(s)
+    s
 }
 
 #[cfg(test)]

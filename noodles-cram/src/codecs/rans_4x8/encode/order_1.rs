@@ -34,7 +34,7 @@ pub fn encode(src: &[u8]) -> io::Result<Vec<u8>> {
     for syms in chunk_4.windows(CONTEXT_SIZE).rev() {
         let (i, j) = (usize::from(syms[0]), usize::from(syms[1]));
         let symbol = symbols[i][j];
-        states[3] = state_renormalize(states[3], symbol.upper_bound(), &mut buf)?;
+        states[3] = state_renormalize(states[3], symbol.upper_bound(), &mut buf);
         states[3] = symbol.step(states[3]);
     }
 
@@ -51,7 +51,7 @@ pub fn encode(src: &[u8]) -> io::Result<Vec<u8>> {
         for (state, syms) in states.iter_mut().rev().zip(windows.iter().rev()) {
             let (i, j) = (usize::from(syms[0]), usize::from(syms[1]));
             let symbol = symbols[i][j];
-            *state = state_renormalize(*state, symbol.upper_bound(), &mut buf)?;
+            *state = state_renormalize(*state, symbol.upper_bound(), &mut buf);
             *state = symbol.step(*state);
         }
     }
@@ -61,7 +61,7 @@ pub fn encode(src: &[u8]) -> io::Result<Vec<u8>> {
     for (state, chunk) in states.iter_mut().rev().zip(chunks.iter().rev()) {
         let (i, j) = (usize::from(NUL), usize::from(chunk[0]));
         let symbol = symbols[i][j];
-        *state = state_renormalize(*state, symbol.upper_bound(), &mut buf)?;
+        *state = state_renormalize(*state, symbol.upper_bound(), &mut buf);
         *state = symbol.step(*state);
     }
 
