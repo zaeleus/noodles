@@ -40,41 +40,21 @@ impl Block {
         encoder: Option<&Encoder>,
         src: &[u8],
     ) -> io::Result<Self> {
-        use crate::codecs::{aac, bzip2, gzip, lzma, name_tokenizer, rans_4x8, rans_nx16};
-
         if src.is_empty() {
             return Ok(Self::empty(content_type, content_id));
         }
 
         let (compression_method, buf) = match encoder {
+            Some(encoder) => {
+                let (compression_method, buf) = encode(encoder, src)?;
+
+                if buf.len() < src.len() {
+                    (compression_method, buf)
+                } else {
+                    (CompressionMethod::None, src.to_vec())
+                }
+            }
             None => (CompressionMethod::None, src.to_vec()),
-            Some(Encoder::Gzip(compression_level)) => (
-                CompressionMethod::Gzip,
-                gzip::encode(*compression_level, src)?,
-            ),
-            Some(Encoder::Bzip2(compression_level)) => (
-                CompressionMethod::Bzip2,
-                bzip2::encode(*compression_level, src)?,
-            ),
-            Some(Encoder::Lzma(compression_level)) => (
-                CompressionMethod::Lzma,
-                lzma::encode(*compression_level, src)?,
-            ),
-            Some(Encoder::Rans4x8(order)) => {
-                (CompressionMethod::Rans4x8, rans_4x8::encode(*order, src)?)
-            }
-            Some(Encoder::RansNx16(flags)) => {
-                (CompressionMethod::RansNx16, rans_nx16::encode(*flags, src)?)
-            }
-            Some(Encoder::AdaptiveArithmeticCoding(flags)) => (
-                CompressionMethod::AdaptiveArithmeticCoding,
-                aac::encode(*flags, src)?,
-            ),
-            Some(Encoder::NameTokenizer) => (
-                CompressionMethod::NameTokenizer,
-                name_tokenizer::encode(src)?,
-            ),
-            Some(Encoder::Fqzcomp) => unimplemented!(),
         };
 
         Ok(Self {
@@ -152,6 +132,38 @@ pub fn itf8_size_of(n: i32) -> usize {
         4
     } else {
         5
+    }
+}
+
+fn encode(encoder: &Encoder, src: &[u8]) -> io::Result<(CompressionMethod, Vec<u8>)> {
+    use crate::codecs::{aac, bzip2, gzip, lzma, name_tokenizer, rans_4x8, rans_nx16};
+
+    match encoder {
+        Encoder::Gzip(compression_level) => Ok((
+            CompressionMethod::Gzip,
+            gzip::encode(*compression_level, src)?,
+        )),
+        Encoder::Bzip2(compression_level) => Ok((
+            CompressionMethod::Bzip2,
+            bzip2::encode(*compression_level, src)?,
+        )),
+        Encoder::Lzma(compression_level) => Ok((
+            CompressionMethod::Lzma,
+            lzma::encode(*compression_level, src)?,
+        )),
+        Encoder::Rans4x8(order) => Ok((CompressionMethod::Rans4x8, rans_4x8::encode(*order, src)?)),
+        Encoder::RansNx16(flags) => {
+            Ok((CompressionMethod::RansNx16, rans_nx16::encode(*flags, src)?))
+        }
+        Encoder::AdaptiveArithmeticCoding(flags) => Ok((
+            CompressionMethod::AdaptiveArithmeticCoding,
+            aac::encode(*flags, src)?,
+        )),
+        Encoder::NameTokenizer => Ok((
+            CompressionMethod::NameTokenizer,
+            name_tokenizer::encode(src)?,
+        )),
+        Encoder::Fqzcomp => unimplemented!(),
     }
 }
 

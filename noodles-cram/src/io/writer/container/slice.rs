@@ -375,12 +375,18 @@ fn encode_block(
                     let lens: Vec<_> = records.iter().map(|r| r.read_length).collect();
                     let data = fqzcomp::encode(&lens, src)?;
 
+                    let (compression_method, buf) = if data.len() < src.len() {
+                        (CompressionMethod::Fqzcomp, data)
+                    } else {
+                        (CompressionMethod::None, src.to_vec())
+                    };
+
                     Ok(Block {
-                        compression_method: CompressionMethod::Fqzcomp,
+                        compression_method,
                         content_type,
                         content_id: block_content_id,
                         uncompressed_size: src.len(),
-                        src: data,
+                        src: buf,
                     })
                 } else {
                     Block::encode(

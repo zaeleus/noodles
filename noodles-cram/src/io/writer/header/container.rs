@@ -90,7 +90,7 @@ mod tests {
             map::{self, header::Version},
         };
 
-        use crate::{codecs::gzip, io::writer::num::write_itf8};
+        use crate::io::writer::num::write_itf8;
 
         let header_header = Map::<map::Header>::new(Version::new(1, 6));
         let header = sam::Header::builder().set_header(header_header).build();
@@ -104,17 +104,15 @@ mod tests {
         let mut data = header_data_len.to_le_bytes().to_vec();
         data.extend(header_data);
 
-        let compressed_data = gzip::encode(Compression::new(6), &data)?;
-
         let mut block_writer = CrcWriter::new(Vec::new());
         block_writer.write_all(&[
-            0x01, // compression method = 1 (Gzip)
+            0x00, // compression method = 1 (None)
             0x00, // content type = 0 (FileHeader)
             0x00, // block content ID = 0
         ])?;
-        write_itf8(&mut block_writer, i32::try_from(compressed_data.len())?)?; // compressed length
+        write_itf8(&mut block_writer, i32::try_from(data.len())?)?; // compressed length
         write_itf8(&mut block_writer, i32::try_from(data.len())?)?; // uncompressed length
-        block_writer.write_all(&compressed_data)?;
+        block_writer.write_all(&data)?;
 
         let crc32 = block_writer.crc().sum();
         let mut expected_block = block_writer.into_inner();
