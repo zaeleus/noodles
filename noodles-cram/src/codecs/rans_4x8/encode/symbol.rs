@@ -46,10 +46,15 @@ impl Symbol {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::codecs::rans_4x8::{LOWER_BOUND, encode::state_step};
+    use crate::codecs::rans_4x8::LOWER_BOUND;
 
     #[test]
     fn test_step() {
+        fn state_step(s: u32, f: u16, g: u16) -> u32 {
+            let (q, r) = (s / u32::from(f), s % u32::from(f));
+            (q << NORMALIZATION_BITS) + r + u32::from(g)
+        }
+
         let cumulative_frequency = 13;
 
         for f in 1..(SCALE as u16) {

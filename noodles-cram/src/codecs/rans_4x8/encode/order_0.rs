@@ -8,7 +8,6 @@ use crate::{
 
 type RawFrequencies = [u32; ALPHABET_SIZE];
 type Frequencies = [u16; ALPHABET_SIZE]; // F
-type CumulativeFrequencies = Frequencies; // C
 type Symbols = [Symbol; ALPHABET_SIZE];
 
 pub fn encode(src: &[u8]) -> io::Result<Vec<u8>> {
@@ -151,19 +150,7 @@ fn describe_frequencies(raw_frequencies: &[u32]) -> (usize, u32) {
     (max_index, sum)
 }
 
-pub(super) fn build_cumulative_frequencies(frequencies: &Frequencies) -> CumulativeFrequencies {
-    let mut cumulative_frequencies = [0; ALPHABET_SIZE];
-    let mut f = cumulative_frequencies[0];
-
-    for (next_f, g) in cumulative_frequencies[1..].iter_mut().zip(frequencies) {
-        *next_f = f + g;
-        f = *next_f;
-    }
-
-    cumulative_frequencies
-}
-
-fn build_symbols(frequencies: &Frequencies) -> Symbols {
+pub(super) fn build_symbols(frequencies: &Frequencies) -> Symbols {
     let mut symbols = [Symbol::default(); ALPHABET_SIZE];
     let mut cumulative_frequency = 0;
 

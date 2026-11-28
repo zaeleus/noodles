@@ -1,6 +1,6 @@
 use std::io::{self, Write};
 
-use super::{header, order_0, state_renormalize, state_step, write_header, write_states};
+use super::{Symbol, header, order_0, state_renormalize, write_header, write_states};
 use crate::{
     codecs::rans_4x8::{ALPHABET_SIZE, LOWER_BOUND, Order, STATE_COUNT},
     io::writer::num::write_u8,
@@ -11,7 +11,7 @@ const NUL: u8 = 0x00;
 
 type RawFrequencies = [[u32; ALPHABET_SIZE]; ALPHABET_SIZE];
 type Frequencies = [[u16; ALPHABET_SIZE]; ALPHABET_SIZE]; // F
-type CumulativeFrequencies = Frequencies; // C
+type Symbols = Vec<[Symbol; ALPHABET_SIZE]>;
 
 pub fn encode(src: &[u8]) -> io::Result<Vec<u8>> {
     // § 2.2.1 "rANS entropy encoding: Interleaving" (2023-03-15): "We do not permit Order-1
@@ -22,7 +22,7 @@ pub fn encode(src: &[u8]) -> io::Result<Vec<u8>> {
 
     let raw_frequencies = build_raw_frequencies(src);
     let frequencies = normalize_frequencies(&raw_frequencies);
-    let cumulative_frequencies = build_cumulative_frequencies(&frequencies);
+    let symbols = build_symbols(&frequencies);
 
     let mut buf = Vec::new();
     let mut states = [LOWER_BOUND; STATE_COUNT];
@@ -34,7 +34,7 @@ pub fn encode(src: &[u8]) -> io::Result<Vec<u8>> {
     for syms in chunk_4.windows(CONTEXT_SIZE).rev() {
         let (i, j) = (usize::from(syms[0]), usize::from(syms[1]));
         states[3] = state_renormalize(states[3], frequencies[i][j], &mut buf)?;
-        states[3] = state_step(states[3], frequencies[i][j], cumulative_frequencies[i][j]);
+        states[3] = symbols[i][j].step(states[3]);
     }
 
     let mut windows_rev = chunk_0
@@ -50,7 +50,7 @@ pub fn encode(src: &[u8]) -> io::Result<Vec<u8>> {
         for (state, syms) in states.iter_mut().rev().zip(windows.iter().rev()) {
             let (i, j) = (usize::from(syms[0]), usize::from(syms[1]));
             *state = state_renormalize(*state, frequencies[i][j], &mut buf)?;
-            *state = state_step(*state, frequencies[i][j], cumulative_frequencies[i][j]);
+            *state = symbols[i][j].step(*state);
         }
     }
 
@@ -59,7 +59,7 @@ pub fn encode(src: &[u8]) -> io::Result<Vec<u8>> {
     for (state, chunk) in states.iter_mut().rev().zip(chunks.iter().rev()) {
         let (i, j) = (usize::from(NUL), usize::from(chunk[0]));
         *state = state_renormalize(*state, frequencies[i][j], &mut buf)?;
-        *state = state_step(*state, frequencies[i][j], cumulative_frequencies[i][j]);
+        *state = symbols[i][j].step(*state);
     }
 
     let mut dst = vec![0; header::SIZE];
@@ -165,14 +165,8 @@ fn normalize_frequencies(raw_frequencies: &RawFrequencies) -> Frequencies {
     frequencies
 }
 
-fn build_cumulative_frequencies(frequencies: &Frequencies) -> CumulativeFrequencies {
-    let mut cumulative_frequencies = [[0; ALPHABET_SIZE]; ALPHABET_SIZE];
-
-    for (f, g) in frequencies.iter().zip(&mut cumulative_frequencies) {
-        *g = order_0::build_cumulative_frequencies(f);
-    }
-
-    cumulative_frequencies
+fn build_symbols(frequencies: &Frequencies) -> Symbols {
+    frequencies.iter().map(order_0::build_symbols).collect()
 }
 
 fn split_chunks(buf: &[u8]) -> [&[u8]; 5] {

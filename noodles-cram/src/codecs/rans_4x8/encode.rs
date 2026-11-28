@@ -6,7 +6,7 @@ mod symbol;
 use std::io::{self, Write};
 
 use self::{header::write_header, symbol::Symbol};
-use super::{LOWER_BOUND, NORMALIZATION_BITS, Order, STATE_COUNT};
+use super::{LOWER_BOUND, Order, STATE_COUNT};
 use crate::io::writer::num::{write_u8, write_u32_le};
 
 pub fn encode(order: Order, src: &[u8]) -> io::Result<Vec<u8>> {
@@ -39,11 +39,6 @@ where
     }
 
     Ok(s)
-}
-
-fn state_step(s: u32, f: u16, g: u16) -> u32 {
-    let (q, r) = (s / u32::from(f), s % u32::from(f));
-    (q << NORMALIZATION_BITS) + r + u32::from(g)
 }
 
 #[cfg(test)]
