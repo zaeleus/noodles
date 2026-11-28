@@ -3,7 +3,6 @@ pub mod writer;
 
 use std::{collections::HashMap, io};
 
-use bstr::BString;
 use noodles_core::Position;
 use noodles_fasta as fasta;
 use noodles_sam as sam;
@@ -106,11 +105,27 @@ fn get_reference_sequence_context(records: &[Record]) -> ReferenceSequenceContex
 fn set_mates(records: &mut [Record]) {
     assert!(!records.is_empty());
 
-    let mut groups: HashMap<BString, Vec<usize>> = HashMap::new();
-
-    for (i, record) in records.iter_mut().enumerate() {
+    for record in records.iter_mut() {
         set_detached(record);
+    }
 
+    let chain = build_mate_chain(records);
+
+    for (i, j) in chain {
+        let mid = i + 1;
+        let (left, right) = records.split_at_mut(mid);
+
+        let record = &mut left[i];
+        let mate = &mut right[j - mid];
+
+        set_downstream_mate(i, record, j, mate);
+    }
+}
+
+fn build_mate_chain(records: &[Record]) -> Vec<(usize, usize)> {
+    let mut groups: HashMap<&[u8], Vec<usize>> = HashMap::new();
+
+    for (i, record) in records.iter().enumerate() {
         let flags = record.bam_flags;
 
         if flags.is_segmented()
@@ -118,10 +133,12 @@ fn set_mates(records: &mut [Record]) {
             && !flags.is_supplementary()
             && let Some(name) = &record.name
         {
-            let indices = groups.entry(name.clone()).or_default();
+            let indices = groups.entry(name).or_default();
             indices.push(i);
         }
     }
+
+    let mut chain = Vec::new();
 
     for indices in groups.into_values() {
         if indices.len() < 2 || !can_attach_mates(records, &indices) {
@@ -129,17 +146,11 @@ fn set_mates(records: &mut [Record]) {
         }
 
         for window in indices.windows(2) {
-            let [i, j] = [window[0], window[1]];
-
-            let mid = i + 1;
-            let (left, right) = records.split_at_mut(mid);
-
-            let record = &mut left[i];
-            let mate = &mut right[j - mid];
-
-            set_downstream_mate(i, record, j, mate);
+            chain.push((window[0], window[1]));
         }
     }
+
+    chain
 }
 
 fn can_attach_mates(records: &[Record], indices: &[usize]) -> bool {
