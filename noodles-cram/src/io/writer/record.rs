@@ -62,3 +62,44 @@ impl Record {
             })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_alignment_span() {
+        let record = Record {
+            bam_flags: sam::alignment::record::Flags::UNMAPPED,
+            read_length: 4,
+            ..Default::default()
+        };
+        assert!(record.alignment_span().is_none());
+
+        let record = Record {
+            read_length: 0,
+            ..Default::default()
+        };
+        assert!(record.alignment_span().is_none());
+
+        let record = Record {
+            read_length: 4,
+            ..Default::default()
+        };
+        assert_eq!(record.alignment_span(), Some(4));
+
+        let record = Record {
+            read_length: 20,
+            alignment_span_delta: 1,
+            ..Default::default()
+        };
+        assert_eq!(record.alignment_span(), Some(21));
+
+        let record = Record {
+            read_length: 20,
+            alignment_span_delta: -4,
+            ..Default::default()
+        };
+        assert_eq!(record.alignment_span(), Some(16));
+    }
+}
