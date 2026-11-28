@@ -12,8 +12,8 @@ const CONTEXT_SIZE: usize = 2;
 const NUL: u8 = 0x00;
 
 type Alphabet = [bool; ALPHABET_SIZE];
-type RawFrequencies = Vec<[u32; ALPHABET_SIZE]>;
-type Symbols = Vec<[Symbol; ALPHABET_SIZE]>;
+type RawFrequencies = Box<[[u32; ALPHABET_SIZE]; ALPHABET_SIZE]>;
+type Symbols = Box<[[Symbol; ALPHABET_SIZE]; ALPHABET_SIZE]>;
 
 pub fn encode(src: &[u8]) -> io::Result<Vec<u8>> {
     // § 2.2.1 "rANS entropy encoding: Interleaving" (2023-03-15): "We do not permit Order-1
@@ -107,7 +107,11 @@ fn write_frequencies<W>(
 where
     W: Write,
 {
-    let mut symbols = vec![[Symbol::default(); ALPHABET_SIZE]; ALPHABET_SIZE];
+    let mut symbols: Symbols = vec![[Symbol::default(); ALPHABET_SIZE]; ALPHABET_SIZE]
+        .into_boxed_slice()
+        .try_into()
+        .ok()
+        .unwrap();
 
     let mut iter = alphabet.iter().zip(raw_frequencies).enumerate();
     let mut prev_sym = None;
@@ -165,7 +169,11 @@ where
 
 fn build_raw_frequencies(src: &[u8]) -> (Alphabet, RawFrequencies) {
     let mut alphabet = [false; ALPHABET_SIZE];
-    let mut frequencies = vec![[0; ALPHABET_SIZE]; ALPHABET_SIZE];
+
+    let mut frequencies: RawFrequencies = vec![[0; ALPHABET_SIZE]; ALPHABET_SIZE]
+        .into_boxed_slice()
+        .try_into()
+        .unwrap();
 
     // § 2.1.2 "Frequency table: Order-1 encoding": "We use the ASCII value (`\0`) as the starting
     // context for each interleaved rANS state..."
@@ -278,10 +286,9 @@ mod tests {
         expected_frequencies[usize::from(b'd')][usize::from(b'a')] = 4;
         expected_frequencies[usize::from(b'r')][usize::from(b'a')] = 8;
 
-        assert_eq!(
-            build_raw_frequencies(src),
-            (expected_alphabet, expected_frequencies)
-        );
+        let (actual_alphabet, actual_frequencies) = build_raw_frequencies(src);
+        assert_eq!(actual_alphabet, expected_alphabet);
+        assert_eq!(&actual_frequencies[..], &expected_frequencies[..]);
 
         let src = b"noodles";
 
@@ -304,10 +311,9 @@ mod tests {
         expected_frequencies[usize::from(b'o')][usize::from(b'd')] = 1;
         expected_frequencies[usize::from(b'o')][usize::from(b'o')] = 1;
 
-        assert_eq!(
-            build_raw_frequencies(src),
-            (expected_alphabet, expected_frequencies)
-        );
+        let (actual_alphabet, actual_frequencies) = build_raw_frequencies(src);
+        assert_eq!(actual_alphabet, expected_alphabet);
+        assert_eq!(&actual_frequencies[..], &expected_frequencies[..]);
     }
 
     #[test]
