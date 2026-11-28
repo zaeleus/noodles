@@ -1,10 +1,11 @@
 mod header;
 mod order_0;
 mod order_1;
+mod symbol;
 
 use std::io::{self, Write};
 
-use self::header::write_header;
+use self::{header::write_header, symbol::Symbol};
 use super::{LOWER_BOUND, NORMALIZATION_BITS, Order, STATE_COUNT};
 use crate::io::writer::num::{write_u8, write_u32_le};
 

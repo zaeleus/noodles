@@ -1,6 +1,6 @@
 use std::io::{self, Write};
 
-use super::{header, state_renormalize, state_step, write_header, write_states};
+use super::{Symbol, header, state_renormalize, write_header, write_states};
 use crate::{
     codecs::rans_4x8::{ALPHABET_SIZE, LOWER_BOUND, Order, STATE_COUNT},
     io::writer::num::{write_itf8, write_u8},
@@ -9,11 +9,12 @@ use crate::{
 type RawFrequencies = [u32; ALPHABET_SIZE];
 type Frequencies = [u16; ALPHABET_SIZE]; // F
 type CumulativeFrequencies = Frequencies; // C
+type Symbols = [Symbol; ALPHABET_SIZE];
 
 pub fn encode(src: &[u8]) -> io::Result<Vec<u8>> {
     let raw_frequencies = build_raw_frequencies(src);
     let frequencies = normalize_frequencies(&raw_frequencies);
-    let cumulative_frequencies = build_cumulative_frequencies(&frequencies);
+    let symbols = build_symbols(&frequencies);
 
     let mut buf = Vec::new();
     let mut states = [LOWER_BOUND; STATE_COUNT];
@@ -22,7 +23,7 @@ pub fn encode(src: &[u8]) -> io::Result<Vec<u8>> {
         let state = &mut states[i % STATE_COUNT];
         let j = usize::from(sym);
         *state = state_renormalize(*state, frequencies[j], &mut buf)?;
-        *state = state_step(*state, frequencies[j], cumulative_frequencies[j]);
+        *state = symbols[j].step(*state);
     }
 
     let mut dst = vec![0; header::SIZE];
@@ -160,6 +161,20 @@ pub(super) fn build_cumulative_frequencies(frequencies: &Frequencies) -> Cumulat
     }
 
     cumulative_frequencies
+}
+
+fn build_symbols(frequencies: &Frequencies) -> Symbols {
+    let mut symbols = [Symbol::default(); ALPHABET_SIZE];
+    let mut cumulative_frequency = 0;
+
+    for (sym, &f) in symbols.iter_mut().zip(frequencies) {
+        if f > 0 {
+            *sym = Symbol::new(f, cumulative_frequency);
+            cumulative_frequency += f;
+        }
+    }
+
+    symbols
 }
 
 #[cfg(test)]

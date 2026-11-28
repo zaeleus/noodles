@@ -1,0 +1,64 @@
+use crate::codecs::rans_4x8::NORMALIZATION_BITS;
+
+const SCALE: u32 = 1 << NORMALIZATION_BITS;
+
+#[derive(Clone, Copy, Default)]
+pub(super) struct Symbol {
+    reciprocal_frequency: u32,
+    bias: u16,
+    complement_frequency: u16,
+    reciprocal_shift: u16,
+}
+
+impl Symbol {
+    pub(super) fn new(frequency: u16, cumulative_frequency: u16) -> Self {
+        let f = u32::from(frequency);
+        let complement_frequency = (SCALE - f) as u16;
+
+        let (reciprocal_frequency, reciprocal_shift, bias) = if frequency == 1 {
+            let bias = cumulative_frequency + (SCALE - 1) as u16;
+            (u32::MAX, 32, bias)
+        } else {
+            // shift = ceil(log2(f))
+            let shift = u32::BITS - (f - 1).leading_zeros();
+            let reciprocal_frequency =
+                (((1 << (shift + 31)) + u64::from(f - 1)) / u64::from(f)) as u32;
+            let reciprocal_shift = (shift - 1 + 32) as u16;
+            (reciprocal_frequency, reciprocal_shift, cumulative_frequency)
+        };
+
+        Self {
+            reciprocal_frequency,
+            bias,
+            complement_frequency,
+            reciprocal_shift,
+        }
+    }
+
+    pub(super) fn step(&self, s: u32) -> u32 {
+        let q =
+            ((u64::from(s) * u64::from(self.reciprocal_frequency)) >> self.reciprocal_shift) as u32;
+
+        s + q * u32::from(self.complement_frequency) + u32::from(self.bias)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::codecs::rans_4x8::{LOWER_BOUND, encode::state_step};
+
+    #[test]
+    fn test_step() {
+        let cumulative_frequency = 13;
+
+        for f in 1..(SCALE as u16) {
+            let sym = Symbol::new(f, cumulative_frequency);
+            let upper_bound = (LOWER_BOUND >> 4) * u32::from(f);
+
+            for s in [upper_bound >> 8, upper_bound - 1] {
+                assert_eq!(sym.step(s), state_step(s, f, cumulative_frequency));
+            }
+        }
+    }
+}
