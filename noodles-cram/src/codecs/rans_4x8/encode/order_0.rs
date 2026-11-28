@@ -21,7 +21,7 @@ pub fn encode(src: &[u8]) -> io::Result<Vec<u8>> {
     let (chunks, remainder) = src.as_chunks::<STATE_COUNT>();
 
     for (state, &sym) in states.iter_mut().zip(remainder).rev() {
-        let symbol = symbols[usize::from(sym)];
+        let symbol = &symbols[usize::from(sym)];
         *state = state_renormalize(*state, symbol.upper_bound(), &mut buf);
         *state = symbol.step(*state);
     }
@@ -30,7 +30,7 @@ pub fn encode(src: &[u8]) -> io::Result<Vec<u8>> {
     buf.resize(len + chunks.len() * 8, 0);
 
     for chunk in chunks.iter().rev() {
-        let syms = chunk.map(|sym| symbols[usize::from(sym)]);
+        let syms = chunk.map(|sym| &symbols[usize::from(sym)]);
 
         // SAFETY: `len + 8 <= buf.len()`.
         let chunk_dst = buf[len..].first_chunk_mut().unwrap();

@@ -36,7 +36,7 @@ pub fn encode(src: &[u8]) -> io::Result<Vec<u8>> {
     // buffer is not divisible by 4, is processed ... by the 4th rANS state."
     for syms in chunk_4.windows(CONTEXT_SIZE).rev() {
         let (i, j) = (usize::from(syms[0]), usize::from(syms[1]));
-        let symbol = symbols[i][j];
+        let symbol = &symbols[i][j];
         states[3] = state_renormalize(states[3], symbol.upper_bound(), &mut buf);
         states[3] = symbol.step(states[3]);
     }
@@ -61,10 +61,10 @@ pub fn encode(src: &[u8]) -> io::Result<Vec<u8>> {
 
     for (((&s0, &s1), &s2), &s3) in syms_rev {
         let syms = [
-            symbols[usize::from(s0)][usize::from(next_syms[0])],
-            symbols[usize::from(s1)][usize::from(next_syms[1])],
-            symbols[usize::from(s2)][usize::from(next_syms[2])],
-            symbols[usize::from(s3)][usize::from(next_syms[3])],
+            &symbols[usize::from(s0)][usize::from(next_syms[0])],
+            &symbols[usize::from(s1)][usize::from(next_syms[1])],
+            &symbols[usize::from(s2)][usize::from(next_syms[2])],
+            &symbols[usize::from(s3)][usize::from(next_syms[3])],
         ];
 
         // SAFETY: `len + 8 <= buf.len()`.
@@ -78,7 +78,7 @@ pub fn encode(src: &[u8]) -> io::Result<Vec<u8>> {
         next_syms = [s0, s1, s2, s3];
     }
 
-    let syms = next_syms.map(|sym| symbols[usize::from(NUL)][usize::from(sym)]);
+    let syms = next_syms.map(|sym| &symbols[usize::from(NUL)][usize::from(sym)]);
 
     // SAFETY: `len + 8 <= buf.len()`.
     let chunk_dst = buf[len..].first_chunk_mut().unwrap();
