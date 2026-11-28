@@ -38,28 +38,36 @@ pub fn encode(src: &[u8]) -> io::Result<Vec<u8>> {
         states[3] = symbol.step(states[3]);
     }
 
-    let mut windows_rev = chunk_0
-        .windows(CONTEXT_SIZE)
+    // SAFETY: Each chunk is nonempty because `src.len() >= STATE_COUNT`.
+    let (s0, c0) = chunk_0.split_last().unwrap();
+    let (s1, c1) = chunk_1.split_last().unwrap();
+    let (s2, c2) = chunk_2.split_last().unwrap();
+    let (s3, c3) = chunk_3.split_last().unwrap();
+
+    let mut next_syms = [*s0, *s1, *s2, *s3];
+
+    let syms_rev = c0
+        .iter()
         .rev()
-        .zip(chunk_1.windows(CONTEXT_SIZE).rev())
-        .zip(chunk_2.windows(CONTEXT_SIZE).rev())
-        .zip(chunk_3.windows(CONTEXT_SIZE).rev());
+        .zip(c1.iter().rev())
+        .zip(c2.iter().rev())
+        .zip(c3.iter().rev());
 
-    for (((w0, w1), w2), w3) in &mut windows_rev {
-        let windows = [w0, w1, w2, w3];
+    for (((&s0, &s1), &s2), &s3) in syms_rev {
+        let syms = [s0, s1, s2, s3];
 
-        for (state, syms) in states.iter_mut().rev().zip(windows.iter().rev()) {
-            let (i, j) = (usize::from(syms[0]), usize::from(syms[1]));
+        for (state, (sym, next_sym)) in states.iter_mut().zip(syms.into_iter().zip(next_syms)) {
+            let (i, j) = (usize::from(sym), usize::from(next_sym));
             let symbol = symbols[i][j];
             *state = state_renormalize(*state, symbol.upper_bound(), &mut buf);
             *state = symbol.step(*state);
         }
+
+        next_syms = syms;
     }
 
-    let chunks = [chunk_0, chunk_1, chunk_2, chunk_3];
-
-    for (state, chunk) in states.iter_mut().rev().zip(chunks.iter().rev()) {
-        let (i, j) = (usize::from(NUL), usize::from(chunk[0]));
+    for (state, sym) in states.iter_mut().zip(next_syms).rev() {
+        let (i, j) = (usize::from(NUL), usize::from(sym));
         let symbol = symbols[i][j];
         *state = state_renormalize(*state, symbol.upper_bound(), &mut buf);
         *state = symbol.step(*state);
