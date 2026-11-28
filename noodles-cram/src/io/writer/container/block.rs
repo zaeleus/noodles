@@ -24,6 +24,16 @@ pub struct Block {
 }
 
 impl Block {
+    fn empty(content_type: ContentType, content_id: ContentId) -> Self {
+        Self {
+            compression_method: CompressionMethod::None,
+            content_type,
+            content_id,
+            uncompressed_size: 0,
+            src: Vec::new(),
+        }
+    }
+
     pub fn encode(
         content_type: ContentType,
         content_id: ContentId,
@@ -31,6 +41,10 @@ impl Block {
         src: &[u8],
     ) -> io::Result<Self> {
         use crate::codecs::{aac, bzip2, gzip, lzma, name_tokenizer, rans_4x8, rans_nx16};
+
+        if src.is_empty() {
+            return Ok(Self::empty(content_type, content_id));
+        }
 
         let (compression_method, buf) = match encoder {
             None => (CompressionMethod::None, src.to_vec()),
