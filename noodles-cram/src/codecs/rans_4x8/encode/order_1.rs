@@ -164,6 +164,7 @@ where
 
 fn build_raw_frequencies(src: &[u8]) -> (Alphabet, RawFrequencies) {
     let mut alphabet = [false; ALPHABET_SIZE];
+    alphabet[usize::from(NUL)] = true;
 
     let mut frequencies: RawFrequencies = vec![[0; ALPHABET_SIZE]; ALPHABET_SIZE]
         .into_boxed_slice()
@@ -174,17 +175,21 @@ fn build_raw_frequencies(src: &[u8]) -> (Alphabet, RawFrequencies) {
     // context for each interleaved rANS state..."
     let chunk_size = src.len() / STATE_COUNT;
 
-    for chunk in src.chunks_exact(chunk_size).take(STATE_COUNT) {
-        // SAFETY: `chunk.len() > 0`.
-        let (i, j) = (usize::from(NUL), usize::from(chunk[0]));
-        alphabet[i] = true;
+    for k in 0..STATE_COUNT {
+        let i = usize::from(NUL);
+        let j = usize::from(src[k * chunk_size]);
         frequencies[i][j] += 1;
     }
 
-    for syms in src.windows(CONTEXT_SIZE) {
-        let (i, j) = (usize::from(syms[0]), usize::from(syms[1]));
-        alphabet[i] = true;
-        frequencies[i][j] += 1;
+    if let Some((&b0, rest)) = src.split_first() {
+        let mut i = usize::from(b0);
+
+        for &b in rest {
+            let j = usize::from(b);
+            alphabet[i] = true;
+            frequencies[i][j] += 1;
+            i = j;
+        }
     }
 
     (alphabet, frequencies)
