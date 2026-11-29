@@ -270,6 +270,10 @@ impl Data {
     {
         self.get_index_of(tag).map(|i| self.0.swap_remove(i))
     }
+
+    pub(super) fn as_mut_vec(&mut self) -> &mut Vec<(Tag, Value)> {
+        &mut self.0
+    }
 }
 
 impl<'r> crate::alignment::record::Data<'r> for &'r Data {
@@ -291,6 +295,11 @@ impl<'r> crate::alignment::record::Data<'r> for &'r Data {
             + 'r,
     > {
         Box::new(Data::iter(self).map(|(tag, value)| Ok((tag, value.into()))))
+    }
+
+    fn try_clone_into_vec(&self, dst: &mut Vec<(Tag, Value)>) -> io::Result<()> {
+        dst.clone_from(&self.0);
+        Ok(())
     }
 }
 

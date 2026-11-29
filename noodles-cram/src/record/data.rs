@@ -27,7 +27,6 @@ impl<'r, 'c: 'r> Data<'r, 'c> {
         }
     }
 
-    #[allow(dead_code)]
     fn try_clone_into_vec(
         &self,
         dst: &mut Vec<(Tag, sam::alignment::record_buf::data::field::Value)>,
@@ -89,6 +88,13 @@ impl<'r, 'c: 'r> sam::alignment::record::Data<'r> for Data<'r, 'c> {
         dyn Iterator<Item = io::Result<(Tag, sam::alignment::record::data::field::Value<'r>)>> + 'r,
     > {
         Box::new(Iter::new(self.header, self.fields, self.read_group_id))
+    }
+
+    fn try_clone_into_vec(
+        &self,
+        dst: &mut Vec<(Tag, sam::alignment::record_buf::data::field::Value)>,
+    ) -> io::Result<()> {
+        self.try_clone_into_vec(dst)
     }
 }
 

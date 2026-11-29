@@ -309,6 +309,14 @@ impl<'c> sam::alignment::record::Data<'c> for EmptyData<'c> {
     > {
         Box::new(iter::empty())
     }
+
+    fn try_clone_into_vec(
+        &self,
+        dst: &mut Vec<(Tag, sam::alignment::record_buf::data::field::Value)>,
+    ) -> io::Result<()> {
+        dst.clear();
+        Ok(())
+    }
 }
 
 #[cfg(test)]

@@ -93,13 +93,9 @@ impl RecordBuf {
             .quality_scores_ref()
             .try_clone_into_vec(self.quality_scores_mut().as_mut())?;
 
-        let data = self.data_mut();
-        data.clear();
-
-        for result in record.data().iter() {
-            let (tag, value) = result?;
-            data.insert(tag, value.try_into()?);
-        }
+        record
+            .data()
+            .try_clone_into_vec(self.data_mut().as_mut_vec())?;
 
         Ok(())
     }
