@@ -89,13 +89,9 @@ impl RecordBuf {
             .sequence_ref()
             .clone_into_vec(self.sequence_mut().as_mut());
 
-        let quality_scores = self.quality_scores_mut().as_mut();
-        quality_scores.clear();
-
-        for result in record.quality_scores().iter() {
-            let score = result?;
-            quality_scores.push(score);
-        }
+        record
+            .quality_scores_ref()
+            .try_clone_into_vec(self.quality_scores_mut().as_mut())?;
 
         let data = self.data_mut();
         data.clear();

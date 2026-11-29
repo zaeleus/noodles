@@ -10,6 +10,19 @@ pub trait QualityScores {
 
     /// Returns an iterator over scores.
     fn iter(&self) -> Box<dyn Iterator<Item = io::Result<u8>> + '_>;
+
+    #[doc(hidden)]
+    fn try_clone_into_vec(&self, dst: &mut Vec<u8>) -> io::Result<()> {
+        dst.clear();
+        dst.reserve(self.len());
+
+        for result in self.iter() {
+            let score = result?;
+            dst.push(score);
+        }
+
+        Ok(())
+    }
 }
 
 impl<'a> IntoIterator for &'a dyn QualityScores {
@@ -32,6 +45,10 @@ impl QualityScores for Box<dyn QualityScores + '_> {
 
     fn iter(&self) -> Box<dyn Iterator<Item = io::Result<u8>> + '_> {
         (**self).iter()
+    }
+
+    fn try_clone_into_vec(&self, dst: &mut Vec<u8>) -> io::Result<()> {
+        (**self).try_clone_into_vec(dst)
     }
 }
 

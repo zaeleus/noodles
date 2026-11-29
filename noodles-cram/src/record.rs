@@ -274,6 +274,12 @@ impl sam::alignment::record::QualityScores for Scores<'_> {
     fn iter(&self) -> Box<dyn Iterator<Item = io::Result<u8>> + '_> {
         Box::new(self.0.iter().copied().map(Ok))
     }
+
+    fn try_clone_into_vec(&self, dst: &mut Vec<u8>) -> io::Result<()> {
+        dst.clear();
+        dst.extend(self.0);
+        Ok(())
+    }
 }
 
 struct EmptyData<'c>(PhantomData<&'c ()>);

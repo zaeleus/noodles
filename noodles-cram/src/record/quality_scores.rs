@@ -22,7 +22,6 @@ impl<'r, 'c: 'r> QualityScores<'r, 'c> {
         }
     }
 
-    #[allow(dead_code)]
     fn clone_to_vec(&self, dst: &mut Vec<u8>) {
         dst.clear();
         dst.resize(self.read_length, MISSING);
@@ -66,6 +65,11 @@ impl sam::alignment::record::QualityScores for QualityScores<'_, '_> {
 
     fn iter(&self) -> Box<dyn Iterator<Item = io::Result<u8>> + '_> {
         Box::new(Iter::new(self.features, self.read_length))
+    }
+
+    fn try_clone_into_vec(&self, dst: &mut Vec<u8>) -> io::Result<()> {
+        self.clone_to_vec(dst);
+        Ok(())
     }
 }
 
