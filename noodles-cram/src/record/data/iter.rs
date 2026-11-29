@@ -1,9 +1,8 @@
 use std::{io, iter::FusedIterator, slice};
 
-use bstr::BStr;
 use noodles_sam::{self as sam, alignment::record::data::field::Tag};
 
-use super::field::Value;
+use super::{field::Value, get_read_group_name};
 
 enum State<'r, 'c: 'r> {
     Fields(slice::Iter<'r, (Tag, Value<'c>)>),
@@ -82,14 +81,6 @@ impl<'r: 'c, 'c: 'r> Iterator for Iter<'r, 'c> {
 }
 
 impl<'r: 'c, 'c: 'r> FusedIterator for Iter<'r, 'c> {}
-
-fn get_read_group_name(header: &sam::Header, read_group_id: usize) -> io::Result<&BStr> {
-    header
-        .read_groups()
-        .get_index(read_group_id)
-        .map(|(name, _)| name.as_ref())
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "invalid read group ID"))
-}
 
 #[cfg(test)]
 mod tests {

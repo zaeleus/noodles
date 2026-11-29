@@ -3,6 +3,7 @@ mod iter;
 
 use std::io;
 
+use bstr::BStr;
 use noodles_sam::{self as sam, alignment::record::data::field::Tag};
 
 use self::{field::Value, iter::Iter};
@@ -35,15 +36,8 @@ impl<'r, 'c: 'r> sam::alignment::record::Data<'r> for Data<'r, 'c> {
     fn get(&self, tag: &Tag) -> Option<io::Result<sam::alignment::record::data::field::Value<'r>>> {
         if *tag == Tag::READ_GROUP {
             return self.read_group_id.map(|id| {
-                self.header
-                    .read_groups()
-                    .get_index(id)
-                    .map(|(name, _)| {
-                        sam::alignment::record::data::field::Value::String(name.as_ref())
-                    })
-                    .ok_or_else(|| {
-                        io::Error::new(io::ErrorKind::InvalidData, "invalid read group ID")
-                    })
+                get_read_group_name(self.header, id)
+                    .map(sam::alignment::record::data::field::Value::String)
             });
         }
 
@@ -68,4 +62,12 @@ impl<'r, 'c: 'r> sam::alignment::record::Data<'r> for Data<'r, 'c> {
     > {
         Box::new(Iter::new(self.header, self.fields, self.read_group_id))
     }
+}
+
+fn get_read_group_name(header: &sam::Header, read_group_id: usize) -> io::Result<&BStr> {
+    header
+        .read_groups()
+        .get_index(read_group_id)
+        .map(|(name, _)| name.as_ref())
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "invalid read group ID"))
 }
