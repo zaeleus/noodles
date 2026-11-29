@@ -84,6 +84,11 @@ impl crate::alignment::record::Cigar for Cigar {
     fn iter(&self) -> Box<dyn Iterator<Item = io::Result<Op>> + '_> {
         Box::new(self.0.iter().copied().map(Ok))
     }
+
+    fn try_clone_into_vec(&self, dst: &mut Vec<Op>) -> io::Result<()> {
+        dst.clone_from(&self.0);
+        Ok(())
+    }
 }
 
 impl crate::alignment::record::Cigar for &Cigar {
@@ -97,6 +102,10 @@ impl crate::alignment::record::Cigar for &Cigar {
 
     fn iter(&self) -> Box<dyn Iterator<Item = io::Result<Op>> + '_> {
         (*self).iter()
+    }
+
+    fn try_clone_into_vec(&self, dst: &mut Vec<Op>) -> io::Result<()> {
+        (*self).try_clone_into_vec(dst)
     }
 }
 

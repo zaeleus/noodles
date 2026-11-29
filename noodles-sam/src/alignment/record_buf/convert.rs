@@ -72,13 +72,9 @@ impl RecordBuf {
         *self.alignment_start_mut() = record.alignment_start().transpose()?;
         *self.mapping_quality_mut() = record.mapping_quality().transpose()?;
 
-        let cigar = self.cigar_mut().as_mut();
-        cigar.clear();
-
-        for result in record.cigar().iter() {
-            let op = result?;
-            cigar.push(op);
-        }
+        record
+            .cigar_ref()
+            .try_clone_into_vec(self.cigar_mut().as_mut())?;
 
         *self.mate_reference_sequence_id_mut() =
             record.mate_reference_sequence_id(header).transpose()?;

@@ -49,6 +49,21 @@ pub trait Cigar {
 
         Ok(length)
     }
+
+    #[doc(hidden)]
+    fn try_clone_into_vec(&self, dst: &mut Vec<Op>) -> io::Result<()> {
+        dst.clear();
+
+        let iter = self.iter();
+        dst.reserve(iter.size_hint().0);
+
+        for result in iter {
+            let op = result?;
+            dst.push(op);
+        }
+
+        Ok(())
+    }
 }
 
 impl<'a> IntoIterator for &'a dyn Cigar {
@@ -71,6 +86,10 @@ impl Cigar for Box<dyn Cigar + '_> {
 
     fn iter(&self) -> Box<dyn Iterator<Item = io::Result<Op>> + '_> {
         (**self).iter()
+    }
+
+    fn try_clone_into_vec(&self, dst: &mut Vec<Op>) -> io::Result<()> {
+        (**self).try_clone_into_vec(dst)
     }
 }
 

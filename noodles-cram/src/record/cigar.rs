@@ -25,7 +25,6 @@ impl<'r, 'c: 'r> Cigar<'r, 'c> {
         }
     }
 
-    #[allow(dead_code)]
     fn clone_into_vec(&self, dst: &mut Vec<Op>) {
         dst.clear();
 
@@ -104,6 +103,11 @@ impl sam::alignment::record::Cigar for Cigar<'_, '_> {
                 Iter::new(self.features, self.read_length).map(Ok),
             ))
         }
+    }
+
+    fn try_clone_into_vec(&self, dst: &mut Vec<Op>) -> io::Result<()> {
+        self.clone_into_vec(dst);
+        Ok(())
     }
 }
 
