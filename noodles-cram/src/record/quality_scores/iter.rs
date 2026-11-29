@@ -2,9 +2,8 @@ use std::{io, iter::FusedIterator, slice};
 
 use noodles_core::Position;
 
+use super::MISSING;
 use crate::record::Feature;
-
-const MISSING: u8 = 0;
 
 pub(super) struct Iter<'r, 'c: 'r> {
     features: slice::Iter<'r, Feature<'c>>,
