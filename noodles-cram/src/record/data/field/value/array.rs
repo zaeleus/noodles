@@ -28,3 +28,17 @@ impl<'c> From<&'c Array<'c>> for sam::alignment::record::data::field::value::Arr
         }
     }
 }
+
+impl From<&Array<'_>> for sam::alignment::record_buf::data::field::value::Array {
+    fn from(array: &Array<'_>) -> Self {
+        match array {
+            Array::Int8(values) => Self::Int8(values.into()),
+            Array::UInt8(values) => Self::UInt8(values.into()),
+            Array::Int16(values) => Self::Int16(values.into()),
+            Array::UInt16(values) => Self::UInt16(values.into()),
+            Array::Int32(values) => Self::Int32(values.into()),
+            Array::UInt32(values) => Self::UInt32(values.into()),
+            Array::Float(values) => Self::Float(values.into()),
+        }
+    }
+}

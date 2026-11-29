@@ -39,3 +39,21 @@ impl<'c> From<&'c Value<'c>> for sam::alignment::record::data::field::Value<'c> 
         }
     }
 }
+
+impl From<&Value<'_>> for sam::alignment::record_buf::data::field::Value {
+    fn from(value: &Value<'_>) -> Self {
+        match value {
+            Value::Character(c) => Self::Character(*c),
+            Value::Int8(n) => Self::Int8(*n),
+            Value::UInt8(n) => Self::UInt8(*n),
+            Value::Int16(n) => Self::Int16(*n),
+            Value::UInt16(n) => Self::UInt16(*n),
+            Value::Int32(n) => Self::Int32(*n),
+            Value::UInt32(n) => Self::UInt32(*n),
+            Value::Float(n) => Self::Float(*n),
+            Value::String(s) => Self::String((**s).to_owned()),
+            Value::Hex(s) => Self::Hex((**s).to_owned()),
+            Value::Array(array) => Self::Array(array.into()),
+        }
+    }
+}

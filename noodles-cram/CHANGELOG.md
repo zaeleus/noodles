@@ -9,6 +9,8 @@
   * cram/io/reader/container/slice/reader/codec/integer: Add Golomb,
     subexponential, and Golomb-Rice decoders.
 
+  * cram/record/data/field/value: Add conversion to record buffer value.
+
 ### Changed
 
   * cram/io/reader/container/slice: Return wrapper for slice records (`Records`).
