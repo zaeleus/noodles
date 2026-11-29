@@ -34,7 +34,6 @@ impl<'r, 'c: 'r> Sequence<'r, 'c> {
         }
     }
 
-    #[allow(dead_code)]
     fn clone_into_vec(&self, dst: &mut Vec<u8>) {
         dst.clear();
         dst.reserve(self.read_length);
@@ -146,6 +145,10 @@ impl sam::alignment::record::Sequence for Sequence<'_, '_> {
             self.alignment_start,
             self.read_length,
         ))
+    }
+
+    fn clone_into_vec(&self, dst: &mut Vec<u8>) {
+        self.clone_into_vec(dst);
     }
 }
 

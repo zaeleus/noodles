@@ -85,9 +85,9 @@ impl RecordBuf {
         *self.mate_alignment_start_mut() = record.mate_alignment_start().transpose()?;
         *self.template_length_mut() = record.template_length()?;
 
-        let sequence = self.sequence_mut().as_mut();
-        sequence.clear();
-        sequence.extend(record.sequence().iter());
+        record
+            .sequence_ref()
+            .clone_into_vec(self.sequence_mut().as_mut());
 
         let quality_scores = self.quality_scores_mut().as_mut();
         quality_scores.clear();

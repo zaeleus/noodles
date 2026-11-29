@@ -253,6 +253,11 @@ impl sam::alignment::record::Sequence for Bases<'_> {
     fn iter(&self) -> Box<dyn Iterator<Item = u8> + '_> {
         Box::new(self.0.iter().copied())
     }
+
+    fn clone_into_vec(&self, dst: &mut Vec<u8>) {
+        dst.clear();
+        dst.extend(self.0);
+    }
 }
 
 struct Scores<'c>(&'c [u8]);

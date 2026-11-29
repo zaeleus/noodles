@@ -43,4 +43,15 @@ impl SequenceRef<'_> {
             Self::Sequence(sequence) => sequence.iter(),
         }
     }
+
+    pub fn clone_into_vec(&self, dst: &mut Vec<u8>) {
+        match self {
+            Self::FourBitPacked(inner) => inner.clone_into_vec(dst),
+            Self::Raw(src) => {
+                dst.clear();
+                dst.extend_from_slice(src);
+            }
+            Self::Sequence(sequence) => sequence.clone_into_vec(dst),
+        }
+    }
 }

@@ -11,6 +11,12 @@ pub trait Sequence {
 
     /// Returns an iterator over bases.
     fn iter(&self) -> Box<dyn Iterator<Item = u8> + '_>;
+
+    #[doc(hidden)]
+    fn clone_into_vec(&self, dst: &mut Vec<u8>) {
+        dst.clear();
+        dst.extend(self.iter());
+    }
 }
 
 impl<'a> IntoIterator for &'a dyn Sequence {
@@ -37,6 +43,10 @@ impl Sequence for Box<dyn Sequence + '_> {
 
     fn iter(&self) -> Box<dyn Iterator<Item = u8> + '_> {
         (**self).iter()
+    }
+
+    fn clone_into_vec(&self, dst: &mut Vec<u8>) {
+        (**self).clone_into_vec(dst);
     }
 }
 
