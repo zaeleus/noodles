@@ -105,15 +105,35 @@ where
     Ok(())
 }
 
+// This follows Yann Collet's description from
+// <https://fastcompression.blogspot.com/2014/09/counting-bytes-fast-little-trick-from.html>.
 fn build_raw_frequencies(src: &[u8]) -> RawFrequencies {
-    let mut frequencies = [0; ALPHABET_SIZE];
+    const STRIPE_COUNT: usize = 8;
 
-    for &b in src {
-        let i = usize::from(b);
-        frequencies[i] += 1;
+    let mut dsts = [[0; ALPHABET_SIZE]; STRIPE_COUNT];
+
+    let (chunks, remainder) = src.as_chunks::<STRIPE_COUNT>();
+
+    for chunk in chunks {
+        for (dst, &b) in dsts.iter_mut().zip(chunk) {
+            dst[usize::from(b)] += 1;
+        }
     }
 
-    frequencies
+    // SAFETY: `dsts` is nonempty.
+    let (dst, rest) = dsts.split_first_mut().unwrap();
+
+    for &b in remainder {
+        dst[usize::from(b)] += 1;
+    }
+
+    for fs in rest {
+        for (d, f) in dst.iter_mut().zip(fs) {
+            *d += *f;
+        }
+    }
+
+    *dst
 }
 
 pub(super) fn normalize_frequencies(raw_frequencies: &RawFrequencies) -> Frequencies {
