@@ -26,6 +26,34 @@ impl<'r, 'c: 'r> Data<'r, 'c> {
             read_group_id,
         }
     }
+
+    #[allow(dead_code)]
+    fn try_clone_into_vec(
+        &self,
+        dst: &mut Vec<(Tag, sam::alignment::record_buf::data::field::Value)>,
+    ) -> io::Result<()> {
+        dst.clear();
+
+        let field_count = self.fields.len() + usize::from(self.read_group_id.is_some());
+        dst.reserve(field_count);
+
+        for (tag, value) in self.fields {
+            dst.push((*tag, value.into()));
+        }
+
+        if let Some(id) = self.read_group_id {
+            let name = get_read_group_name(self.header, id)?;
+            let value = sam::alignment::record_buf::data::field::Value::String(name.into());
+
+            if let Some((_, v)) = dst.iter_mut().find(|(t, _)| *t == Tag::READ_GROUP) {
+                *v = value;
+            } else {
+                dst.push((Tag::READ_GROUP, value));
+            }
+        }
+
+        Ok(())
+    }
 }
 
 impl<'r, 'c: 'r> sam::alignment::record::Data<'r> for Data<'r, 'c> {
