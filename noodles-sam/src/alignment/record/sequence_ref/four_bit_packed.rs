@@ -37,6 +37,26 @@ impl<'a> FourBitPacked<'a> {
     pub fn iter(&self) -> Iter<'a> {
         Iter::new(self.src, self.base_count)
     }
+
+    pub fn clone_into_vec(&self, dst: &mut Vec<u8>) {
+        dst.clear();
+        dst.reserve(self.base_count);
+
+        let pair_count = self.base_count / 2;
+        let (pairs, rest) = self.src.split_at(self.src.len().min(pair_count));
+
+        for &n in pairs {
+            let (h, l) = (decode_base(n >> 4), decode_base(n));
+            dst.extend_from_slice(&[h, l]);
+        }
+
+        if !self.base_count.is_multiple_of(2)
+            && let Some(&n) = rest.first()
+        {
+            let h = decode_base(n >> 4);
+            dst.push(h);
+        }
+    }
 }
 
 impl<'a> AsRef<[u8]> for FourBitPacked<'a> {
@@ -102,5 +122,34 @@ mod tests {
 
         assert_eq!(decode_base(16), b'=');
         assert_eq!(decode_base(255), b'N');
+    }
+
+    #[test]
+    fn test_clone_into_vec() {
+        let mut buf = Vec::new();
+
+        buf.clear();
+        let sequence = FourBitPacked {
+            src: &[],
+            base_count: 0,
+        };
+        sequence.clone_into_vec(&mut buf);
+        assert!(buf.is_empty());
+
+        buf.clear();
+        let sequence = FourBitPacked {
+            src: &[0x12, 0x40],
+            base_count: 3,
+        };
+        sequence.clone_into_vec(&mut buf);
+        assert_eq!(buf, b"ACG");
+
+        buf.clear();
+        let sequence = FourBitPacked {
+            src: &[0x12, 0x48],
+            base_count: 4,
+        };
+        sequence.clone_into_vec(&mut buf);
+        assert_eq!(buf, b"ACGT");
     }
 }
