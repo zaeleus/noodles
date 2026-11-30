@@ -105,7 +105,8 @@ where
     // n_cigar_op
     let sequence = record.sequence_ref();
     let base_count = sequence.len();
-    let cigar = overflowing_write_cigar_op_count(dst, base_count, &record.cigar())?;
+    let cigar = record.cigar_ref();
+    let overflowing_cigar = overflowing_write_cigar_op_count(dst, base_count, &cigar)?;
 
     // flag
     let flags = record.flags()?;
@@ -134,12 +135,10 @@ where
         .map_err(EncodeError::InvalidName)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
 
-    if let Some(cigar) = &cigar {
-        write_generic_cigar(dst, cigar)
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+    if let Some(c) = &overflowing_cigar {
+        write_generic_cigar(dst, c).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
     } else {
-        write_cigar(dst, record.cigar_ref())
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+        write_cigar(dst, &cigar).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
     }
 
     // seq
@@ -151,8 +150,8 @@ where
 
     write_data(dst, record.data_ref())?;
 
-    if cigar.is_some() {
-        data::field::write_cigar(dst, &record.cigar())?;
+    if overflowing_cigar.is_some() {
+        data::field::write_cigar(dst, &cigar)?;
     }
 
     Ok(())

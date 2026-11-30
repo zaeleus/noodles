@@ -12,6 +12,7 @@ use noodles_sam::{
 
 use self::op::encode_op;
 use super::num::{write_u16_le, write_u32_le};
+use crate::record::codec::decoder::cigar::decode_op;
 
 #[derive(Debug)]
 pub enum EncodeError {
@@ -40,14 +41,11 @@ impl fmt::Display for EncodeError {
 // § 4.2.2 "N_CIGAR_OP field" (2023-11-16): "For an alignment with more [than 65535] CIGAR
 // operations, BAM [...] sets `CIGAR` to `kSmN` as a placeholder, where `k` equals `l_seq`, `m` is
 // the reference sequence length in the alignment..."
-pub(super) fn overflowing_write_cigar_op_count<C>(
+pub(super) fn overflowing_write_cigar_op_count(
     dst: &mut Vec<u8>,
     base_count: usize,
-    cigar: &C,
-) -> io::Result<Option<sam::alignment::record_buf::Cigar>>
-where
-    C: Cigar,
-{
+    cigar: &CigarRef<'_>,
+) -> io::Result<Option<sam::alignment::record_buf::Cigar>> {
     const OVERFLOWING_OP_COUNT: u16 = 2;
 
     if let Ok(op_count) = u16::try_from(cigar.len()) {
@@ -57,7 +55,7 @@ where
         write_u16_le(dst, OVERFLOWING_OP_COUNT);
 
         let k = base_count;
-        let m = cigar.alignment_span()?;
+        let m = calculate_alignment_span(cigar)?;
 
         Ok(Some(
             [Op::new(Kind::SoftClip, k), Op::new(Kind::Skip, m)]
@@ -67,10 +65,10 @@ where
     }
 }
 
-pub(super) fn write_cigar(dst: &mut Vec<u8>, cigar: CigarRef<'_>) -> Result<(), EncodeError> {
+pub(super) fn write_cigar(dst: &mut Vec<u8>, cigar: &CigarRef<'_>) -> Result<(), EncodeError> {
     match cigar {
         CigarRef::FourBytePacked(src) => write_four_byte_packed_cigar(dst, src),
-        CigarRef::Cigar(c) => write_generic_cigar(dst, &c),
+        CigarRef::Cigar(c) => write_generic_cigar(dst, c),
     }
 }
 
@@ -108,6 +106,30 @@ where
     Ok(())
 }
 
+fn calculate_alignment_span(cigar: &CigarRef<'_>) -> io::Result<usize> {
+    match cigar {
+        CigarRef::FourBytePacked(src) => {
+            let (chunks, []) = src.as_chunks() else {
+                unreachable!();
+            };
+
+            let mut span = 0;
+
+            for chunk in chunks {
+                let n = u32::from_le_bytes(*chunk);
+                let op = decode_op(n).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+
+                if op.kind().consumes_reference() {
+                    span += op.len();
+                }
+            }
+
+            Ok(span)
+        }
+        CigarRef::Cigar(c) => c.alignment_span(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::iter;
@@ -122,7 +144,8 @@ mod tests {
 
         buf.clear();
         let cigar: CigarBuf = [Op::new(Kind::Match, 4)].into_iter().collect();
-        let overflowing_cigar = overflowing_write_cigar_op_count(&mut buf, 4, &cigar)?;
+        let overflowing_cigar =
+            overflowing_write_cigar_op_count(&mut buf, 4, &CigarRef::Cigar(Box::new(&cigar)))?;
         assert_eq!(buf, [0x01, 0x00]);
         assert!(overflowing_cigar.is_none());
 
@@ -130,7 +153,8 @@ mod tests {
         buf.clear();
         let cigar: CigarBuf =
             iter::repeat_n(Op::new(Kind::Match, 1), MAX_CIGAR_OP_COUNT + 1).collect();
-        let overflowing_cigar = overflowing_write_cigar_op_count(&mut buf, 4, &cigar)?;
+        let overflowing_cigar =
+            overflowing_write_cigar_op_count(&mut buf, 4, &CigarRef::Cigar(Box::new(&cigar)))?;
         assert_eq!(buf, [0x02, 0x00]);
         assert_eq!(
             overflowing_cigar,
@@ -149,7 +173,7 @@ mod tests {
         fn t(buf: &mut Vec<u8>, cigar: &CigarBuf, expected: &[u8]) -> Result<(), EncodeError> {
             buf.clear();
             let c = CigarRef::Cigar(Box::new(cigar));
-            write_cigar(buf, c)?;
+            write_cigar(buf, &c)?;
             assert_eq!(buf, expected);
             Ok(())
         }

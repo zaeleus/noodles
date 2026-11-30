@@ -7,7 +7,7 @@ mod value;
 use std::io;
 
 use noodles_sam::alignment::record::{
-    Cigar,
+    CigarRef,
     data::field::{Tag, Type, Value, value::array::Subtype},
 };
 
@@ -21,15 +21,12 @@ pub(super) fn write_field(dst: &mut Vec<u8>, tag: Tag, value: &Value) -> io::Res
     Ok(())
 }
 
-pub(crate) fn write_cigar<C>(dst: &mut Vec<u8>, cigar: &C) -> io::Result<()>
-where
-    C: Cigar,
-{
+pub(crate) fn write_cigar(dst: &mut Vec<u8>, cigar: &CigarRef<'_>) -> io::Result<()> {
     write_tag(dst, Tag::CIGAR);
     write_type(dst, Type::Array);
     value::array::write_header(dst, Subtype::UInt32, cigar.len())?;
 
-    crate::record::codec::encoder::write_generic_cigar(dst, cigar)
+    crate::record::codec::encoder::write_cigar(dst, cigar)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
 
     Ok(())
@@ -57,7 +54,7 @@ mod tests {
 
         let mut buf = Vec::new();
         let cigar: CigarBuf = [Op::new(Kind::Match, 4)].into_iter().collect();
-        write_cigar(&mut buf, &cigar)?;
+        write_cigar(&mut buf, &CigarRef::Cigar(Box::new(&cigar)))?;
 
         let expected = [
             b'C', b'G', // tag = CG
