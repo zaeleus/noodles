@@ -25,10 +25,10 @@ fn is_valid(s: &BStr) -> bool {
 
     // § 1.5 "The alignment section: optional fields" (2024-11-06): "`([0-9A-F][0-9A-F])*`".
     fn is_hexdigit(b: u8) -> bool {
-        matches!(b, b'0'..=b'9' | b'A'..=b'F')
+        b.is_ascii_digit() | matches!(b, b'A'..=b'F')
     }
 
-    is_even(s.len()) && s.iter().copied().all(is_hexdigit)
+    is_even(s.len()) && s.iter().fold(true, |acc, &b| acc & is_hexdigit(b))
 }
 
 #[cfg(test)]

@@ -4,6 +4,10 @@ use noodles_sam::alignment::record::{QualityScores, QualityScoresRef};
 
 use super::num::write_u8;
 
+// § 4.2.3 "SEQ and QUAL encoding" (2023-05-24): "Base qualities are stored as bytes in the range
+// [0, 93]..."
+const MAX_SCORE: u8 = 93;
+
 pub(super) fn write_quality_scores(
     dst: &mut Vec<u8>,
     base_count: usize,
@@ -35,7 +39,7 @@ pub(super) fn write_quality_scores(
 }
 
 fn write_raw_quality_scores(dst: &mut Vec<u8>, src: &[u8]) -> io::Result<()> {
-    if src.iter().all(|&n| is_valid_score(n)) {
+    if src.iter().fold(true, |acc, &n| acc & is_valid_score(n)) {
         dst.extend(src);
         Ok(())
     } else {
@@ -44,19 +48,17 @@ fn write_raw_quality_scores(dst: &mut Vec<u8>, src: &[u8]) -> io::Result<()> {
 }
 
 fn write_offset_quality_scores(dst: &mut Vec<u8>, src: &[u8], offset: u8) -> io::Result<()> {
-    for n in src {
-        let m = n
-            .checked_sub(offset)
-            .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
+    let max = offset.saturating_add(MAX_SCORE);
 
-        if is_valid_score(m) {
-            dst.push(m);
-        } else {
-            return Err(io::Error::from(io::ErrorKind::InvalidInput));
-        }
+    if src
+        .iter()
+        .fold(true, |acc, n| acc & (offset..=max).contains(n))
+    {
+        dst.extend(src.iter().map(|&n| n - offset));
+        Ok(())
+    } else {
+        Err(io::Error::from(io::ErrorKind::InvalidInput))
     }
-
-    Ok(())
 }
 
 fn write_generic_quality_scores<S>(dst: &mut Vec<u8>, quality_scores: S) -> io::Result<()>
@@ -77,9 +79,6 @@ where
 }
 
 fn is_valid_score(score: u8) -> bool {
-    // § 4.2.3 "SEQ and QUAL encoding" (2023-05-24): "Base qualities are stored as bytes in the
-    // range [0, 93]..."
-    const MAX_SCORE: u8 = 93;
     score <= MAX_SCORE
 }
 

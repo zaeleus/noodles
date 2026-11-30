@@ -48,7 +48,10 @@ pub(super) fn write_field(dst: &mut Vec<u8>, src: &mut &[u8]) -> io::Result<()> 
             // SAFETY: `buf` is nonempty.
             let value = &buf[..buf.len() - 1];
 
-            if !value.iter().all(|b| matches!(b, b' '..=b'~')) {
+            if !value
+                .iter()
+                .fold(true, |acc, &b| acc & matches!(b, b' '..=b'~'))
+            {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
                     "invalid string",
@@ -65,7 +68,9 @@ pub(super) fn write_field(dst: &mut Vec<u8>, src: &mut &[u8]) -> io::Result<()> 
             let value = &buf[..buf.len() - 1];
 
             if !value.len().is_multiple_of(2)
-                || !value.iter().all(|b| matches!(b, b'0'..=b'9' | b'A'..=b'F'))
+                || !value.iter().fold(true, |acc, &b| {
+                    acc & (b.is_ascii_digit() | matches!(b, b'A'..=b'F'))
+                })
             {
                 return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid hex"));
             }

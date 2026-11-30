@@ -78,10 +78,9 @@ fn write_four_byte_packed_cigar(dst: &mut Vec<u8>, src: &[u8]) -> Result<(), Enc
     const MAX_KIND_VALUE: u8 = 8;
 
     if let (chunks, []) = src.as_chunks() {
-        if !chunks
-            .iter()
-            .all(|[b, _, _, _]| (b & 0x0f) <= MAX_KIND_VALUE)
-        {
+        if !chunks.iter().fold(true, |acc, &[b, _, _, _]| {
+            acc & ((b & 0x0f) <= MAX_KIND_VALUE)
+        }) {
             return Err(EncodeError::Io(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "invalid kind",

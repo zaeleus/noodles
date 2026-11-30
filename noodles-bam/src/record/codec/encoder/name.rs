@@ -63,7 +63,9 @@ pub(super) fn write_name(dst: &mut Vec<u8>, name: Option<&BStr>) -> Result<(), E
 fn is_valid(buf: &[u8]) -> bool {
     (MIN_LENGTH..=MAX_LENGTH).contains(&buf.len())
         && buf != MISSING
-        && buf.iter().all(|&b| b.is_ascii_graphic() && b != b'@')
+        && buf
+            .iter()
+            .fold(true, |acc, &b| acc & (b.is_ascii_graphic() & (b != b'@')))
 }
 
 #[cfg(test)]

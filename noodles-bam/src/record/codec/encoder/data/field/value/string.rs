@@ -27,7 +27,7 @@ fn is_valid(s: &BStr) -> bool {
         matches!(b, b' '..=b'~')
     }
 
-    s.iter().copied().all(is_valid_char)
+    s.iter().fold(true, |acc, &b| acc & is_valid_char(b))
 }
 
 #[cfg(test)]
