@@ -1,16 +1,6 @@
-use std::io::{self, Write};
-
 use crate::alignment::record::cigar::op::Kind;
 
-pub(super) fn write_kind<W>(writer: &mut W, kind: Kind) -> io::Result<()>
-where
-    W: Write,
-{
-    let c = encode(kind);
-    writer.write_all(&[c])
-}
-
-fn encode(kind: Kind) -> u8 {
+pub(super) fn encode(kind: Kind) -> u8 {
     match kind {
         Kind::Match => b'M',
         Kind::Insertion => b'I',
@@ -27,14 +17,6 @@ fn encode(kind: Kind) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn test_write_kind() -> io::Result<()> {
-        let mut buf = Vec::new();
-        write_kind(&mut buf, Kind::Match)?;
-        assert_eq!(buf, b"M");
-        Ok(())
-    }
 
     #[test]
     fn test_encode() {

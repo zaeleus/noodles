@@ -2,16 +2,25 @@ mod kind;
 
 use std::io::{self, Write};
 
-use self::kind::write_kind;
-use crate::{alignment::record::cigar::Op, io::writer::num};
+use lexical_core::FormattedSize;
+
+use crate::alignment::record::cigar::Op;
+
+const MAX_ENCODED_SIZE: usize = usize::FORMATTED_SIZE + size_of::<u8>();
 
 pub(super) fn write_op<W>(writer: &mut W, op: Op) -> io::Result<()>
 where
     W: Write,
 {
-    num::write_usize(writer, op.len())?;
-    write_kind(writer, op.kind())?;
-    Ok(())
+    let mut dst = [0; MAX_ENCODED_SIZE];
+    let len = encode_op(&mut dst, op);
+    writer.write_all(&dst[..len])
+}
+
+fn encode_op(dst: &mut [u8], op: Op) -> usize {
+    let len = lexical_core::write(op.len(), dst).len();
+    dst[len] = kind::encode(op.kind());
+    len + size_of::<u8>()
 }
 
 #[cfg(test)]
