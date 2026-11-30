@@ -45,7 +45,7 @@ pub(super) fn overflowing_write_cigar_op_count(
     dst: &mut Vec<u8>,
     base_count: usize,
     cigar: &CigarRef<'_>,
-) -> io::Result<Option<sam::alignment::record_buf::Cigar>> {
+) -> io::Result<Option<(sam::alignment::record_buf::Cigar, usize)>> {
     const OVERFLOWING_OP_COUNT: u16 = 2;
 
     if let Ok(op_count) = u16::try_from(cigar.len()) {
@@ -55,79 +55,104 @@ pub(super) fn overflowing_write_cigar_op_count(
         write_u16_le(dst, OVERFLOWING_OP_COUNT);
 
         let k = base_count;
-        let m = calculate_alignment_span(cigar)?;
+        let (m, read_length) = calculate_alignment_span_and_read_length(cigar)?;
 
-        Ok(Some(
-            [Op::new(Kind::SoftClip, k), Op::new(Kind::Skip, m)]
-                .into_iter()
-                .collect(),
-        ))
+        let c = [Op::new(Kind::SoftClip, k), Op::new(Kind::Skip, m)]
+            .into_iter()
+            .collect();
+
+        Ok(Some((c, read_length)))
     }
 }
 
-pub(super) fn write_cigar(dst: &mut Vec<u8>, cigar: &CigarRef<'_>) -> Result<(), EncodeError> {
+pub(super) fn write_cigar(dst: &mut Vec<u8>, cigar: &CigarRef<'_>) -> Result<usize, EncodeError> {
     match cigar {
         CigarRef::FourBytePacked(src) => write_four_byte_packed_cigar(dst, src),
         CigarRef::Cigar(c) => write_generic_cigar(dst, c),
     }
 }
 
-fn write_four_byte_packed_cigar(dst: &mut Vec<u8>, src: &[u8]) -> Result<(), EncodeError> {
-    const MAX_KIND_VALUE: u8 = 8;
-
-    if let (chunks, []) = src.as_chunks() {
-        if !chunks.iter().fold(true, |acc, &[b, _, _, _]| {
-            acc & ((b & 0x0f) <= MAX_KIND_VALUE)
-        }) {
-            return Err(EncodeError::Io(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "invalid kind",
-            )));
-        }
-    } else {
+fn write_four_byte_packed_cigar(dst: &mut Vec<u8>, src: &[u8]) -> Result<usize, EncodeError> {
+    let (chunks, []) = src.as_chunks() else {
         unreachable!();
+    };
+
+    let mut read_length = 0;
+
+    for chunk in chunks {
+        let n = u32::from_le_bytes(*chunk);
+        let op = decode_op(n)
+            .map_err(|e| EncodeError::Io(io::Error::new(io::ErrorKind::InvalidInput, e)))?;
+
+        if op.kind().consumes_read() {
+            read_length += op.len();
+        }
     }
 
     dst.extend(src);
 
-    Ok(())
+    Ok(read_length)
 }
 
-pub(super) fn write_generic_cigar<C>(dst: &mut Vec<u8>, cigar: &C) -> Result<(), EncodeError>
+pub(super) fn write_generic_cigar<C>(dst: &mut Vec<u8>, cigar: &C) -> Result<usize, EncodeError>
 where
     C: Cigar,
 {
+    let mut read_length = 0;
+
     for result in cigar.iter() {
         let op = result.map_err(EncodeError::Io)?;
+
+        if op.kind().consumes_read() {
+            read_length += op.len();
+        }
+
         let n = encode_op(op).map_err(EncodeError::InvalidOp)?;
         write_u32_le(dst, n);
     }
 
-    Ok(())
+    Ok(read_length)
 }
 
-fn calculate_alignment_span(cigar: &CigarRef<'_>) -> io::Result<usize> {
+fn calculate_alignment_span_and_read_length(cigar: &CigarRef<'_>) -> io::Result<(usize, usize)> {
+    let mut alignment_span = 0;
+    let mut read_length = 0;
+
     match cigar {
         CigarRef::FourBytePacked(src) => {
             let (chunks, []) = src.as_chunks() else {
                 unreachable!();
             };
 
-            let mut span = 0;
-
             for chunk in chunks {
                 let n = u32::from_le_bytes(*chunk);
                 let op = decode_op(n).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
 
                 if op.kind().consumes_reference() {
-                    span += op.len();
+                    alignment_span += op.len();
+                }
+
+                if op.kind().consumes_read() {
+                    read_length += op.len();
                 }
             }
-
-            Ok(span)
         }
-        CigarRef::Cigar(c) => c.alignment_span(),
+        CigarRef::Cigar(c) => {
+            for result in c.iter() {
+                let op = result?;
+
+                if op.kind().consumes_reference() {
+                    alignment_span += op.len();
+                }
+
+                if op.kind().consumes_read() {
+                    read_length += op.len();
+                }
+            }
+        }
     }
+
+    Ok((alignment_span, read_length))
 }
 
 #[cfg(test)]
@@ -158,11 +183,12 @@ mod tests {
         assert_eq!(buf, [0x02, 0x00]);
         assert_eq!(
             overflowing_cigar,
-            Some(
+            Some((
                 [Op::new(Kind::SoftClip, 4), Op::new(Kind::Skip, 1 << 16)]
                     .into_iter()
-                    .collect()
-            )
+                    .collect(),
+                65536
+            ))
         );
 
         Ok(())

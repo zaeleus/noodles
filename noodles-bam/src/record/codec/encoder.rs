@@ -135,14 +135,14 @@ where
         .map_err(EncodeError::InvalidName)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
 
-    if let Some(c) = &overflowing_cigar {
+    let read_length = if let Some((c, read_length)) = &overflowing_cigar {
         write_generic_cigar(dst, c).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+        *read_length
     } else {
-        write_cigar(dst, &cigar).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
-    }
+        write_cigar(dst, &cigar).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?
+    };
 
     // seq
-    let read_length = record.cigar().read_length()?;
     write_sequence(dst, read_length, sequence)?;
 
     // qual
