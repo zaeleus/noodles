@@ -102,7 +102,8 @@ where
     write_bin(dst, alignment_start, alignment_end);
 
     // n_cigar_op
-    let base_count = record.sequence().len();
+    let sequence = record.sequence_ref();
+    let base_count = sequence.len();
     let cigar = overflowing_write_cigar_op_count(dst, base_count, &record.cigar())?;
 
     // flag
@@ -142,7 +143,7 @@ where
 
     // seq
     let read_length = record.cigar().read_length()?;
-    write_sequence(dst, read_length, record.sequence_ref())?;
+    write_sequence(dst, read_length, sequence)?;
 
     // qual
     write_quality_scores(dst, base_count, record.quality_scores_ref())?;
