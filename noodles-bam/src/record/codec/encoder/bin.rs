@@ -1,22 +1,31 @@
 use noodles_core::Position;
 
-use super::num::write_u16_le;
-
 // § 4.2.1 "BIN field calculation" (2021-06-03): "Note unmapped reads with `POS` 0 (which
 // becomes -1 in BAM) therefore use `reg2bin(-1, 0)` which is computed as 4680."
 const UNMAPPED_BIN: u16 = 4680;
 
 pub(super) fn write_bin(
-    dst: &mut Vec<u8>,
+    dst: &mut [u8; size_of::<u16>()],
     alignment_start: Option<Position>,
-    alignment_end: Option<Position>,
+    alignment_span: usize,
 ) {
-    let n = match (alignment_start, alignment_end) {
-        (Some(start), Some(end)) => region_to_bin(start, end),
-        _ => UNMAPPED_BIN,
-    };
+    let n = calculate_bin(alignment_start, alignment_span);
+    *dst = n.to_le_bytes();
+}
 
-    write_u16_le(dst, n);
+fn calculate_bin(alignment_start: Option<Position>, alignment_span: usize) -> u16 {
+    match alignment_start {
+        Some(start) => {
+            let end = alignment_span
+                .checked_sub(1)
+                .and_then(|n| usize::from(start).checked_add(n))
+                .and_then(Position::new)
+                .unwrap_or(start);
+
+            region_to_bin(start, end)
+        }
+        None => UNMAPPED_BIN,
+    }
 }
 
 // § 5.3 "C source code for computing bin number and overlapping bins" (2021-06-03)
@@ -49,15 +58,16 @@ mod tests {
 
     #[test]
     fn test_write_bin() {
-        let mut buf = Vec::new();
-
-        buf.clear();
-        write_bin(&mut buf, None, None);
+        let mut buf = [0; size_of::<u16>()];
+        write_bin(&mut buf, None, 0);
         assert_eq!(buf, [0x48, 0x12]);
+    }
 
-        buf.clear();
-        write_bin(&mut buf, Position::new(8), Position::new(13));
-        assert_eq!(buf, [0x49, 0x12]);
+    #[test]
+    fn test_calculate_bin() {
+        assert_eq!(calculate_bin(None, 0), UNMAPPED_BIN);
+        assert_eq!(calculate_bin(Position::new(8), 0), 4681);
+        assert_eq!(calculate_bin(Position::new(8), 5), 4681);
     }
 
     #[test]

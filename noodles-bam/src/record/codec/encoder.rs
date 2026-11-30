@@ -31,6 +31,7 @@ use self::{
     sequence::write_sequence,
     template_length::write_template_length,
 };
+use crate::record::codec::encoder::num::write_u16_le;
 
 /// An error when a BAM record fails to encode.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -98,9 +99,9 @@ where
     let mapping_quality = record.mapping_quality().transpose()?;
     write_mapping_quality(dst, mapping_quality);
 
-    // bin
-    let alignment_end = record.alignment_end().transpose()?;
-    write_bin(dst, alignment_start, alignment_end);
+    // bin (deferred)
+    let bin_offset = dst.len();
+    write_u16_le(dst, 0);
 
     // n_cigar_op
     let sequence = record.sequence_ref();
@@ -135,14 +136,18 @@ where
         .map_err(EncodeError::InvalidName)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
 
-    let read_length = if let Some((c, read_length)) = &overflowing_cigar {
-        write_generic_cigar(dst, c).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
-        *read_length
+    let (alignment_span, read_length) = if let Some((c, read_length)) = &overflowing_cigar {
+        let (alignment_span, _) = write_generic_cigar(dst, c)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+
+        (alignment_span, *read_length)
     } else {
-        let (_, read_length) =
-            write_cigar(dst, &cigar).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
-        read_length
+        write_cigar(dst, &cigar).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?
     };
+
+    // bin (commit)
+    let bin_dst = dst[bin_offset..].first_chunk_mut().unwrap();
+    write_bin(bin_dst, alignment_start, alignment_span);
 
     // seq
     write_sequence(dst, read_length, sequence)?;
