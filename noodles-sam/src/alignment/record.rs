@@ -208,6 +208,44 @@ impl Record for Box<dyn Record> {
     fn data(&self) -> Box<dyn Data<'_> + '_> {
         (**self).data()
     }
+
+    fn reference_sequence<'h>(
+        &self,
+        header: &'h Header,
+    ) -> Option<io::Result<(&'h BStr, &'h Map<ReferenceSequence>)>> {
+        (**self).reference_sequence(header)
+    }
+
+    fn mate_reference_sequence<'h>(
+        &self,
+        header: &'h Header,
+    ) -> Option<io::Result<(&'h BStr, &'h Map<ReferenceSequence>)>> {
+        (**self).mate_reference_sequence(header)
+    }
+
+    fn alignment_span(&self) -> Option<io::Result<usize>> {
+        (**self).alignment_span()
+    }
+
+    fn alignment_end(&self) -> Option<io::Result<Position>> {
+        (**self).alignment_end()
+    }
+
+    fn cigar_ref(&self) -> CigarRef<'_> {
+        (**self).cigar_ref()
+    }
+
+    fn sequence_ref(&self) -> SequenceRef<'_> {
+        (**self).sequence_ref()
+    }
+
+    fn quality_scores_ref(&self) -> QualityScoresRef<'_> {
+        (**self).quality_scores_ref()
+    }
+
+    fn data_ref(&self) -> DataRef<'_> {
+        (**self).data_ref()
+    }
 }
 
 fn get_reference_sequence(
