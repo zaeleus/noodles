@@ -2,8 +2,11 @@ mod op;
 
 use std::io::{self, Write};
 
-use self::op::write_op;
+use self::op::{MAX_ENCODED_SIZE, encode_op};
+use super::MISSING;
 use crate::alignment::record::Cigar;
+
+const BUF_SIZE: usize = 256;
 
 /// Writes a SAM record CIGAR string.
 ///
@@ -34,15 +37,34 @@ where
     W: Write,
     C: Cigar,
 {
-    use super::MISSING;
+    write_generic_cigar(writer, cigar)
+}
 
+fn write_generic_cigar<W, C>(writer: &mut W, cigar: &C) -> io::Result<()>
+where
+    W: Write,
+    C: Cigar,
+{
     if cigar.is_empty() {
-        writer.write_all(&[MISSING])?;
-    } else {
-        for result in cigar.iter() {
-            let op = result?;
-            write_op(writer, op)?;
+        return writer.write_all(&[MISSING]);
+    }
+
+    let mut buf = [0; BUF_SIZE];
+    let mut pos = 0;
+
+    for result in cigar.iter() {
+        let op = result?;
+
+        if pos + MAX_ENCODED_SIZE > BUF_SIZE {
+            writer.write_all(&buf[..pos])?;
+            pos = 0;
         }
+
+        pos += encode_op(&mut buf[pos..], op);
+    }
+
+    if pos > 0 {
+        writer.write_all(&buf[..pos])?;
     }
 
     Ok(())
