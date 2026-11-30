@@ -46,12 +46,8 @@ where
 
     writer.write_all(DELIMITER)?;
 
-    let reference_sequence_name = record
-        .reference_sequence(header)
-        .transpose()?
-        .map(|(name, _)| name.as_ref());
-
-    write_reference_sequence_name(writer, reference_sequence_name)?;
+    let reference_sequence_id = record.reference_sequence_id(header).transpose()?;
+    write_reference_sequence_name(writer, header.reference_sequences(), reference_sequence_id)?;
 
     writer.write_all(DELIMITER)?;
     let alignment_start = record.alignment_start().transpose()?;
@@ -66,15 +62,13 @@ where
 
     writer.write_all(DELIMITER)?;
 
-    let mate_reference_sequence_name = record
-        .mate_reference_sequence(header)
-        .transpose()?
-        .map(|(name, _)| name.as_ref());
+    let mate_reference_sequence_id = record.mate_reference_sequence_id(header).transpose()?;
 
     write_mate_reference_sequence_name(
         writer,
-        reference_sequence_name,
-        mate_reference_sequence_name,
+        header.reference_sequences(),
+        reference_sequence_id,
+        mate_reference_sequence_id,
     )?;
 
     writer.write_all(DELIMITER)?;
