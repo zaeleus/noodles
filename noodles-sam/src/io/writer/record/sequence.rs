@@ -92,7 +92,7 @@ fn write_raw_sequence<W>(writer: &mut W, sequence: &[u8]) -> io::Result<()>
 where
     W: Write,
 {
-    if sequence.iter().all(|&b| is_valid_base(b)) {
+    if sequence.iter().fold(true, |acc, &b| acc & is_valid_base(b)) {
         writer.write_all(sequence)
     } else {
         Err(io::Error::from(io::ErrorKind::InvalidInput))
@@ -117,7 +117,7 @@ where
 
 // § 1.4 "The alignment section: mandatory fields" (2024-11-06): `[A-Za-z=.]+`.
 fn is_valid_base(b: u8) -> bool {
-    matches!(b, b'A'..=b'Z' | b'a'..=b'z' | b'=' | b'.')
+    b.is_ascii_alphabetic() | (b == b'=') | (b == b'.')
 }
 
 #[cfg(test)]

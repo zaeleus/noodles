@@ -20,7 +20,7 @@ fn is_valid(buf: &[u8]) -> bool {
         matches!(b, b' '..=b'~')
     }
 
-    buf.iter().copied().all(is_valid_char)
+    buf.iter().fold(true, |acc, &b| acc & is_valid_char(b))
 }
 
 #[cfg(test)]

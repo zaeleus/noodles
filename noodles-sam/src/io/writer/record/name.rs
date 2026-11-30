@@ -25,7 +25,9 @@ where
 fn is_valid(buf: &[u8]) -> bool {
     (1..=MAX_LENGTH).contains(&buf.len())
         && buf != MISSING
-        && buf.iter().all(|&b| b.is_ascii_graphic() && b != b'@')
+        && buf
+            .iter()
+            .fold(true, |acc, &b| acc & (b.is_ascii_graphic() & (b != b'@')))
 }
 
 #[cfg(test)]

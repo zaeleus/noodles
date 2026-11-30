@@ -18,10 +18,10 @@ fn is_valid(buf: &[u8]) -> bool {
     }
 
     fn is_hexdigit(b: u8) -> bool {
-        matches!(b, b'0'..=b'9' | b'A'..=b'F')
+        b.is_ascii_digit() | matches!(b, b'A'..=b'F')
     }
 
-    is_even(buf.len()) && buf.iter().copied().all(is_hexdigit)
+    is_even(buf.len()) && buf.iter().fold(true, |acc, &b| acc & is_hexdigit(b))
 }
 
 #[cfg(test)]

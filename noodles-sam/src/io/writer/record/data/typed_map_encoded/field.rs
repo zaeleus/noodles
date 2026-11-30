@@ -192,7 +192,10 @@ where
     let (buf, rest) = src.split_at(i);
     *src = &rest[1..];
 
-    if !buf.iter().all(|b| matches!(b, b' '..=b'~')) {
+    if !buf
+        .iter()
+        .fold(true, |acc, &b| acc & matches!(b, b' '..=b'~'))
+    {
         return Err(io::Error::from(io::ErrorKind::InvalidInput));
     }
 
@@ -212,7 +215,11 @@ where
     let (buf, rest) = src.split_at(i);
     *src = &rest[1..];
 
-    if !buf.len().is_multiple_of(2) || !buf.iter().all(|b| matches!(b, b'0'..=b'9' | b'A'..=b'F')) {
+    if !buf.len().is_multiple_of(2)
+        || !buf.iter().fold(true, |acc, &b| {
+            acc & (b.is_ascii_digit() | matches!(b, b'A'..=b'F'))
+        })
+    {
         return Err(io::Error::from(io::ErrorKind::InvalidInput));
     }
 

@@ -55,7 +55,10 @@ where
 
     let mut buf = [0; CHUNK_SIZE];
 
-    if quality_scores.iter().all(|&n| is_valid_score(n)) {
+    if quality_scores
+        .iter()
+        .fold(true, |acc, &n| acc & is_valid_score(n))
+    {
         for chunk in quality_scores.chunks(CHUNK_SIZE) {
             for (&s, d) in chunk.iter().zip(&mut buf) {
                 *d = encode(s);
@@ -85,7 +88,10 @@ where
             if quality_scores == [MISSING] {
                 let n = encode(ADJUSTED_MISSING_SCORE);
                 writer.write_all(&[n])?;
-            } else if quality_scores.iter().all(|&n| is_valid_encoded_score(n)) {
+            } else if quality_scores
+                .iter()
+                .fold(true, |acc, &n| acc & is_valid_encoded_score(n))
+            {
                 writer.write_all(quality_scores)?;
             } else {
                 return Err(io::Error::from(io::ErrorKind::InvalidInput));
