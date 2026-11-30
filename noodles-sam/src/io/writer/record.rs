@@ -15,6 +15,7 @@ use std::io::{self, Write};
 
 pub use self::cigar::write_cigar;
 use self::{
+    cigar::write_cigar_ref,
     data::write_data,
     flags::write_flags,
     mapping_quality::write_mapping_quality,
@@ -59,10 +60,8 @@ where
     let mapping_quality = record.mapping_quality().transpose()?;
     write_mapping_quality(writer, mapping_quality)?;
 
-    let cigar = record.cigar();
-
     writer.write_all(DELIMITER)?;
-    write_cigar(writer, &cigar)?;
+    write_cigar_ref(writer, record.cigar_ref())?;
 
     writer.write_all(DELIMITER)?;
 
@@ -86,7 +85,7 @@ where
     write_template_length(writer, template_length)?;
 
     writer.write_all(DELIMITER)?;
-    let read_length = cigar.read_length()?;
+    let read_length = record.cigar().read_length()?;
     write_sequence(writer, read_length, record.sequence_ref())?;
 
     let base_count = record.sequence().len();

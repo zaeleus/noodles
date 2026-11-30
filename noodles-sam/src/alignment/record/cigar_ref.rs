@@ -54,7 +54,7 @@ impl CigarRef<'_> {
     }
 }
 
-fn decode_op(n: u32) -> io::Result<Op> {
+pub(crate) fn decode_op(n: u32) -> io::Result<Op> {
     let kind = match n & 0x0f {
         0 => Kind::Match,
         1 => Kind::Insertion,

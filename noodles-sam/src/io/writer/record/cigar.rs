@@ -4,7 +4,7 @@ use std::io::{self, Write};
 
 use self::op::{MAX_ENCODED_SIZE, encode_op};
 use super::MISSING;
-use crate::alignment::record::Cigar;
+use crate::alignment::record::{Cigar, CigarRef, cigar_ref::decode_op};
 
 const BUF_SIZE: usize = 256;
 
@@ -38,6 +38,50 @@ where
     C: Cigar,
 {
     write_generic_cigar(writer, cigar)
+}
+
+pub(super) fn write_cigar_ref<W>(writer: &mut W, cigar: CigarRef<'_>) -> io::Result<()>
+where
+    W: Write,
+{
+    match cigar {
+        CigarRef::FourBytePacked(src) => write_four_byte_packed_cigar(writer, src),
+        CigarRef::Cigar(cigar) => write_generic_cigar(writer, &cigar),
+    }
+}
+
+fn write_four_byte_packed_cigar<W>(writer: &mut W, src: &[u8]) -> io::Result<()>
+where
+    W: Write,
+{
+    if src.is_empty() {
+        return writer.write_all(&[MISSING]);
+    }
+
+    let (chunks, []) = src.as_chunks() else {
+        unreachable!();
+    };
+
+    let mut buf = [0; BUF_SIZE];
+    let mut pos = 0;
+
+    for chunk in chunks {
+        let n = u32::from_le_bytes(*chunk);
+        let op = decode_op(n)?;
+
+        if pos + MAX_ENCODED_SIZE > BUF_SIZE {
+            writer.write_all(&buf[..pos])?;
+            pos = 0;
+        }
+
+        pos += encode_op(&mut buf[pos..], op);
+    }
+
+    if pos > 0 {
+        writer.write_all(&buf[..pos])?;
+    }
+
+    Ok(())
 }
 
 fn write_generic_cigar<W, C>(writer: &mut W, cigar: &C) -> io::Result<()>
@@ -99,6 +143,34 @@ mod tests {
             .into_iter()
             .collect();
         t(&mut buf, &cigar, b"4M2H")?;
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_write_four_byte_packed_cigar() -> io::Result<()> {
+        let mut buf = Vec::new();
+
+        buf.clear();
+        write_four_byte_packed_cigar(&mut buf, &[])?;
+        assert_eq!(buf, b"*");
+
+        buf.clear();
+        let src = [0x40, 0x00, 0x00, 0x00];
+        write_four_byte_packed_cigar(&mut buf, &src)?;
+        assert_eq!(buf, b"4M");
+
+        buf.clear();
+        let src = [0x40, 0x00, 0x00, 0x00, 0x25, 0x00, 0x00, 0x00];
+        write_four_byte_packed_cigar(&mut buf, &src)?;
+        assert_eq!(buf, b"4M2H");
+
+        buf.clear();
+        let src = [0x0f, 0x00, 0x00, 0x00];
+        assert!(matches!(
+            write_four_byte_packed_cigar(&mut buf, &src),
+            Err(e) if e.kind() == io::ErrorKind::InvalidData
+        ));
 
         Ok(())
     }

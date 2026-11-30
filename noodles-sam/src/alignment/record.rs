@@ -1,7 +1,7 @@
 //! Alignment record.
 
 pub mod cigar;
-mod cigar_ref;
+pub(crate) mod cigar_ref;
 pub mod data;
 mod data_ref;
 mod flags;
