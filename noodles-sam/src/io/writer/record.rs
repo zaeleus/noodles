@@ -36,6 +36,7 @@ where
     R: Record + ?Sized,
 {
     const DELIMITER: &[u8] = b"\t";
+    const LINE_FEED: &[u8] = b"\n";
 
     write_name(writer, record.name())?;
 
@@ -94,7 +95,7 @@ where
 
     write_data(writer, record.data_ref())?;
 
-    writeln!(writer)?;
+    writer.write_all(LINE_FEED)?;
 
     Ok(())
 }
