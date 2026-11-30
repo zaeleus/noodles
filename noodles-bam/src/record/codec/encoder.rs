@@ -89,7 +89,8 @@ where
         .map_err(EncodeError::InvalidAlignmentStart)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
 
-    name::write_length(dst, record.name())
+    let name = record.name();
+    name::write_length(dst, name)
         .map_err(EncodeError::InvalidName)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
 
@@ -129,7 +130,7 @@ where
     write_template_length(dst, template_length);
 
     // read_name
-    write_name(dst, record.name())
+    write_name(dst, name)
         .map_err(EncodeError::InvalidName)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
 
