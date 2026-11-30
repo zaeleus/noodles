@@ -94,7 +94,7 @@ pub(super) fn write_field(dst: &mut Vec<u8>, src: &mut &[u8]) -> io::Result<()> 
                 }
             };
 
-            let len = size * count;
+            let len = size.checked_mul(count).ok_or_else(unexpected_eof)?;
             src.split_off(..len).ok_or_else(unexpected_eof)?;
         }
         _ => return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid type")),
@@ -144,7 +144,8 @@ fn consume_cigar_field(src: &mut &[u8], ty: u8) -> io::Result<()> {
         usize::try_from(n).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))
     })?;
 
-    let len = count * size_of::<u32>();
+    let size = size_of::<u32>();
+    let len = size.checked_mul(count).ok_or_else(unexpected_eof)?;
     src.split_off(..len).ok_or_else(unexpected_eof)?;
 
     Ok(())

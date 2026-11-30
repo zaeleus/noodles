@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+  * bam/record/codec/encoder/data/typed_map_encoded/field: Validate calculated
+    lengths.
+
 ## 0.99.0 - 2026-11-20
 
 ### Changed
