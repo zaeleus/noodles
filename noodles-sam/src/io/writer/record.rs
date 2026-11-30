@@ -61,7 +61,7 @@ where
     write_mapping_quality(writer, mapping_quality)?;
 
     writer.write_all(DELIMITER)?;
-    write_cigar_ref(writer, record.cigar_ref())?;
+    let read_length = write_cigar_ref(writer, record.cigar_ref())?;
 
     writer.write_all(DELIMITER)?;
 
@@ -85,7 +85,6 @@ where
     write_template_length(writer, template_length)?;
 
     writer.write_all(DELIMITER)?;
-    let read_length = record.cigar().read_length()?;
     let sequence = record.sequence_ref();
     let base_count = sequence.len();
     write_sequence(writer, read_length, sequence)?;

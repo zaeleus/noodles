@@ -37,10 +37,11 @@ where
     W: Write,
     C: Cigar,
 {
-    write_generic_cigar(writer, cigar)
+    write_generic_cigar(writer, cigar)?;
+    Ok(())
 }
 
-pub(super) fn write_cigar_ref<W>(writer: &mut W, cigar: CigarRef<'_>) -> io::Result<()>
+pub(super) fn write_cigar_ref<W>(writer: &mut W, cigar: CigarRef<'_>) -> io::Result<usize>
 where
     W: Write,
 {
@@ -50,12 +51,13 @@ where
     }
 }
 
-fn write_four_byte_packed_cigar<W>(writer: &mut W, src: &[u8]) -> io::Result<()>
+fn write_four_byte_packed_cigar<W>(writer: &mut W, src: &[u8]) -> io::Result<usize>
 where
     W: Write,
 {
     if src.is_empty() {
-        return writer.write_all(&[MISSING]);
+        writer.write_all(&[MISSING])?;
+        return Ok(0);
     }
 
     let (chunks, []) = src.as_chunks() else {
@@ -64,11 +66,16 @@ where
 
     let mut buf = [0; BUF_SIZE];
     let mut pos = 0;
+    let mut read_length = 0;
 
     for chunk in chunks {
         let n = u32::from_le_bytes(*chunk);
         let op = decode_op(n)?;
 
+        if op.kind().consumes_read() {
+            read_length += op.len();
+        }
+
         if pos + MAX_ENCODED_SIZE > BUF_SIZE {
             writer.write_all(&buf[..pos])?;
             pos = 0;
@@ -81,23 +88,29 @@ where
         writer.write_all(&buf[..pos])?;
     }
 
-    Ok(())
+    Ok(read_length)
 }
 
-fn write_generic_cigar<W, C>(writer: &mut W, cigar: &C) -> io::Result<()>
+fn write_generic_cigar<W, C>(writer: &mut W, cigar: &C) -> io::Result<usize>
 where
     W: Write,
     C: Cigar,
 {
     if cigar.is_empty() {
-        return writer.write_all(&[MISSING]);
+        writer.write_all(&[MISSING])?;
+        return Ok(0);
     }
 
     let mut buf = [0; BUF_SIZE];
     let mut pos = 0;
+    let mut read_length = 0;
 
     for result in cigar.iter() {
         let op = result?;
+
+        if op.kind().consumes_read() {
+            read_length += op.len();
+        }
 
         if pos + MAX_ENCODED_SIZE > BUF_SIZE {
             writer.write_all(&buf[..pos])?;
@@ -111,7 +124,7 @@ where
         writer.write_all(&buf[..pos])?;
     }
 
-    Ok(())
+    Ok(read_length)
 }
 
 #[cfg(test)]
@@ -152,18 +165,21 @@ mod tests {
         let mut buf = Vec::new();
 
         buf.clear();
-        write_four_byte_packed_cigar(&mut buf, &[])?;
+        let actual_read_length = write_four_byte_packed_cigar(&mut buf, &[])?;
         assert_eq!(buf, b"*");
+        assert_eq!(actual_read_length, 0);
 
         buf.clear();
         let src = [0x40, 0x00, 0x00, 0x00];
-        write_four_byte_packed_cigar(&mut buf, &src)?;
+        let actual_read_length = write_four_byte_packed_cigar(&mut buf, &src)?;
         assert_eq!(buf, b"4M");
+        assert_eq!(actual_read_length, 4);
 
         buf.clear();
         let src = [0x40, 0x00, 0x00, 0x00, 0x25, 0x00, 0x00, 0x00];
-        write_four_byte_packed_cigar(&mut buf, &src)?;
+        let actual_read_length = write_four_byte_packed_cigar(&mut buf, &src)?;
         assert_eq!(buf, b"4M2H");
+        assert_eq!(actual_read_length, 4);
 
         buf.clear();
         let src = [0x0f, 0x00, 0x00, 0x00];
