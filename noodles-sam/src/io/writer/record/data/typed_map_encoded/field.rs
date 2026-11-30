@@ -328,7 +328,8 @@ where
 {
     write_array_field_prefix(writer, tag, INT16_TYPE_VALUE)?;
 
-    let len = count * size_of::<i16>();
+    let size = size_of::<i16>();
+    let len = size.checked_mul(count).ok_or_else(unexpected_eof)?;
     let buf = src.split_off(..len).ok_or_else(unexpected_eof)?;
 
     let (chunks, []) = buf.as_chunks() else {
@@ -356,7 +357,8 @@ where
 {
     write_array_field_prefix(writer, tag, UINT16_TYPE_VALUE)?;
 
-    let len = count * size_of::<u16>();
+    let size = size_of::<u16>();
+    let len = size.checked_mul(count).ok_or_else(unexpected_eof)?;
     let buf = src.split_off(..len).ok_or_else(unexpected_eof)?;
 
     let (chunks, []) = buf.as_chunks() else {
@@ -384,7 +386,8 @@ where
 {
     write_array_field_prefix(writer, tag, INT32_TYPE_VALUE)?;
 
-    let len = count * size_of::<i32>();
+    let size = size_of::<i32>();
+    let len = size.checked_mul(count).ok_or_else(unexpected_eof)?;
     let buf = src.split_off(..len).ok_or_else(unexpected_eof)?;
 
     let (chunks, []) = buf.as_chunks() else {
@@ -412,7 +415,8 @@ where
 {
     write_array_field_prefix(writer, tag, UINT32_TYPE_VALUE)?;
 
-    let len = count * size_of::<u32>();
+    let size = size_of::<u32>();
+    let len = size.checked_mul(count).ok_or_else(unexpected_eof)?;
     let buf = src.split_off(..len).ok_or_else(unexpected_eof)?;
 
     let (chunks, []) = buf.as_chunks() else {
@@ -440,7 +444,8 @@ where
 {
     write_array_field_prefix(writer, tag, FLOAT_TYPE_VALUE)?;
 
-    let len = count * size_of::<f32>();
+    let size = size_of::<f32>();
+    let len = size.checked_mul(count).ok_or_else(unexpected_eof)?;
     let buf = src.split_off(..len).ok_or_else(unexpected_eof)?;
 
     let (chunks, []) = buf.as_chunks() else {
@@ -500,7 +505,8 @@ fn consume_cigar_field(src: &mut &[u8], ty: u8) -> io::Result<()> {
         usize::try_from(n).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))
     })?;
 
-    let len = count * size_of::<u32>();
+    let size = size_of::<u32>();
+    let len = size.checked_mul(count).ok_or_else(unexpected_eof)?;
     src.split_off(..len).ok_or_else(unexpected_eof)?;
 
     Ok(())

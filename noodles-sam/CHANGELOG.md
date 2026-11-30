@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+  * sam/io/writer/record/data/typed_map_encoded/field: Validate calculated
+    lengths.
+
 ## 0.94.0 - 2026-11-20
 
 ### Changed
