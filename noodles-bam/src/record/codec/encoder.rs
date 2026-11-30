@@ -139,7 +139,9 @@ where
         write_generic_cigar(dst, c).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
         *read_length
     } else {
-        write_cigar(dst, &cigar).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?
+        let (_, read_length) =
+            write_cigar(dst, &cigar).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+        read_length
     };
 
     // seq

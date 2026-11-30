@@ -65,24 +65,35 @@ pub(super) fn overflowing_write_cigar_op_count(
     }
 }
 
-pub(super) fn write_cigar(dst: &mut Vec<u8>, cigar: &CigarRef<'_>) -> Result<usize, EncodeError> {
+pub(super) fn write_cigar(
+    dst: &mut Vec<u8>,
+    cigar: &CigarRef<'_>,
+) -> Result<(usize, usize), EncodeError> {
     match cigar {
         CigarRef::FourBytePacked(src) => write_four_byte_packed_cigar(dst, src),
         CigarRef::Cigar(c) => write_generic_cigar(dst, c),
     }
 }
 
-fn write_four_byte_packed_cigar(dst: &mut Vec<u8>, src: &[u8]) -> Result<usize, EncodeError> {
+fn write_four_byte_packed_cigar(
+    dst: &mut Vec<u8>,
+    src: &[u8],
+) -> Result<(usize, usize), EncodeError> {
     let (chunks, []) = src.as_chunks() else {
         unreachable!();
     };
 
+    let mut alignment_span = 0;
     let mut read_length = 0;
 
     for chunk in chunks {
         let n = u32::from_le_bytes(*chunk);
         let op = decode_op(n)
             .map_err(|e| EncodeError::Io(io::Error::new(io::ErrorKind::InvalidInput, e)))?;
+
+        if op.kind().consumes_reference() {
+            alignment_span += op.len();
+        }
 
         if op.kind().consumes_read() {
             read_length += op.len();
@@ -91,17 +102,25 @@ fn write_four_byte_packed_cigar(dst: &mut Vec<u8>, src: &[u8]) -> Result<usize, 
 
     dst.extend(src);
 
-    Ok(read_length)
+    Ok((alignment_span, read_length))
 }
 
-pub(super) fn write_generic_cigar<C>(dst: &mut Vec<u8>, cigar: &C) -> Result<usize, EncodeError>
+pub(super) fn write_generic_cigar<C>(
+    dst: &mut Vec<u8>,
+    cigar: &C,
+) -> Result<(usize, usize), EncodeError>
 where
     C: Cigar,
 {
+    let mut alignment_span = 0;
     let mut read_length = 0;
 
     for result in cigar.iter() {
         let op = result.map_err(EncodeError::Io)?;
+
+        if op.kind().consumes_reference() {
+            alignment_span += op.len();
+        }
 
         if op.kind().consumes_read() {
             read_length += op.len();
@@ -111,7 +130,7 @@ where
         write_u32_le(dst, n);
     }
 
-    Ok(read_length)
+    Ok((alignment_span, read_length))
 }
 
 fn calculate_alignment_span_and_read_length(cigar: &CigarRef<'_>) -> io::Result<(usize, usize)> {
