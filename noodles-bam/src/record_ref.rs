@@ -272,6 +272,11 @@ impl sam::alignment::Record for RecordRef<'_> {
         Box::new(self.cigar())
     }
 
+    fn cigar_ref(&self) -> sam::alignment::record::CigarRef<'_> {
+        let src = self.cigar().as_bytes();
+        sam::alignment::record::CigarRef::FourBytePacked(src)
+    }
+
     fn mate_reference_sequence_id<'r, 'h: 'r>(
         &'r self,
         _: &'h sam::Header,
@@ -291,12 +296,31 @@ impl sam::alignment::Record for RecordRef<'_> {
         Box::new(self.sequence())
     }
 
+    fn sequence_ref(&self) -> sam::alignment::record::SequenceRef<'_> {
+        use sam::alignment::record::sequence_ref::FourBitPacked;
+
+        let sequence = self.sequence();
+        let src = sequence.as_bytes();
+        let base_count = sequence.len();
+        sam::alignment::record::SequenceRef::FourBitPacked(FourBitPacked::new(src, base_count))
+    }
+
     fn quality_scores(&self) -> Box<dyn sam::alignment::record::QualityScores + '_> {
         Box::new(self.quality_scores())
     }
 
+    fn quality_scores_ref(&self) -> sam::alignment::record::QualityScoresRef<'_> {
+        let src = self.quality_scores().as_bytes();
+        sam::alignment::record::QualityScoresRef::Raw(src)
+    }
+
     fn data(&self) -> Box<dyn sam::alignment::record::Data<'_> + '_> {
         Box::new(self.data())
+    }
+
+    fn data_ref(&self) -> sam::alignment::record::DataRef<'_> {
+        let src = self.data().as_bytes();
+        sam::alignment::record::DataRef::TypedMapEncoded(src)
     }
 }
 
