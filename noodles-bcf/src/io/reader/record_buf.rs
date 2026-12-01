@@ -2,6 +2,7 @@ use std::io::{self, Read};
 
 use noodles_vcf::{self as vcf, variant::RecordBuf};
 
+use super::record::read_site_length;
 use crate::io::reader::num::read_u32_le;
 
 pub(super) fn read_record_buf<R>(
@@ -15,10 +16,8 @@ where
 {
     use crate::record::codec::decoder::{read_samples, read_site};
 
-    let l_shared = match read_u32_le(reader) {
-        Ok(n) => usize::try_from(n).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?,
-        Err(ref e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(0),
-        Err(e) => return Err(e),
+    let Some(l_shared) = read_site_length(reader)? else {
+        return Ok(0);
     };
 
     let l_indiv = read_u32_le(reader).and_then(|n| {

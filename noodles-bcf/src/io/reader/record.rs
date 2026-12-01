@@ -26,7 +26,7 @@ where
     Ok(l_shared + l_indiv)
 }
 
-fn read_site_length<R>(reader: &mut R) -> io::Result<Option<usize>>
+pub(super) fn read_site_length<R>(reader: &mut R) -> io::Result<Option<usize>>
 where
     R: Read,
 {
