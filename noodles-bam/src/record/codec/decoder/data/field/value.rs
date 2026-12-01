@@ -1,6 +1,6 @@
 mod array;
 
-use std::{error, fmt, string};
+use std::{error, fmt};
 
 use bstr::BString;
 use memchr::memchr;
@@ -15,8 +15,6 @@ pub enum DecodeError {
     UnexpectedEof,
     /// The string is not NUL terminated.
     StringNotNulTerminated,
-    /// The string is invalid.
-    InvalidString(string::FromUtf8Error),
     /// The array subtype is invalid.
     InvalidArray(array::DecodeError),
 }
@@ -24,7 +22,6 @@ pub enum DecodeError {
 impl error::Error for DecodeError {
     fn source(&self) -> Option<&(dyn error::Error + 'static)> {
         match self {
-            Self::InvalidString(e) => Some(e),
             Self::InvalidArray(e) => Some(e),
             _ => None,
         }
@@ -36,7 +33,6 @@ impl fmt::Display for DecodeError {
         match self {
             Self::UnexpectedEof => write!(f, "unexpected EOF"),
             Self::StringNotNulTerminated => write!(f, "string is not NUL terminated"),
-            Self::InvalidString(_) => write!(f, "invalid string"),
             Self::InvalidArray(_) => write!(f, "invalid array"),
         }
     }
