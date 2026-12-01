@@ -147,6 +147,18 @@ impl Clone for Fields {
             bounds: self.bounds.clone(),
         }
     }
+
+    fn clone_from(&mut self, source: &Self) {
+        let src = source.as_bytes();
+
+        if src.len() > self.buf.len() {
+            self.buf.resize(src.len(), 0);
+        }
+
+        self.buf[..src.len()].copy_from_slice(src);
+        self.len = src.len();
+        self.bounds.clone_from(&source.bounds);
+    }
 }
 
 impl Default for Fields {
