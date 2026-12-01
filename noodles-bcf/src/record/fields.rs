@@ -128,7 +128,9 @@ impl Fields {
             .get(..site_len)
             .ok_or_else(|| io::Error::from(io::ErrorKind::UnexpectedEof))?;
 
-        index(src, &mut self.bounds)
+        self.bounds = index(src)?;
+
+        Ok(())
     }
 
     fn as_bytes(&self) -> &[u8] {
@@ -199,7 +201,7 @@ impl PartialEq for Fields {
     }
 }
 
-fn index(buf: &[u8], bounds: &mut Bounds) -> io::Result<()> {
+fn index(buf: &[u8]) -> io::Result<Bounds> {
     const IDS_START_INDEX: usize = bounds::FORMAT_KEY_COUNT_INDEX + 1;
 
     if buf.len() < IDS_START_INDEX {
@@ -218,11 +220,11 @@ fn index(buf: &[u8], bounds: &mut Bounds) -> io::Result<()> {
     let mut buf = &buf[i..];
 
     let (start, end) = consume_string(&mut buf, i)?;
-    bounds.ids_range = start..end;
+    let ids_range = start..end;
     i = end;
 
     let (start, end) = consume_string(&mut buf, i)?;
-    bounds.reference_bases_range = start..end;
+    let reference_bases_range = start..end;
     i = end;
 
     for _ in 0..(allele_count.get() - 1) {
@@ -230,14 +232,18 @@ fn index(buf: &[u8], bounds: &mut Bounds) -> io::Result<()> {
         i = end;
     }
 
-    bounds.alternate_bases_end = i;
+    let alternate_bases_end = i;
 
     let end = consume_integers(&mut buf, i)?;
-    bounds.filters_end = end;
+    let filters_end = end;
 
-    bounds.info_end = info_end;
-
-    Ok(())
+    Ok(Bounds {
+        ids_range,
+        reference_bases_range,
+        alternate_bases_end,
+        filters_end,
+        info_end,
+    })
 }
 
 // [start, end)
@@ -297,15 +303,7 @@ mod tests {
             0x00, // filters = []
         ];
 
-        let mut actual = Bounds {
-            ids_range: 0..0,
-            reference_bases_range: 0..0,
-            alternate_bases_end: 0,
-            filters_end: 0,
-            info_end: 0,
-        };
-
-        index(&src, &mut actual)?;
+        let actual = index(&src)?;
 
         let expected = Bounds {
             ids_range: 25..25,
@@ -336,16 +334,8 @@ mod tests {
             0x00, // filters = []
         ];
 
-        let mut bounds = Bounds {
-            ids_range: 0..0,
-            reference_bases_range: 0..0,
-            alternate_bases_end: 0,
-            filters_end: 0,
-            info_end: 0,
-        };
-
         assert!(matches!(
-            index(&src, &mut bounds),
+            index(&src),
             Err(e) if e.kind() == io::ErrorKind::InvalidData
         ));
     }
