@@ -184,7 +184,7 @@ impl<'a> RecordRef<'a> {
     }
 
     fn raw_quality_scores(&self) -> &'a [u8] {
-        const MISSING: u8 = 0xff;
+        use crate::record::codec::decoder::quality_scores::is_missing_quality_scores;
 
         let base_count = self.base_count();
 
@@ -196,9 +196,7 @@ impl<'a> RecordRef<'a> {
 
         let src = &self.rest[start..end];
 
-        // § 4.2.3 "SEQ and QUAL encoding" (2024-11-06): "When base quality are omitted but the
-        // sequence is not, `qual` is filled with `0xFF` bytes (to length `l_seq`)."
-        if src.iter().all(|&b| b == MISSING) {
+        if is_missing_quality_scores(src) {
             &[]
         } else {
             src

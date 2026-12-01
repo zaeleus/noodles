@@ -46,7 +46,7 @@ pub fn read_quality_scores(
     Ok(())
 }
 
-fn is_missing_quality_scores(src: &[u8]) -> bool {
+pub(crate) fn is_missing_quality_scores(src: &[u8]) -> bool {
     const MISSING: u8 = 0xff;
     const MISSING_CHUNK: [u8; 16] = [MISSING; 16];
 

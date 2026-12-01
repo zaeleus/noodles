@@ -7,7 +7,7 @@ mod flags;
 mod mapping_quality;
 mod name;
 mod position;
-mod quality_scores;
+pub(crate) mod quality_scores;
 mod reference_sequence_id;
 mod sequence;
 mod template_length;
