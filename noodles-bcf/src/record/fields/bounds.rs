@@ -15,6 +15,7 @@ pub(super) struct Bounds {
     pub(super) reference_bases_range: Range<usize>,
     pub(super) alternate_bases_end: usize,
     pub(super) filters_end: usize,
+    pub(super) info_end: usize,
 }
 
 impl Bounds {
@@ -34,7 +35,11 @@ impl Bounds {
         self.alternate_bases_end..self.filters_end
     }
 
-    pub(super) fn info_range(&self) -> RangeFrom<usize> {
-        self.filters_end..
+    pub(super) fn info_range(&self) -> Range<usize> {
+        self.filters_end..self.info_end
+    }
+
+    pub(super) fn samples_range(&self) -> RangeFrom<usize> {
+        self.info_end..
     }
 }

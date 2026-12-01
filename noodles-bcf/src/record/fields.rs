@@ -10,22 +10,17 @@ use super::{
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Fields {
-    site_buf: Vec<u8>,
-    samples_buf: Vec<u8>,
+    buf: Vec<u8>,
     bounds: Bounds,
 }
 
 impl Fields {
-    pub(crate) fn site_buf_mut(&mut self) -> &mut Vec<u8> {
-        &mut self.site_buf
-    }
-
-    pub(crate) fn samples_buf_mut(&mut self) -> &mut Vec<u8> {
-        &mut self.samples_buf
+    pub(crate) fn buf_mut(&mut self) -> &mut Vec<u8> {
+        &mut self.buf
     }
 
     pub(super) fn reference_sequence_id(&self) -> i32 {
-        let src = &self.site_buf[bounds::REFERENCE_SEQUENCE_ID_RANGE];
+        let src = &self.buf[bounds::REFERENCE_SEQUENCE_ID_RANGE];
         // SAFETY: `src` is 4 bytes.
         i32::from_le_bytes(src.try_into().unwrap())
     }
@@ -34,7 +29,7 @@ impl Fields {
     pub(super) fn variant_start(&self) -> Option<i32> {
         const TELOMERE_START: i32 = -1;
 
-        let src = &self.site_buf[bounds::POSITION_RANGE];
+        let src = &self.buf[bounds::POSITION_RANGE];
 
         // SAFETY: `src` is 4 bytes.
         match i32::from_le_bytes(src.try_into().unwrap()) {
@@ -44,7 +39,7 @@ impl Fields {
     }
 
     pub(super) fn span(&self) -> i32 {
-        let src = &self.site_buf[bounds::SPAN_RANGE];
+        let src = &self.buf[bounds::SPAN_RANGE];
         // SAFETY: `src` is 4 bytes.
         i32::from_le_bytes(src.try_into().unwrap())
     }
@@ -52,7 +47,7 @@ impl Fields {
     pub(super) fn quality_score(&self) -> io::Result<Option<f32>> {
         use crate::record::codec::value::Float;
 
-        let src = &self.site_buf[bounds::QUALITY_SCORE_RANGE];
+        let src = &self.buf[bounds::QUALITY_SCORE_RANGE];
         // SAFETY: `src` is 4 bytes.
         let n = f32::from_le_bytes(src.try_into().unwrap());
 
@@ -67,62 +62,68 @@ impl Fields {
     }
 
     fn info_field_count(&self) -> usize {
-        let src = &self.site_buf[bounds::INFO_FIELD_COUNT_RANGE];
+        let src = &self.buf[bounds::INFO_FIELD_COUNT_RANGE];
         // SAFETY: `src` is 2 bytes.
         usize::from(u16::from_le_bytes(src.try_into().unwrap()))
     }
 
     fn allele_count(&self) -> usize {
-        let src = &self.site_buf[bounds::ALLELE_COUNT_RANGE];
+        let src = &self.buf[bounds::ALLELE_COUNT_RANGE];
         // SAFETY: `src` is 2 bytes.
         usize::from(u16::from_le_bytes(src.try_into().unwrap()))
     }
 
     fn sample_count(&self) -> io::Result<usize> {
-        let src = &self.site_buf[bounds::SAMPLE_COUNT_RANGE];
+        let src = &self.buf[bounds::SAMPLE_COUNT_RANGE];
         let n = u32::from_le_bytes([src[0], src[1], src[2], 0x00]);
         usize::try_from(n).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
     }
 
     fn format_key_count(&self) -> usize {
-        let n = self.site_buf[bounds::FORMAT_KEY_COUNT_INDEX];
+        let n = self.buf[bounds::FORMAT_KEY_COUNT_INDEX];
         usize::from(n)
     }
 
     pub(super) fn ids(&self) -> Ids<'_> {
-        let src = &self.site_buf[self.bounds.ids_range()];
+        let src = &self.buf[self.bounds.ids_range()];
         Ids::new(src)
     }
 
     pub(super) fn reference_bases(&self) -> ReferenceBases<'_> {
-        let src = &self.site_buf[self.bounds.reference_bases_range()];
+        let src = &self.buf[self.bounds.reference_bases_range()];
         ReferenceBases::new(src)
     }
 
     pub(super) fn alternate_bases(&self) -> AlternateBases<'_> {
-        let src = &self.site_buf[self.bounds.alternate_bases_range()];
+        let src = &self.buf[self.bounds.alternate_bases_range()];
         let len = self.allele_count() - 1;
         AlternateBases::new(src, len)
     }
 
     pub(super) fn filters(&self) -> Filters<'_> {
-        let src = &self.site_buf[self.bounds.filters_range()];
+        let src = &self.buf[self.bounds.filters_range()];
         Filters::new(src)
     }
 
     pub(super) fn info(&self) -> Info<'_> {
-        let src = &self.site_buf[self.bounds.info_range()];
+        let src = &self.buf[self.bounds.info_range()];
         Info::new(src, self.info_field_count())
     }
 
     pub(super) fn samples(&self) -> io::Result<Samples<'_>> {
-        self.sample_count().map(|sample_count| {
-            Samples::new(&self.samples_buf, sample_count, self.format_key_count())
-        })
+        let src = &self.buf[self.bounds.samples_range()];
+
+        self.sample_count()
+            .map(|sample_count| Samples::new(src, sample_count, self.format_key_count()))
     }
 
-    pub(crate) fn index(&mut self) -> io::Result<()> {
-        index(&self.site_buf, &mut self.bounds)
+    pub(crate) fn index(&mut self, site_len: usize) -> io::Result<()> {
+        let src = self
+            .buf
+            .get(..site_len)
+            .ok_or_else(|| io::Error::from(io::ErrorKind::UnexpectedEof))?;
+
+        index(src, &mut self.bounds)
     }
 }
 
@@ -138,6 +139,8 @@ fn index(buf: &[u8], bounds: &mut Bounds) -> io::Result<()> {
     let n = u16::from_le_bytes(src.try_into().unwrap());
     let allele_count =
         NonZero::try_from(n).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+
+    let info_end = buf.len();
 
     let mut i = IDS_START_INDEX;
     let mut buf = &buf[i..];
@@ -159,6 +162,8 @@ fn index(buf: &[u8], bounds: &mut Bounds) -> io::Result<()> {
 
     let end = consume_integers(&mut buf, i)?;
     bounds.filters_end = end;
+
+    bounds.info_end = info_end;
 
     Ok(())
 }
@@ -202,7 +207,7 @@ fn consume_integers(buf: &mut &[u8], offset: usize) -> io::Result<usize> {
 
 impl Default for Fields {
     fn default() -> Self {
-        let site_buf = vec![
+        let buf = vec![
             0x00, 0x00, 0x00, 0x00, // chrom = 0
             0x00, 0x00, 0x00, 0x00, // pos = 0 (0-based)
             0x01, 0x00, 0x00, 0x00, // rlen = 1
@@ -221,13 +226,10 @@ impl Default for Fields {
             reference_bases_range: 26..27,
             alternate_bases_end: 27,
             filters_end: 28,
+            info_end: 28,
         };
 
-        Self {
-            site_buf,
-            samples_buf: Vec::new(),
-            bounds,
-        }
+        Self { buf, bounds }
     }
 }
 
@@ -256,6 +258,7 @@ mod tests {
             reference_bases_range: 0..0,
             alternate_bases_end: 0,
             filters_end: 0,
+            info_end: 0,
         };
 
         index(&src, &mut actual)?;
@@ -265,6 +268,7 @@ mod tests {
             reference_bases_range: 26..27,
             alternate_bases_end: 27,
             filters_end: 28,
+            info_end: 28,
         };
 
         assert_eq!(actual, expected);
@@ -293,6 +297,7 @@ mod tests {
             reference_bases_range: 0..0,
             alternate_bases_end: 0,
             filters_end: 0,
+            info_end: 0,
         };
 
         assert!(matches!(

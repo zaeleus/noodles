@@ -13,17 +13,17 @@ where
 
     let l_indiv = read_samples_length(reader)?;
 
-    let site_buf = record.fields_mut().site_buf_mut();
-    site_buf.resize(l_shared, 0);
-    reader.read_exact(site_buf)?;
+    let block_size = l_shared
+        .checked_add(l_indiv)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "record length overflow"))?;
 
-    record.fields_mut().index()?;
+    let buf = record.fields_mut().buf_mut();
+    buf.resize(block_size, 0);
+    reader.read_exact(buf)?;
 
-    let samples_buf = record.fields_mut().samples_buf_mut();
-    samples_buf.resize(l_indiv, 0);
-    reader.read_exact(samples_buf)?;
+    record.fields_mut().index(l_shared)?;
 
-    Ok(l_shared + l_indiv)
+    Ok(block_size)
 }
 
 pub(super) fn read_site_length<R>(reader: &mut R) -> io::Result<Option<usize>>
