@@ -1,6 +1,6 @@
 use tokio::io::{self, AsyncRead, AsyncReadExt};
 
-use crate::Record;
+use crate::{Record, io::reader::record::MIN_SITE_LENGTH};
 
 pub(super) async fn read_record<R>(reader: &mut R, record: &mut Record) -> io::Result<usize>
 where
@@ -9,6 +9,10 @@ where
     let Some(l_shared) = read_site_length(reader).await? else {
         return Ok(0);
     };
+
+    if l_shared < MIN_SITE_LENGTH {
+        return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
+    }
 
     let l_indiv = read_samples_length(reader).await?;
 

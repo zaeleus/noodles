@@ -3,6 +3,8 @@ use std::io::{self, Read};
 use super::num::read_u32_le;
 use crate::Record;
 
+pub(crate) const MIN_SITE_LENGTH: usize = 24;
+
 pub fn read_record<R>(reader: &mut R, record: &mut Record) -> io::Result<usize>
 where
     R: Read,
@@ -10,6 +12,10 @@ where
     let Some(l_shared) = read_site_length(reader)? else {
         return Ok(0);
     };
+
+    if l_shared < MIN_SITE_LENGTH {
+        return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
+    }
 
     let l_indiv = read_samples_length(reader)?;
 
