@@ -21,17 +21,22 @@ where
 
     let l_indiv = read_samples_length(reader)?;
 
-    buf.resize(l_shared, 0);
-    reader.read_exact(buf)?;
-    let mut src = &buf[..];
-    let (n_fmt, n_sample) = read_site(&mut src, header, record)?;
+    let block_size = l_shared
+        .checked_add(l_indiv)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "record length overflow"))?;
 
-    buf.resize(l_indiv, 0);
-    reader.read_exact(buf)?;
-    let mut src = &buf[..];
+    if block_size > buf.len() {
+        buf.resize(block_size, 0);
+    }
 
-    *record.samples_mut() = read_samples(&mut src, header, n_sample, n_fmt)
+    let dst = &mut buf[..block_size];
+    reader.read_exact(dst)?;
+
+    let (mut site_src, mut samples_src) = dst.split_at(l_shared);
+    let (n_fmt, n_sample) = read_site(&mut site_src, header, record)?;
+
+    *record.samples_mut() = read_samples(&mut samples_src, header, n_sample, n_fmt)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
 
-    Ok(l_shared + l_indiv)
+    Ok(block_size)
 }
