@@ -17,10 +17,16 @@ where
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "record length overflow"))?;
 
     let buf = record.fields_mut().buf_mut();
-    buf.resize(block_size, 0);
-    reader.read_exact(buf).await?;
+
+    if block_size > buf.len() {
+        buf.resize(block_size, 0);
+    }
+
+    let dst = &mut buf[..block_size];
+    reader.read_exact(dst).await?;
 
     record.fields_mut().index(l_shared)?;
+    record.fields_mut().set_len(block_size);
 
     Ok(block_size)
 }
