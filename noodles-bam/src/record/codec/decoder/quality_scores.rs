@@ -7,8 +7,6 @@ use noodles_sam::alignment::record_buf::QualityScores;
 pub enum DecodeError {
     /// Unexpected EOF.
     UnexpectedEof,
-    /// The input is invalid.
-    Invalid,
 }
 
 impl error::Error for DecodeError {}
@@ -17,7 +15,6 @@ impl fmt::Display for DecodeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::UnexpectedEof => write!(f, "unexpected EOF"),
-            Self::Invalid => write!(f, "invalid input"),
         }
     }
 }
