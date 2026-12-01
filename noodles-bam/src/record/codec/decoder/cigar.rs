@@ -1,6 +1,6 @@
 mod op;
 
-use std::{error, fmt, mem};
+use std::{error, fmt};
 
 use noodles_sam::{
     self as sam,
@@ -52,18 +52,23 @@ pub(super) fn read_cigar(
     cigar: &mut Cigar,
     op_count: usize,
 ) -> Result<(), DecodeError> {
-    let len = mem::size_of::<u32>() * op_count;
-    let (mut buf, rest) = src
-        .split_at_checked(len)
+    let size = size_of::<u32>();
+    let len = size
+        .checked_mul(op_count)
         .ok_or(DecodeError::UnexpectedEof)?;
 
-    *src = rest;
+    let buf = src.split_off(..len).ok_or(DecodeError::UnexpectedEof)?;
+
+    let (chunks, []) = buf.as_chunks() else {
+        unreachable!();
+    };
 
     let dst = cigar.as_mut();
     dst.clear();
+    dst.reserve(op_count);
 
-    for _ in 0..op_count {
-        let n = read_u32_le(&mut buf)?;
+    for chunk in chunks {
+        let n = u32::from_le_bytes(*chunk);
         let op = decode_op(n).map_err(DecodeError::InvalidOp)?;
         dst.push(op);
     }
@@ -106,12 +111,6 @@ fn read_u16_le(src: &mut &[u8]) -> Result<u16, DecodeError> {
     let (buf, rest) = src.split_first_chunk().ok_or(DecodeError::UnexpectedEof)?;
     *src = rest;
     Ok(u16::from_le_bytes(*buf))
-}
-
-fn read_u32_le(src: &mut &[u8]) -> Result<u32, DecodeError> {
-    let (buf, rest) = src.split_first_chunk().ok_or(DecodeError::UnexpectedEof)?;
-    *src = rest;
-    Ok(u32::from_le_bytes(*buf))
 }
 
 #[cfg(test)]
