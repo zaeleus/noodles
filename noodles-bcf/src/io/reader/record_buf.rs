@@ -2,8 +2,7 @@ use std::io::{self, Read};
 
 use noodles_vcf::{self as vcf, variant::RecordBuf};
 
-use super::record::read_site_length;
-use crate::io::reader::num::read_u32_le;
+use super::record::{read_samples_length, read_site_length};
 
 pub(super) fn read_record_buf<R>(
     reader: &mut R,
@@ -20,9 +19,7 @@ where
         return Ok(0);
     };
 
-    let l_indiv = read_u32_le(reader).and_then(|n| {
-        usize::try_from(n).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
-    })?;
+    let l_indiv = read_samples_length(reader)?;
 
     buf.resize(l_shared, 0);
     reader.read_exact(buf)?;

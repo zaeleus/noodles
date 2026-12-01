@@ -72,7 +72,7 @@ where
     }
 }
 
-fn read_samples_length<R>(reader: &mut R) -> io::Result<usize>
+pub(super) fn read_samples_length<R>(reader: &mut R) -> io::Result<usize>
 where
     R: Read,
 {
