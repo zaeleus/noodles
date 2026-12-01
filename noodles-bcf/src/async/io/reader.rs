@@ -39,6 +39,7 @@ use crate::Record;
 /// ```
 pub struct Reader<R> {
     inner: R,
+    buf: Vec<u8>,
 }
 
 impl<R> Reader<R> {
@@ -164,7 +165,7 @@ where
     /// # }
     /// ```
     pub async fn read_record(&mut self, record: &mut Record) -> io::Result<usize> {
-        read_record(&mut self.inner, record).await
+        read_record(&mut self.inner, &mut self.buf, record).await
     }
 
     /// Returns an (async) stream over records starting from the current (input) stream position.
@@ -194,14 +195,12 @@ where
     /// ```
     pub fn records(&mut self) -> impl Stream<Item = io::Result<Record>> + '_ {
         Box::pin(stream::try_unfold(
-            (&mut self.inner, Record::default()),
-            |(mut reader, mut record)| async {
-                read_record(&mut reader, &mut record)
-                    .await
-                    .map(|n| match n {
-                        0 => None,
-                        _ => Some((record.clone(), (reader, record))),
-                    })
+            (self, Record::default()),
+            |(this, mut record)| async {
+                this.read_record(&mut record).await.map(|n| match n {
+                    0 => None,
+                    _ => Some((record.clone(), (this, record))),
+                })
             },
         ))
     }
@@ -279,6 +278,9 @@ where
 
 impl<R> From<R> for Reader<R> {
     fn from(inner: R) -> Self {
-        Self { inner }
+        Self {
+            inner,
+            buf: Vec::new(),
+        }
     }
 }

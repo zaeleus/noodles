@@ -16,14 +16,6 @@ pub(crate) struct Fields {
 }
 
 impl Fields {
-    pub(crate) fn buf_mut(&mut self) -> &mut Vec<u8> {
-        &mut self.buf
-    }
-
-    pub(crate) fn set_len(&mut self, len: usize) {
-        self.len = len;
-    }
-
     pub(super) fn reference_sequence_id(&self) -> i32 {
         let src = &self.as_bytes()[bounds::REFERENCE_SEQUENCE_ID_RANGE];
         // SAFETY: `src` is 4 bytes.
@@ -122,13 +114,20 @@ impl Fields {
             .map(|sample_count| Samples::new(src, sample_count, self.format_key_count()))
     }
 
-    pub(crate) fn index(&mut self, site_len: usize) -> io::Result<()> {
-        let src = self
-            .buf
-            .get(..site_len)
+    pub(crate) fn try_swap_buf(
+        &mut self,
+        buf: &mut Vec<u8>,
+        site_len: usize,
+        len: usize,
+    ) -> io::Result<()> {
+        let src = buf
+            .get(..len)
+            .and_then(|src| src.get(..site_len))
             .ok_or_else(|| io::Error::from(io::ErrorKind::UnexpectedEof))?;
 
         self.bounds = index(src)?;
+        mem::swap(&mut self.buf, buf);
+        self.len = len;
 
         Ok(())
     }

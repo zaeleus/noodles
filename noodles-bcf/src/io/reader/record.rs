@@ -5,7 +5,7 @@ use crate::Record;
 
 pub(crate) const MIN_SITE_LENGTH: usize = 24;
 
-pub fn read_record<R>(reader: &mut R, record: &mut Record) -> io::Result<usize>
+pub fn read_record<R>(reader: &mut R, buf: &mut Vec<u8>, record: &mut Record) -> io::Result<usize>
 where
     R: Read,
 {
@@ -23,8 +23,6 @@ where
         .checked_add(l_indiv)
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "record length overflow"))?;
 
-    let buf = record.fields_mut().buf_mut();
-
     if block_size > buf.len() {
         buf.resize(block_size, 0);
     }
@@ -32,8 +30,9 @@ where
     let dst = &mut buf[..block_size];
     reader.read_exact(dst)?;
 
-    record.fields_mut().index(l_shared)?;
-    record.fields_mut().set_len(block_size);
+    record
+        .fields_mut()
+        .try_swap_buf(buf, l_shared, block_size)?;
 
     Ok(block_size)
 }
@@ -185,8 +184,9 @@ pub(crate) mod tests {
         *header.string_maps_mut() = RAW_HEADER.parse()?;
 
         let mut reader = &DATA[..];
+        let mut buf = Vec::new();
         let mut record = Record::default();
-        read_record(&mut reader, &mut record)?;
+        read_record(&mut reader, &mut buf, &mut record)?;
 
         assert_eq!(record.reference_sequence_id()?, 1);
         assert_eq!(
@@ -331,8 +331,9 @@ pub(crate) mod tests {
 
     #[test]
     fn test_read_record_at_eof() -> io::Result<()> {
+        let mut buf = Vec::new();
         let mut record = Record::default();
-        assert_eq!(read_record(&mut &[][..], &mut record)?, 0);
+        assert_eq!(read_record(&mut &[][..], &mut buf, &mut record)?, 0);
         Ok(())
     }
 
@@ -343,10 +344,11 @@ pub(crate) mod tests {
             0x00, 0x00, 0x00, 0x00, // l_indiv = 0
         ];
 
+        let mut buf = Vec::new();
         let mut record = Record::default();
 
         assert!(matches!(
-            read_record(&mut &src[..], &mut record),
+            read_record(&mut &src[..], &mut buf, &mut record),
             Err(e) if e.kind() == io::ErrorKind::UnexpectedEof
         ));
     }
