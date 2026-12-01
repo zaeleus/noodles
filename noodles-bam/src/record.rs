@@ -202,6 +202,17 @@ impl Clone for Record {
         let len = buf.len();
         Self { buf, len }
     }
+
+    fn clone_from(&mut self, source: &Self) {
+        let src = source.as_bytes();
+
+        if src.len() > self.buf.len() {
+            self.buf.resize(src.len(), 0);
+        }
+
+        self.buf[..src.len()].copy_from_slice(src);
+        self.len = src.len();
+    }
 }
 
 impl Default for Record {
