@@ -28,8 +28,9 @@ enum State<R> {
     Done,
 }
 
-#[derive(Debug, Default)]
+#[derive(Default)]
 struct Buffer {
+    decoder: Decoder,
     buf: Vec<u8>,
     block: Block,
 }
@@ -399,7 +400,7 @@ where
             let (buffered_tx, buffered_rx) = crossbeam_channel::bounded(1);
 
             pool.spawn(move || {
-                let result = parse_block(&mut Decoder::new(), &buffer.buf, &mut buffer.block)
+                let result = parse_block(&mut buffer.decoder, &buffer.buf, &mut buffer.block)
                     .map(|_| buffer);
 
                 let _ = buffered_tx.send(result);
