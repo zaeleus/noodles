@@ -1,7 +1,4 @@
-use std::{
-    io::{self, Read},
-    mem,
-};
+use std::io::{self, Read};
 
 use super::num::read_u32_le;
 use crate::Record;
@@ -34,7 +31,7 @@ fn read_site_length<R>(reader: &mut R) -> io::Result<usize>
 where
     R: Read,
 {
-    let mut buf = [0; mem::size_of::<u32>()];
+    let mut buf = [0; size_of::<u32>()];
     read_exact_or_eof(reader, &mut buf)?;
     let n = u32::from_le_bytes(buf);
     usize::try_from(n).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
