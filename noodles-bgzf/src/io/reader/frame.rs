@@ -1,6 +1,6 @@
 use std::io::{self, Read};
 
-use crate::{BGZF_HEADER_SIZE, BGZF_MAX_ISIZE, gz, io::Block};
+use crate::{BGZF_HEADER_SIZE, BGZF_MAX_ISIZE, deflate::Decoder, gz, io::Block};
 
 const MIN_FRAME_SIZE: usize = BGZF_HEADER_SIZE + gz::TRAILER_SIZE;
 
@@ -100,14 +100,15 @@ fn parse_trailer(src: &TrailerBuf) -> io::Result<(u32, usize)> {
     }
 }
 
-pub(crate) fn parse_block(src: &[u8], block: &mut Block) -> io::Result<()> {
+pub(crate) fn parse_block(decoder: &mut Decoder, src: &[u8], block: &mut Block) -> io::Result<()> {
     let (block_size, cdata, crc32, isize) = parse_frame(src)?;
     block_initialize(block, block_size, isize);
-    inflate(cdata, crc32, block.data_mut().as_mut())?;
+    inflate(decoder, cdata, crc32, block.data_mut().as_mut())?;
     Ok(())
 }
 
 pub(super) fn parse_block_into_buf(
+    decoder: &mut Decoder,
     src: &[u8],
     block: &mut Block,
     buf: &mut [u8],
@@ -115,7 +116,7 @@ pub(super) fn parse_block_into_buf(
     let (block_size, cdata, crc32, isize) = parse_frame(src)?;
     block_initialize(block, block_size, isize);
     block.data_mut().set_position(isize);
-    inflate(cdata, crc32, &mut buf[..isize])?;
+    inflate(decoder, cdata, crc32, &mut buf[..isize])?;
     Ok(())
 }
 
@@ -139,10 +140,15 @@ pub(crate) fn block_initialize(block: &mut Block, block_size: u64, isize: usize)
     data.resize(isize);
 }
 
-fn inflate(src: &[u8], expected_crc32: u32, dst: &mut [u8]) -> io::Result<()> {
+fn inflate(
+    decoder: &mut Decoder,
+    src: &[u8],
+    expected_crc32: u32,
+    dst: &mut [u8],
+) -> io::Result<()> {
     use crate::deflate;
 
-    deflate::decode(src, dst)?;
+    decoder.decode(src, dst)?;
 
     let actual_crc32 = deflate::crc32(dst);
 

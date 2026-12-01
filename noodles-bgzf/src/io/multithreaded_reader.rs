@@ -8,7 +8,7 @@ use std::{
 use crossbeam_channel::{Receiver, Sender};
 
 use super::{Block, reader::frame::block_initialize};
-use crate::{VirtualPosition, gzi};
+use crate::{VirtualPosition, deflate::Decoder, gzi};
 
 type BufferedRx = Receiver<io::Result<Buffer>>;
 type ReadTx = Sender<BufferedRx>;
@@ -399,7 +399,9 @@ where
             let (buffered_tx, buffered_rx) = crossbeam_channel::bounded(1);
 
             pool.spawn(move || {
-                let result = parse_block(&buffer.buf, &mut buffer.block).map(|_| buffer);
+                let result = parse_block(&mut Decoder::new(), &buffer.buf, &mut buffer.block)
+                    .map(|_| buffer);
+
                 let _ = buffered_tx.send(result);
             });
 

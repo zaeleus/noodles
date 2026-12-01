@@ -1,34 +1,51 @@
 use std::io;
 
 #[cfg(feature = "libdeflate")]
-pub(crate) fn decode(src: &[u8], dst: &mut [u8]) -> io::Result<()> {
-    use libdeflater::Decompressor;
+pub(crate) struct Decoder(libdeflater::Decompressor);
 
-    let mut decoder = Decompressor::new();
+#[cfg(feature = "libdeflate")]
+impl Decoder {
+    pub(crate) fn new() -> Self {
+        Self(libdeflater::Decompressor::new())
+    }
 
-    decoder
-        .deflate_decompress(src, dst)
-        .map(|_| ())
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+    pub(crate) fn decode(&mut self, src: &[u8], dst: &mut [u8]) -> io::Result<()> {
+        self.0
+            .deflate_decompress(src, dst)
+            .map(|_| ())
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+    }
 }
 
 #[cfg(not(feature = "libdeflate"))]
-pub(crate) fn decode(src: &[u8], dst: &mut [u8]) -> io::Result<()> {
-    use zlib_rs::{Inflate, InflateFlush, Status};
+pub(crate) struct Decoder(zlib_rs::Inflate);
 
-    const HAS_ZLIB_HEADER: bool = false;
-    const WINDOW_BITS: u8 = 15;
+#[cfg(not(feature = "libdeflate"))]
+impl Decoder {
+    pub(crate) fn new() -> Self {
+        const HAS_ZLIB_HEADER: bool = false;
+        const WINDOW_BITS: u8 = 15;
 
-    let mut decoder = Inflate::new(HAS_ZLIB_HEADER, WINDOW_BITS);
+        Self(zlib_rs::Inflate::new(HAS_ZLIB_HEADER, WINDOW_BITS))
+    }
 
-    let status = decoder
-        .decompress(src, dst, InflateFlush::Finish)
-        .map_err(|_| io::Error::from(io::ErrorKind::InvalidData))?;
+    pub(crate) fn decode(&mut self, src: &[u8], dst: &mut [u8]) -> io::Result<()> {
+        use zlib_rs::{InflateFlush, Status};
 
-    if status == Status::StreamEnd {
-        Ok(())
-    } else {
-        Err(io::Error::from(io::ErrorKind::InvalidData))
+        const HAS_ZLIB_HEADER: bool = false;
+
+        self.0.reset(HAS_ZLIB_HEADER);
+
+        let status = self
+            .0
+            .decompress(src, dst, InflateFlush::Finish)
+            .map_err(|_| io::Error::from(io::ErrorKind::InvalidData))?;
+
+        if status == Status::StreamEnd {
+            Ok(())
+        } else {
+            Err(io::Error::from(io::ErrorKind::InvalidData))
+        }
     }
 }
 

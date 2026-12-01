@@ -9,7 +9,7 @@ use bytes::Bytes;
 use pin_project_lite::pin_project;
 use tokio::task::JoinHandle;
 
-use crate::io::Block;
+use crate::{deflate::Decoder, io::Block};
 
 pin_project! {
     pub struct Inflate {
@@ -38,6 +38,6 @@ fn inflate(src: Bytes) -> io::Result<Block> {
     use crate::io::reader::frame::parse_block;
 
     let mut block = Block::default();
-    parse_block(&src, &mut block)?;
+    parse_block(&mut Decoder::new(), &src, &mut block)?;
     Ok(block)
 }

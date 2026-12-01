@@ -9,7 +9,7 @@ use std::io::{self, BufRead, Read, Seek, SeekFrom};
 
 use self::frame::block_initialize;
 use super::Block;
-use crate::{BGZF_MAX_ISIZE, VirtualPosition, gzi};
+use crate::{BGZF_MAX_ISIZE, VirtualPosition, deflate::Decoder, gzi};
 
 /// A BGZF reader.
 ///
@@ -30,6 +30,7 @@ use crate::{BGZF_MAX_ISIZE, VirtualPosition, gzi};
 /// ```
 pub struct Reader<R> {
     inner: R,
+    decoder: Decoder,
     buf: Vec<u8>,
     position: u64,
     block: Block,
@@ -126,13 +127,13 @@ where
 
     fn read_nonempty_block_with<F>(&mut self, mut f: F) -> io::Result<usize>
     where
-        F: FnMut(&[u8], &mut Block) -> io::Result<()>,
+        F: FnMut(&mut Decoder, &[u8], &mut Block) -> io::Result<()>,
     {
         use self::frame::read_frame_into;
 
         loop {
             if read_frame_into(&mut self.inner, &mut self.buf)?.is_some() {
-                f(&self.buf, &mut self.block)?;
+                f(&mut self.decoder, &self.buf, &mut self.block)?;
 
                 self.block.set_position(self.position);
                 self.position += self.block.size();
@@ -157,7 +158,10 @@ where
 
     fn read_block_into_buf(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         use self::frame::parse_block_into_buf;
-        self.read_nonempty_block_with(|src, block| parse_block_into_buf(src, block, buf))
+
+        self.read_nonempty_block_with(|decoder, src, block| {
+            parse_block_into_buf(decoder, src, block, buf)
+        })
     }
 }
 
