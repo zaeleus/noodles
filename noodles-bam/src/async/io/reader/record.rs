@@ -6,9 +6,8 @@ where
 {
     use crate::io::reader::record::validate;
 
-    let block_size = match read_block_size(reader).await? {
-        0 => return Ok(0),
-        n => n,
+    let Some(block_size) = read_block_size(reader).await? else {
+        return Ok(0);
     };
 
     if block_size > buf.len() {
@@ -23,17 +22,25 @@ where
     Ok(block_size)
 }
 
-async fn read_block_size<R>(reader: &mut R) -> io::Result<usize>
+async fn read_block_size<R>(reader: &mut R) -> io::Result<Option<usize>>
 where
     R: AsyncRead + Unpin,
 {
     let mut buf = [0; size_of::<u32>()];
-    read_exact_or_eof(reader, &mut buf).await?;
-    let n = u32::from_le_bytes(buf);
-    usize::try_from(n).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+
+    match read_exact_or_eof(reader, &mut buf).await? {
+        0 => Ok(None),
+        _ => {
+            let n = u32::from_le_bytes(buf);
+
+            usize::try_from(n)
+                .map(Some)
+                .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+        }
+    }
 }
 
-async fn read_exact_or_eof<R>(reader: &mut R, mut buf: &mut [u8]) -> io::Result<()>
+async fn read_exact_or_eof<R>(reader: &mut R, mut buf: &mut [u8]) -> io::Result<usize>
 where
     R: AsyncRead + Unpin,
 {
@@ -54,7 +61,7 @@ where
     if bytes_read > 0 && !buf.is_empty() {
         Err(io::Error::new(io::ErrorKind::UnexpectedEof, "early eof"))
     } else {
-        Ok(())
+        Ok(bytes_read)
     }
 }
 
@@ -63,19 +70,31 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn test_read_block_size() -> io::Result<()> {
-        let data = [0x08, 0x00, 0x00, 0x00];
-        let mut reader = &data[..];
-        assert_eq!(read_block_size(&mut reader).await?, 8);
+    async fn test_read_record_with_zero_block_size() {
+        let mut buf = Vec::new();
 
-        let data = [];
-        let mut reader = &data[..];
-        assert_eq!(read_block_size(&mut reader).await?, 0);
-
-        let data = [0x08];
-        let mut reader = &data[..];
         assert!(matches!(
-            read_block_size(&mut reader).await,
+            read_record(&mut &[0x00, 0x00, 0x00, 0x00][..], &mut buf).await,
+            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof
+        ));
+    }
+
+    #[tokio::test]
+    async fn test_read_block_size() -> io::Result<()> {
+        assert_eq!(
+            read_block_size(&mut &[0x08, 0x00, 0x00, 0x00][..]).await?,
+            Some(8)
+        );
+
+        assert_eq!(
+            read_block_size(&mut &[0x00, 0x00, 0x00, 0x00][..]).await?,
+            Some(0)
+        );
+
+        assert!(read_block_size(&mut &[][..]).await?.is_none());
+
+        assert!(matches!(
+            read_block_size(&mut &[0x08][..]).await,
             Err(e) if e.kind() == io::ErrorKind::UnexpectedEof
         ));
 

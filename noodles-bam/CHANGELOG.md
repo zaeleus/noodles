@@ -4,6 +4,8 @@
 
 ### Fixed
 
+  * bam/io/reader/record: Differentiate EOF from zero block size.
+
   * bam/record/codec/encoder/data/typed_map_encoded/field: Validate calculated
     lengths.
 

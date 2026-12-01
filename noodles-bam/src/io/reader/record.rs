@@ -7,9 +7,8 @@ pub(super) fn read_record<R>(reader: &mut R, buf: &mut Vec<u8>) -> io::Result<us
 where
     R: Read,
 {
-    let block_size = match read_block_size(reader)? {
-        0 => return Ok(0),
-        n => n,
+    let Some(block_size) = read_block_size(reader)? else {
+        return Ok(0);
     };
 
     if block_size > buf.len() {
@@ -24,17 +23,25 @@ where
     Ok(block_size)
 }
 
-fn read_block_size<R>(reader: &mut R) -> io::Result<usize>
+fn read_block_size<R>(reader: &mut R) -> io::Result<Option<usize>>
 where
     R: Read,
 {
     let mut buf = [0; size_of::<u32>()];
-    read_exact_or_eof(reader, &mut buf)?;
-    let n = u32::from_le_bytes(buf);
-    usize::try_from(n).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+
+    match read_exact_or_eof(reader, &mut buf)? {
+        0 => Ok(None),
+        _ => {
+            let n = u32::from_le_bytes(buf);
+
+            usize::try_from(n)
+                .map(Some)
+                .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+        }
+    }
 }
 
-fn read_exact_or_eof<R>(reader: &mut R, mut buf: &mut [u8]) -> io::Result<()>
+fn read_exact_or_eof<R>(reader: &mut R, mut buf: &mut [u8]) -> io::Result<usize>
 where
     R: Read,
 {
@@ -58,7 +65,7 @@ where
             "failed to fill whole buffer",
         ))
     } else {
-        Ok(())
+        Ok(bytes_read)
     }
 }
 
@@ -101,19 +108,31 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_read_block_size() -> io::Result<()> {
-        let data = [0x08, 0x00, 0x00, 0x00];
-        let mut reader = &data[..];
-        assert_eq!(read_block_size(&mut reader)?, 8);
+    fn test_read_record_with_zero_block_size() {
+        let mut buf = Vec::new();
 
-        let data = [];
-        let mut reader = &data[..];
-        assert_eq!(read_block_size(&mut reader)?, 0);
-
-        let data = [0x08];
-        let mut reader = &data[..];
         assert!(matches!(
-            read_block_size(&mut reader),
+            read_record(&mut &[0x00, 0x00, 0x00, 0x00][..], &mut buf),
+            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof
+        ));
+    }
+
+    #[test]
+    fn test_read_block_size() -> io::Result<()> {
+        assert_eq!(
+            read_block_size(&mut &[0x08, 0x00, 0x00, 0x00][..])?,
+            Some(8)
+        );
+
+        assert_eq!(
+            read_block_size(&mut &[0x00, 0x00, 0x00, 0x00][..])?,
+            Some(0)
+        );
+
+        assert!(read_block_size(&mut &[][..])?.is_none());
+
+        assert!(matches!(
+            read_block_size(&mut &[0x08][..]),
             Err(e) if e.kind() == io::ErrorKind::UnexpectedEof
         ));
 
