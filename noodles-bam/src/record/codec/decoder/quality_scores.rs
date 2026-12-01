@@ -48,8 +48,17 @@ pub fn read_quality_scores(
 
 fn is_missing_quality_scores(src: &[u8]) -> bool {
     const MISSING: u8 = 0xff;
+    const MISSING_CHUNK: [u8; 16] = [MISSING; 16];
 
-    src.iter().all(|&b| b == MISSING)
+    if let Some(b) = src.first()
+        && *b != MISSING
+    {
+        return false;
+    }
+
+    let (chunks, remainder) = src.as_chunks();
+
+    chunks.iter().all(|&chunk| chunk == MISSING_CHUNK) && remainder.iter().all(|&b| b == MISSING)
 }
 
 #[cfg(test)]
