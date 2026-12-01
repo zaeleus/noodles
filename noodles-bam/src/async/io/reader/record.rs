@@ -1,5 +1,7 @@
 use tokio::io::{self, AsyncRead, AsyncReadExt};
 
+use crate::io::reader::record::MIN_BUF_LENGTH;
+
 pub(super) async fn read_record<R>(reader: &mut R, buf: &mut Vec<u8>) -> io::Result<usize>
 where
     R: AsyncRead + Unpin,
@@ -9,6 +11,10 @@ where
     let Some(block_size) = read_block_size(reader).await? else {
         return Ok(0);
     };
+
+    if block_size < MIN_BUF_LENGTH {
+        return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
+    }
 
     if block_size > buf.len() {
         buf.resize(block_size, 0);

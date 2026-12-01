@@ -3,6 +3,8 @@ use std::{
     ops::Range,
 };
 
+pub(crate) const MIN_BUF_LENGTH: usize = 32;
+
 pub(super) fn read_record<R>(reader: &mut R, buf: &mut Vec<u8>) -> io::Result<usize>
 where
     R: Read,
@@ -10,6 +12,10 @@ where
     let Some(block_size) = read_block_size(reader)? else {
         return Ok(0);
     };
+
+    if block_size < MIN_BUF_LENGTH {
+        return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
+    }
 
     if block_size > buf.len() {
         buf.resize(block_size, 0);
@@ -70,7 +76,6 @@ where
 }
 
 pub(crate) fn validate(src: &[u8]) -> io::Result<()> {
-    const MIN_BUF_LENGTH: usize = 32;
     const NAME_LENGTH_INDEX: usize = 8;
     const CIGAR_OP_COUNT_RANGE: Range<usize> = 12..14;
     const READ_LENGTH_RANGE: Range<usize> = 16..20;
