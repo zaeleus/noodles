@@ -7,9 +7,8 @@ pub fn read_record<R>(reader: &mut R, record: &mut Record) -> io::Result<usize>
 where
     R: Read,
 {
-    let l_shared = match read_site_length(reader)? {
-        0 => return Ok(0),
-        n => n,
+    let Some(l_shared) = read_site_length(reader)? else {
+        return Ok(0);
     };
 
     let l_indiv = read_samples_length(reader)?;
@@ -27,17 +26,25 @@ where
     Ok(l_shared + l_indiv)
 }
 
-fn read_site_length<R>(reader: &mut R) -> io::Result<usize>
+fn read_site_length<R>(reader: &mut R) -> io::Result<Option<usize>>
 where
     R: Read,
 {
     let mut buf = [0; size_of::<u32>()];
-    read_exact_or_eof(reader, &mut buf)?;
-    let n = u32::from_le_bytes(buf);
-    usize::try_from(n).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+
+    match read_exact_or_eof(reader, &mut buf)? {
+        0 => Ok(None),
+        _ => {
+            let n = u32::from_le_bytes(buf);
+
+            usize::try_from(n)
+                .map(Some)
+                .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+        }
+    }
 }
 
-fn read_exact_or_eof<R>(reader: &mut R, mut buf: &mut [u8]) -> io::Result<()>
+fn read_exact_or_eof<R>(reader: &mut R, mut buf: &mut [u8]) -> io::Result<usize>
 where
     R: Read,
 {
@@ -61,7 +68,7 @@ where
             "failed to fill whole buffer",
         ))
     } else {
-        Ok(())
+        Ok(bytes_read)
     }
 }
 
@@ -312,27 +319,42 @@ pub(crate) mod tests {
 
     #[test]
     fn test_read_record_at_eof() -> io::Result<()> {
-        let data = [];
-        let mut reader = &data[..];
         let mut record = Record::default();
-        assert_eq!(read_record(&mut reader, &mut record)?, 0);
+        assert_eq!(read_record(&mut &[][..], &mut record)?, 0);
         Ok(())
     }
 
     #[test]
-    fn test_read_site_length() -> io::Result<()> {
-        let data = [0x08, 0x00, 0x00, 0x00];
-        let mut reader = &data[..];
-        assert_eq!(read_site_length(&mut reader)?, 8);
+    fn test_read_record_with_zero_site_length() {
+        let src = [
+            0x00, 0x00, 0x00, 0x00, // l_shared = 0
+            0x00, 0x00, 0x00, 0x00, // l_indiv = 0
+        ];
 
-        let data = [];
-        let mut reader = &data[..];
-        assert_eq!(read_site_length(&mut reader)?, 0);
+        let mut record = Record::default();
 
-        let data = [0x08];
-        let mut reader = &data[..];
         assert!(matches!(
-            read_site_length(&mut reader),
+            read_record(&mut &src[..], &mut record),
+            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof
+        ));
+    }
+
+    #[test]
+    fn test_read_site_length() -> io::Result<()> {
+        assert_eq!(
+            read_site_length(&mut &[0x08, 0x00, 0x00, 0x00][..])?,
+            Some(8)
+        );
+
+        assert_eq!(
+            read_site_length(&mut &[0x00, 0x00, 0x00, 0x00][..])?,
+            Some(0)
+        );
+
+        assert!(read_site_length(&mut &[][..])?.is_none());
+
+        assert!(matches!(
+            read_site_length(&mut &[0x08][..]),
             Err(e) if e.kind() == io::ErrorKind::UnexpectedEof
         ));
 

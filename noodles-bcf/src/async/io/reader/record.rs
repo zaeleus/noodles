@@ -6,9 +6,8 @@ pub(super) async fn read_record<R>(reader: &mut R, record: &mut Record) -> io::R
 where
     R: AsyncRead + Unpin,
 {
-    let l_shared = match read_site_length(reader).await? {
-        0 => return Ok(0),
-        n => n,
+    let Some(l_shared) = read_site_length(reader).await? else {
+        return Ok(0);
     };
 
     let l_indiv = read_samples_length(reader).await?;
@@ -26,17 +25,25 @@ where
     Ok(l_shared + l_indiv)
 }
 
-async fn read_site_length<R>(reader: &mut R) -> io::Result<usize>
+async fn read_site_length<R>(reader: &mut R) -> io::Result<Option<usize>>
 where
     R: AsyncRead + Unpin,
 {
     let mut buf = [0; size_of::<u32>()];
-    read_exact_or_eof(reader, &mut buf).await?;
-    let n = u32::from_le_bytes(buf);
-    usize::try_from(n).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+
+    match read_exact_or_eof(reader, &mut buf).await? {
+        0 => Ok(None),
+        _ => {
+            let n = u32::from_le_bytes(buf);
+
+            usize::try_from(n)
+                .map(Some)
+                .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+        }
+    }
 }
 
-async fn read_exact_or_eof<R>(reader: &mut R, mut buf: &mut [u8]) -> io::Result<()>
+async fn read_exact_or_eof<R>(reader: &mut R, mut buf: &mut [u8]) -> io::Result<usize>
 where
     R: AsyncRead + Unpin,
 {
@@ -57,7 +64,7 @@ where
     if bytes_read > 0 && !buf.is_empty() {
         Err(io::Error::new(io::ErrorKind::UnexpectedEof, "early eof"))
     } else {
-        Ok(())
+        Ok(bytes_read)
     }
 }
 
@@ -246,27 +253,42 @@ mod tests {
 
     #[tokio::test]
     async fn test_read_record_at_eof() -> io::Result<()> {
-        let data = [];
-        let mut reader = &data[..];
         let mut record = Record::default();
-        assert_eq!(read_record(&mut reader, &mut record).await?, 0);
+        assert_eq!(read_record(&mut &[][..], &mut record).await?, 0);
         Ok(())
     }
 
     #[tokio::test]
-    async fn test_read_site_length() -> io::Result<()> {
-        let data = [0x08, 0x00, 0x00, 0x00];
-        let mut reader = &data[..];
-        assert_eq!(read_site_length(&mut reader).await?, 8);
+    async fn test_read_record_with_zero_site_length() {
+        let src = [
+            0x00, 0x00, 0x00, 0x00, // l_shared = 0
+            0x00, 0x00, 0x00, 0x00, // l_indiv = 0
+        ];
 
-        let data = [];
-        let mut reader = &data[..];
-        assert_eq!(read_site_length(&mut reader).await?, 0);
+        let mut record = Record::default();
 
-        let data = [0x08];
-        let mut reader = &data[..];
         assert!(matches!(
-            read_site_length(&mut reader).await,
+            read_record(&mut &src[..], &mut record).await,
+            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof
+        ));
+    }
+
+    #[tokio::test]
+    async fn test_read_site_length() -> io::Result<()> {
+        assert_eq!(
+            read_site_length(&mut &[0x08, 0x00, 0x00, 0x00][..]).await?,
+            Some(8)
+        );
+
+        assert_eq!(
+            read_site_length(&mut &[0x00, 0x00, 0x00, 0x00][..]).await?,
+            Some(0)
+        );
+
+        assert!(read_site_length(&mut &[][..]).await?.is_none());
+
+        assert!(matches!(
+            read_site_length(&mut &[0x08][..]).await,
             Err(e) if e.kind() == io::ErrorKind::UnexpectedEof
         ));
 

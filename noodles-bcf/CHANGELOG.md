@@ -15,6 +15,8 @@
 
 ### Fixed
 
+  * bcf/io/reader/record: Differentiate EOF from zero site length.
+
   * bcf/record: Validate info and sample number array values are nonempty.
 
   * bcf/record/codec/encoder/site/bases: Validate reference and alternate
