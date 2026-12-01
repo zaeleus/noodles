@@ -19,7 +19,7 @@ where
         n => n,
     };
 
-    let mut src = &buf[..];
+    let mut src = &buf[..block_size];
     decode(&mut src, record).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
 
     Ok(block_size)

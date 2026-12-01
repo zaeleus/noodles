@@ -252,12 +252,12 @@ where
     /// # Ok::<(), io::Error>(())
     /// ```
     pub fn read_record(&mut self, record: &mut Record) -> io::Result<usize> {
-        let dst = &mut record.0;
-
-        let block_size = match read_record(&mut self.inner, dst)? {
+        let block_size = match read_record(&mut self.inner, &mut record.buf)? {
             0 => return Ok(0),
             n => n,
         };
+
+        record.len = block_size;
 
         Ok(block_size)
     }

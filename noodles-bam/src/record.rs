@@ -19,8 +19,10 @@ pub use self::{cigar::Cigar, data::Data, quality_scores::QualityScores, sequence
 use super::RecordRef;
 
 /// A BAM record.
-#[derive(Clone, Eq, PartialEq)]
-pub struct Record(pub(crate) Vec<u8>);
+pub struct Record {
+    pub(crate) buf: Vec<u8>,
+    pub(crate) len: usize,
+}
 
 impl Record {
     /// Returns the reference sequence ID.
@@ -184,15 +186,27 @@ impl Record {
         self.as_record_ref().data()
     }
 
+    fn as_bytes(&self) -> &[u8] {
+        &self.buf[..self.len]
+    }
+
     fn as_record_ref(&self) -> RecordRef<'_> {
         // SAFETY: The inner buffer was validated to look record-like on read.
-        RecordRef::new_unchecked(&self.0)
+        RecordRef::new_unchecked(self.as_bytes())
+    }
+}
+
+impl Clone for Record {
+    fn clone(&self) -> Self {
+        let buf = self.as_bytes().to_vec();
+        let len = buf.len();
+        Self { buf, len }
     }
 }
 
 impl Default for Record {
     fn default() -> Self {
-        Self(vec![
+        let buf = vec![
             0xff, 0xff, 0xff, 0xff, // ref_id = -1
             0xff, 0xff, 0xff, 0xff, // pos = -1
             0x02, // l_read_name = 2
@@ -205,7 +219,19 @@ impl Default for Record {
             0xff, 0xff, 0xff, 0xff, // next_pos = -1
             0x00, 0x00, 0x00, 0x00, // tlen = 0
             b'*', 0x00, // read_name = "*\x00"
-        ])
+        ];
+
+        let len = buf.len();
+
+        Self { buf, len }
+    }
+}
+
+impl Eq for Record {}
+
+impl PartialEq for Record {
+    fn eq(&self, other: &Self) -> bool {
+        self.as_bytes() == other.as_bytes()
     }
 }
 
@@ -374,7 +400,8 @@ mod tests {
 
         encode(&mut buf, &header, &record)?;
 
-        let record = Record(buf);
+        let len = buf.len();
+        let record = Record { buf, len };
         assert_eq!(record.cigar().len(), BASE_COUNT);
 
         Ok(())

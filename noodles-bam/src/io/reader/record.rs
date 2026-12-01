@@ -13,10 +13,14 @@ where
         n => n,
     };
 
-    buf.resize(block_size, 0);
-    reader.read_exact(buf)?;
+    if block_size > buf.len() {
+        buf.resize(block_size, 0);
+    }
 
-    validate(buf)?;
+    let dst = &mut buf[..block_size];
+    reader.read_exact(dst)?;
+
+    validate(dst)?;
 
     Ok(block_size)
 }
