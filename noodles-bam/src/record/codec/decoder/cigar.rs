@@ -96,6 +96,7 @@ pub(super) fn resolve(record: &mut RecordBuf) -> Result<(), DecodeError> {
 
             let cigar = record.cigar_mut().as_mut();
             cigar.clear();
+            cigar.reserve(values.len());
 
             for n in values {
                 let op = decode_op(n).map_err(DecodeError::InvalidOp)?;
