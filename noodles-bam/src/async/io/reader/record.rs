@@ -1,5 +1,3 @@
-use std::mem;
-
 use tokio::io::{self, AsyncRead, AsyncReadExt};
 
 pub(super) async fn read_record<R>(reader: &mut R, buf: &mut Vec<u8>) -> io::Result<usize>
@@ -29,7 +27,7 @@ async fn read_block_size<R>(reader: &mut R) -> io::Result<usize>
 where
     R: AsyncRead + Unpin,
 {
-    let mut buf = [0; mem::size_of::<u32>()];
+    let mut buf = [0; size_of::<u32>()];
     read_exact_or_eof(reader, &mut buf).await?;
     let n = u32::from_le_bytes(buf);
     usize::try_from(n).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))

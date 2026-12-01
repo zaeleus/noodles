@@ -1,6 +1,5 @@
 use std::{
     io::{self, Read},
-    mem,
     ops::Range,
 };
 
@@ -29,7 +28,7 @@ fn read_block_size<R>(reader: &mut R) -> io::Result<usize>
 where
     R: Read,
 {
-    let mut buf = [0; mem::size_of::<u32>()];
+    let mut buf = [0; size_of::<u32>()];
     read_exact_or_eof(reader, &mut buf)?;
     let n = u32::from_le_bytes(buf);
     usize::try_from(n).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
@@ -76,17 +75,17 @@ pub(crate) fn validate(src: &[u8]) -> io::Result<()> {
     let name_len = usize::from(src[NAME_LENGTH_INDEX]);
 
     let buf = &src[CIGAR_OP_COUNT_RANGE];
-    // SAFETY: `buf.len() == mem::size_of::<u16>()`.
+    // SAFETY: `buf.len() == size_of::<u16>()`.
     let cigar_op_count = usize::from(u16::from_le_bytes(buf.try_into().unwrap()));
 
     let buf = &src[READ_LENGTH_RANGE];
-    // SAFETY: `buf.len() == mem::size_of::<u32>()`.
+    // SAFETY: `buf.len() == size_of::<u32>()`.
     let base_count = usize::try_from(u32::from_le_bytes(buf.try_into().unwrap()))
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
 
     let quality_scores_end = MIN_BUF_LENGTH
         + name_len
-        + (cigar_op_count * mem::size_of::<u32>())
+        + (cigar_op_count * size_of::<u32>())
         + base_count.div_ceil(2)
         + base_count;
 
