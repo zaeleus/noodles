@@ -12,6 +12,7 @@ mod records;
 use std::{
     ffi::CStr,
     io::{self, Read},
+    mem,
 };
 
 use bstr::BString;
@@ -252,11 +253,12 @@ where
     /// # Ok::<(), io::Error>(())
     /// ```
     pub fn read_record(&mut self, record: &mut Record) -> io::Result<usize> {
-        let block_size = match read_record(&mut self.inner, &mut record.buf)? {
+        let block_size = match read_record(&mut self.inner, &mut self.buf)? {
             0 => return Ok(0),
             n => n,
         };
 
+        mem::swap(&mut self.buf, &mut record.buf);
         record.len = block_size;
 
         Ok(block_size)

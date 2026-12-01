@@ -3,6 +3,8 @@ mod query;
 mod record;
 mod record_buf;
 
+use std::mem;
+
 use futures::{Stream, TryStreamExt, stream};
 use noodles_bgzf as bgzf;
 use noodles_core::Region;
@@ -211,11 +213,12 @@ where
     /// # }
     /// ```
     pub async fn read_record(&mut self, record: &mut Record) -> io::Result<usize> {
-        let block_size = match read_record(&mut self.inner, &mut record.buf).await? {
+        let block_size = match read_record(&mut self.inner, &mut self.buf).await? {
             0 => return Ok(0),
             n => n,
         };
 
+        mem::swap(&mut self.buf, &mut record.buf);
         record.len = block_size;
 
         Ok(block_size)
