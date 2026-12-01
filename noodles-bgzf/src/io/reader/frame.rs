@@ -3,24 +3,32 @@ use std::io::{self, Read};
 use crate::{BGZF_HEADER_SIZE, BGZF_MAX_ISIZE, deflate::Decoder, gz, io::Block};
 
 const MIN_FRAME_SIZE: usize = BGZF_HEADER_SIZE + gz::TRAILER_SIZE;
+pub(crate) const MAX_FRAME_SIZE: usize = 1 << 16;
 
 type HeaderBuf = [u8; BGZF_HEADER_SIZE];
 type TrailerBuf = [u8; gz::TRAILER_SIZE];
 
-pub(crate) fn read_frame_into<R>(reader: &mut R, buf: &mut Vec<u8>) -> io::Result<Option<()>>
+pub(crate) fn read_frame_into<R>(
+    reader: &mut R,
+    buf: &mut [u8; MAX_FRAME_SIZE],
+) -> io::Result<Option<usize>>
 where
     R: Read,
 {
-    buf.resize(BGZF_HEADER_SIZE, 0);
+    let header_buf = &mut buf[..BGZF_HEADER_SIZE];
 
-    match reader.read_exact(buf) {
+    match reader.read_exact(header_buf) {
         Ok(()) => {}
         Err(ref e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
         Err(e) => return Err(e),
     }
 
-    // SAFETY: `buf.len() == BGZF_HEADER_SIZE >= mem::size_of::<u16>()`.
-    let bsize = buf.last_chunk().map(|b| u16::from_le_bytes(*b)).unwrap();
+    // SAFETY: `header_buf.len() >= mem::size_of::<u16>()`.
+    let bsize = header_buf
+        .last_chunk()
+        .map(|b| u16::from_le_bytes(*b))
+        .unwrap();
+
     let block_size = usize::from(bsize) + 1;
 
     if block_size < MIN_FRAME_SIZE {
@@ -30,10 +38,9 @@ where
         ));
     }
 
-    buf.resize(block_size, 0);
-    reader.read_exact(&mut buf[BGZF_HEADER_SIZE..])?;
+    reader.read_exact(&mut buf[BGZF_HEADER_SIZE..block_size])?;
 
-    Ok(Some(()))
+    Ok(Some(block_size))
 }
 
 fn split_frame(buf: &[u8]) -> io::Result<(&HeaderBuf, &[u8], &TrailerBuf)> {
@@ -216,9 +223,9 @@ mod tests {
     #[test]
     fn test_read_frame_into() -> Result<(), Box<dyn std::error::Error>> {
         let mut src = &BGZF_EOF[..];
-        let mut buf = Vec::new();
-        read_frame_into(&mut src, &mut buf)?.ok_or("invalid frame")?;
-        assert_eq!(buf, BGZF_EOF);
+        let mut buf = [0; MAX_FRAME_SIZE];
+        let len = read_frame_into(&mut src, &mut buf)?.ok_or("invalid frame")?;
+        assert_eq!(&buf[..len], BGZF_EOF);
         Ok(())
     }
 
@@ -233,7 +240,7 @@ mod tests {
         };
 
         let mut reader = &data[..];
-        let mut buf = Vec::new();
+        let mut buf = [0; MAX_FRAME_SIZE];
         assert!(read_frame_into(&mut reader, &mut buf).is_err());
     }
 }

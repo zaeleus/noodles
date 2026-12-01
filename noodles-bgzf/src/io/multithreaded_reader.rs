@@ -7,7 +7,10 @@ use std::{
 
 use crossbeam_channel::{Receiver, Sender};
 
-use super::{Block, reader::frame::block_initialize};
+use super::{
+    Block,
+    reader::frame::{MAX_FRAME_SIZE, block_initialize},
+};
 use crate::{VirtualPosition, deflate::Decoder, gzi};
 
 type BufferedRx = Receiver<io::Result<Buffer>>;
@@ -28,11 +31,20 @@ enum State<R> {
     Done,
 }
 
-#[derive(Default)]
 struct Buffer {
     decoder: Decoder,
-    buf: Vec<u8>,
+    buf: Box<[u8; MAX_FRAME_SIZE]>,
     block: Block,
+}
+
+impl Default for Buffer {
+    fn default() -> Self {
+        Self {
+            decoder: Decoder::new(),
+            buf: Box::new([0; MAX_FRAME_SIZE]),
+            block: Block::default(),
+        }
+    }
 }
 
 /// A multithreaded BGZF reader.
@@ -386,22 +398,23 @@ where
 
     thread::spawn(move || {
         while let Ok(mut buffer) = recycle_rx.recv() {
-            match read_frame_into(&mut reader, &mut buffer.buf) {
-                Ok(result) if result.is_none() => break,
-                Ok(_) => {}
+            let len = match read_frame_into(&mut reader, &mut buffer.buf) {
+                Ok(Some(len)) => len,
+                Ok(None) => break,
                 Err(e) => {
                     let (buffered_tx, buffered_rx) = crossbeam_channel::bounded(1);
                     let _ = buffered_tx.send(Err(e));
                     let _ = read_tx.send(buffered_rx);
                     break;
                 }
-            }
+            };
 
             let (buffered_tx, buffered_rx) = crossbeam_channel::bounded(1);
 
             pool.spawn(move || {
-                let result = parse_block(&mut buffer.decoder, &buffer.buf, &mut buffer.block)
-                    .map(|_| buffer);
+                let result =
+                    parse_block(&mut buffer.decoder, &buffer.buf[..len], &mut buffer.block)
+                        .map(|_| buffer);
 
                 let _ = buffered_tx.send(result);
             });

@@ -7,7 +7,7 @@ pub use self::builder::Builder;
 
 use std::io::{self, BufRead, Read, Seek, SeekFrom};
 
-use self::frame::block_initialize;
+use self::frame::{MAX_FRAME_SIZE, block_initialize};
 use super::Block;
 use crate::{BGZF_MAX_ISIZE, VirtualPosition, deflate::Decoder, gzi};
 
@@ -31,7 +31,7 @@ use crate::{BGZF_MAX_ISIZE, VirtualPosition, deflate::Decoder, gzi};
 pub struct Reader<R> {
     inner: R,
     decoder: Decoder,
-    buf: Vec<u8>,
+    buf: Box<[u8; MAX_FRAME_SIZE]>,
     position: u64,
     block: Block,
 }
@@ -132,8 +132,8 @@ where
         use self::frame::read_frame_into;
 
         loop {
-            if read_frame_into(&mut self.inner, &mut self.buf)?.is_some() {
-                f(&mut self.decoder, &self.buf, &mut self.block)?;
+            if let Some(len) = read_frame_into(&mut self.inner, &mut self.buf)? {
+                f(&mut self.decoder, &self.buf[..len], &mut self.block)?;
 
                 self.block.set_position(self.position);
                 self.position += self.block.size();

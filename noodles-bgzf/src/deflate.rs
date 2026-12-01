@@ -49,12 +49,6 @@ impl Decoder {
     }
 }
 
-impl Default for Decoder {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 #[cfg(feature = "libdeflate")]
 pub(crate) fn encode(
     src: &[u8],
