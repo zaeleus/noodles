@@ -37,11 +37,10 @@ pub fn read_quality_scores(
 
     *src = rest;
 
-    if is_missing_quality_scores(buf) {
-        dst.clear();
-    } else {
-        dst.resize(base_count, 0);
-        dst.copy_from_slice(buf);
+    dst.clear();
+
+    if !is_missing_quality_scores(buf) {
+        dst.extend(buf);
     }
 
     Ok(())
