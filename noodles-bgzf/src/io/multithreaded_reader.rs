@@ -23,9 +23,9 @@ type RecycleRx = Receiver<Buffer>;
 const NON_WORKER_COUNT: usize = 2;
 
 enum State<R> {
-    Paused((R, rayon::ThreadPool)),
+    Paused(R),
     Running {
-        reader_handle: JoinHandle<(R, rayon::ThreadPool)>,
+        reader_handle: JoinHandle<R>,
         reorder_rx: ReorderReceiver,
         recycle_tx: RecycleTx,
     },
@@ -51,6 +51,7 @@ impl Default for Buffer {
 /// This is a multithreaded BGZF reader that uses a thread pool to decompress block data. It places
 /// the inner reader on its own thread to read raw frames asynchronously.
 pub struct MultithreadedReader<R> {
+    pool: rayon::ThreadPool,
     state: State<R>,
     worker_count: NonZero<usize>,
     position: u64,
@@ -105,7 +106,7 @@ impl<R> MultithreadedReader<R> {
         let state = mem::replace(&mut self.state, State::Done);
 
         match state {
-            State::Paused((inner, _)) => Ok(inner),
+            State::Paused(inner) => Ok(inner),
             State::Running {
                 reader_handle,
                 reorder_rx,
@@ -114,7 +115,7 @@ impl<R> MultithreadedReader<R> {
                 drop(recycle_tx);
 
                 let err = reorder_rx.drain();
-                let (inner, _) = reader_handle.join().unwrap();
+                let inner = reader_handle.join().unwrap();
 
                 if let Some(e) = err { Err(e) } else { Ok(inner) }
             }
@@ -160,7 +161,8 @@ where
             .unwrap();
 
         Self {
-            state: State::Paused((inner, pool)),
+            pool,
+            state: State::Paused(inner),
             worker_count,
             position: 0,
             buffer: Buffer::default(),
@@ -181,7 +183,7 @@ where
         self.pause();
 
         match &mut self.state {
-            State::Paused((inner, _)) => inner,
+            State::Paused(inner) => inner,
             _ => panic!("invalid state"),
         }
     }
@@ -193,7 +195,7 @@ where
 
         let state = mem::replace(&mut self.state, State::Done);
 
-        let State::Paused((inner, pool)) = state else {
+        let State::Paused(inner) = state else {
             panic!("invalid state");
         };
 
@@ -207,9 +209,9 @@ where
             recycle_tx.send(Buffer::default()).unwrap();
         }
 
-        spawn_inflaters(&pool, self.worker_count, inflate_rx, done_tx.clone());
+        spawn_inflaters(&self.pool, self.worker_count, inflate_rx, done_tx.clone());
 
-        let reader_handle = spawn_reader(inner, pool, inflate_tx, done_tx, recycle_rx);
+        let reader_handle = spawn_reader(inner, inflate_tx, done_tx, recycle_rx);
 
         self.state = State::Running {
             reader_handle,
@@ -239,9 +241,9 @@ where
         // Discard read errors.
         let _ = reorder_rx.drain();
 
-        let (inner, pool) = reader_handle.join().unwrap();
+        let inner = reader_handle.join().unwrap();
 
-        self.state = State::Paused((inner, pool));
+        self.state = State::Paused(inner);
     }
 
     fn read_block(&mut self) -> io::Result<()> {
@@ -433,11 +435,10 @@ impl ReorderReceiver {
 
 fn spawn_reader<R>(
     mut reader: R,
-    pool: rayon::ThreadPool,
     inflate_tx: InflateTx,
     done_tx: DoneTx,
     recycle_rx: RecycleRx,
-) -> JoinHandle<(R, rayon::ThreadPool)>
+) -> JoinHandle<R>
 where
     R: Read + Send + 'static,
 {
@@ -463,7 +464,7 @@ where
             id += 1;
         }
 
-        (reader, pool)
+        reader
     })
 }
 
