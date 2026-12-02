@@ -12,12 +12,13 @@ use std::{
 use crossbeam_channel::{Receiver, Sender};
 
 pub use self::builder::Builder;
-use super::writer::{BGZF_EOF, CompressionLevelImpl, MAX_BUF_SIZE};
+use super::{
+    ReorderReceiver,
+    writer::{BGZF_EOF, CompressionLevelImpl, MAX_BUF_SIZE},
+};
 use crate::deflate::Encoder;
 
-type BufferedRx = Receiver<io::Result<Buffer>>;
-type WriteTx = Sender<BufferedRx>;
-type WriteRx = Receiver<BufferedRx>;
+type DoneTx = Sender<(usize, io::Result<Buffer>)>;
 type RecycleTx = Sender<Buffer>;
 type RecycleRx = Receiver<Buffer>;
 
@@ -27,8 +28,9 @@ enum State<W> {
     Paused(W),
     Running {
         writer_handle: JoinHandle<(W, io::Result<()>)>,
-        write_tx: WriteTx,
+        done_tx: DoneTx,
         recycle_rx: RecycleRx,
+        next_id: usize,
     },
     Finished(W),
     Errored(W),
@@ -121,10 +123,11 @@ where
             State::Paused(inner) | State::Finished(inner) | State::Errored(inner) => inner,
             State::Running {
                 writer_handle,
-                write_tx,
+                done_tx,
                 recycle_rx,
+                ..
             } => {
-                drop(write_tx);
+                drop(done_tx);
                 drop(recycle_rx);
                 let (inner, _) = writer_handle.join().unwrap();
                 inner
@@ -203,19 +206,21 @@ where
         let worker_count = self.pool.current_num_threads();
         let buffer_count = worker_count + NON_WORKER_COUNT;
 
-        let (write_tx, write_rx) = crossbeam_channel::bounded(buffer_count);
+        let (done_tx, done_rx) = crossbeam_channel::bounded(buffer_count);
         let (recycle_tx, recycle_rx) = crossbeam_channel::bounded(buffer_count);
 
         for _ in 0..buffer_count {
             recycle_tx.send(Buffer::default()).unwrap();
         }
 
-        let writer_handle = spawn_writer(inner, write_rx, recycle_tx);
+        let reorder_rx = ReorderReceiver::new(done_rx, buffer_count);
+        let writer_handle = spawn_writer(inner, reorder_rx, recycle_tx);
 
         self.state = State::Running {
             writer_handle,
-            write_tx,
+            done_tx,
             recycle_rx,
+            next_id: 0,
         };
     }
 
@@ -228,14 +233,15 @@ where
 
         let State::Running {
             writer_handle,
-            write_tx,
+            done_tx,
             recycle_rx,
+            ..
         } = state
         else {
             unreachable!();
         };
 
-        drop(write_tx);
+        drop(done_tx);
         drop(recycle_rx);
 
         let (inner, result) = writer_handle.join().unwrap();
@@ -264,10 +270,11 @@ where
         self.resume();
 
         let State::Running {
-            write_tx,
+            done_tx,
             recycle_rx,
+            next_id,
             ..
-        } = &self.state
+        } = &mut self.state
         else {
             unreachable!();
         };
@@ -278,18 +285,16 @@ where
 
         next_buffer.src.clear();
 
-        let (buffered_tx, buffered_rx) = crossbeam_channel::bounded(1);
+        let id = *next_id;
+        *next_id += 1;
 
-        if write_tx.send(buffered_rx).is_err() {
-            return self.pause();
-        }
-
+        let tx = done_tx.clone();
         let mut buffer = mem::replace(&mut self.buffer, next_buffer);
         let compression_level = self.compression_level;
 
         self.pool.spawn(move || {
             let result = compress(&mut buffer, compression_level).map(|_| buffer);
-            buffered_tx.send(result).ok();
+            let _ = tx.send((id, result));
         });
 
         Ok(())
@@ -347,30 +352,31 @@ where
 
 fn spawn_writer<W>(
     mut writer: W,
-    write_rx: WriteRx,
+    reorder_rx: ReorderReceiver<Buffer>,
     recycle_tx: RecycleTx,
 ) -> JoinHandle<(W, io::Result<()>)>
 where
     W: Write + Send + 'static,
 {
     thread::spawn(move || {
-        let result = write_frames(&mut writer, write_rx, recycle_tx);
+        let result = write_frames(&mut writer, reorder_rx, recycle_tx);
         (writer, result)
     })
 }
 
-fn write_frames<W>(writer: &mut W, write_rx: WriteRx, recycle_tx: RecycleTx) -> io::Result<()>
+fn write_frames<W>(
+    writer: &mut W,
+    mut reorder_rx: ReorderReceiver<Buffer>,
+    recycle_tx: RecycleTx,
+) -> io::Result<()>
 where
     W: Write,
 {
     use super::writer::write_frame;
 
-    while let Ok(buffered_rx) = write_rx.recv() {
-        if let Ok(result) = buffered_rx.recv() {
-            let buffer = result?;
-            write_frame(writer, &buffer.dst, buffer.crc32, buffer.src.len())?;
-            let _ = recycle_tx.send(buffer);
-        }
+    while let Some(buffer) = reorder_rx.recv()? {
+        write_frame(writer, &buffer.dst, buffer.crc32, buffer.src.len())?;
+        let _ = recycle_tx.send(buffer);
     }
 
     Ok(())
