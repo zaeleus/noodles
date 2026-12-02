@@ -122,8 +122,14 @@ pub(super) fn parse_block_into_buf(
 ) -> io::Result<()> {
     let (block_size, cdata, crc32, isize) = parse_frame(src)?;
     block_initialize(block, block_size, isize);
-    block.data_mut().set_position(isize);
-    inflate(decoder, cdata, crc32, &mut buf[..isize])?;
+
+    if buf.len() >= isize {
+        block.data_mut().set_position(isize);
+        inflate(decoder, cdata, crc32, &mut buf[..isize])?;
+    } else {
+        inflate(decoder, cdata, crc32, block.data_mut().as_mut())?;
+    }
+
     Ok(())
 }
 

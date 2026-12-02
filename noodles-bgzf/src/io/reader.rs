@@ -9,7 +9,7 @@ use std::io::{self, BufRead, Read, Seek, SeekFrom};
 
 use self::frame::{MAX_FRAME_SIZE, block_initialize};
 use super::Block;
-use crate::{BGZF_MAX_ISIZE, VirtualPosition, deflate::Decoder, gzi};
+use crate::{VirtualPosition, deflate::Decoder, gzi};
 
 /// A BGZF reader.
 ///
@@ -159,9 +159,18 @@ where
     fn read_block_into_buf(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         use self::frame::parse_block_into_buf;
 
-        self.read_nonempty_block_with(|decoder, src, block| {
+        let len = self.read_nonempty_block_with(|decoder, src, block| {
             parse_block_into_buf(decoder, src, block, buf)
-        })
+        })?;
+
+        if self.block.data().has_remaining() {
+            let mut src = self.block.data().as_ref();
+            let amt = src.read(buf)?;
+            self.consume(amt);
+            Ok(amt)
+        } else {
+            Ok(len)
+        }
     }
 }
 
@@ -236,10 +245,7 @@ where
     R: Read,
 {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        // If a new block is about to be read and the given buffer is guaranteed to be larger than
-        // the next block, reading to the block buffer can be skipped. The uncompressed data is
-        // decoded into the given buffer to avoid having to subsequently recopy it from the block.
-        if !self.block.data().has_remaining() && buf.len() >= BGZF_MAX_ISIZE {
+        if !self.block.data().has_remaining() {
             self.read_block_into_buf(buf)
         } else {
             let mut src = self.fill_buf()?;
@@ -332,6 +338,7 @@ mod tests {
     use std::io::Cursor;
 
     use super::*;
+    use crate::BGZF_MAX_ISIZE;
 
     #[test]
     fn test_read_with_empty_block() -> io::Result<()> {
