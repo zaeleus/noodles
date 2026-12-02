@@ -13,6 +13,8 @@ use super::{
 };
 use crate::{VirtualPosition, deflate::Decoder, gzi};
 
+type InflateTx = Sender<(usize, Buffer, usize)>;
+type InflateRx = Receiver<(usize, Buffer, usize)>;
 type DoneTx = Sender<(usize, io::Result<Buffer>)>;
 type DoneRx = Receiver<(usize, io::Result<Buffer>)>;
 type RecycleTx = Sender<Buffer>;
@@ -197,9 +199,9 @@ where
             panic!("invalid state");
         };
 
-        let worker_count = self.worker_count.get();
-        let buffer_count = worker_count + NON_WORKER_COUNT;
+        let buffer_count = self.worker_count.get() + NON_WORKER_COUNT;
 
+        let (inflate_tx, inflate_rx) = crossbeam_channel::bounded(buffer_count);
         let (done_tx, done_rx) = crossbeam_channel::bounded(buffer_count);
         let (recycle_tx, recycle_rx) = crossbeam_channel::bounded(buffer_count);
 
@@ -207,7 +209,9 @@ where
             recycle_tx.send(Buffer::default()).unwrap();
         }
 
-        let reader_handle = spawn_reader(inner, pool, done_tx, recycle_rx);
+        spawn_inflaters(&pool, self.worker_count, inflate_rx, done_tx.clone());
+
+        let reader_handle = spawn_reader(inner, pool, inflate_tx, done_tx, recycle_rx);
 
         self.state = State::Running {
             reader_handle,
@@ -432,13 +436,14 @@ impl ReorderReceiver {
 fn spawn_reader<R>(
     mut reader: R,
     pool: rayon::ThreadPool,
+    inflate_tx: InflateTx,
     done_tx: DoneTx,
     recycle_rx: RecycleRx,
 ) -> JoinHandle<(R, rayon::ThreadPool)>
 where
     R: Read + Send + 'static,
 {
-    use super::reader::frame::{parse_block, read_frame_into};
+    use super::reader::frame::read_frame_into;
 
     thread::spawn(move || {
         let mut id = 0;
@@ -453,21 +458,41 @@ where
                 }
             };
 
-            let tx = done_tx.clone();
-
-            pool.spawn(move || {
-                let result =
-                    parse_block(&mut buffer.decoder, &buffer.buf[..len], &mut buffer.block)
-                        .map(|_| buffer);
-
-                let _ = tx.send((id, result));
-            });
+            if inflate_tx.send((id, buffer, len)).is_err() {
+                break;
+            }
 
             id += 1;
         }
 
         (reader, pool)
     })
+}
+
+fn spawn_inflaters(
+    pool: &rayon::ThreadPool,
+    worker_count: NonZero<usize>,
+    inflate_rx: InflateRx,
+    done_tx: DoneTx,
+) {
+    use super::reader::frame::parse_block;
+
+    for _ in 0..worker_count.get() {
+        let inflate_rx = inflate_rx.clone();
+        let done_tx = done_tx.clone();
+
+        pool.spawn(move || {
+            while let Ok((id, mut buffer, len)) = inflate_rx.recv() {
+                let result =
+                    parse_block(&mut buffer.decoder, &buffer.buf[..len], &mut buffer.block)
+                        .map(|_| buffer);
+
+                if done_tx.send((id, result)).is_err() {
+                    break;
+                }
+            }
+        })
+    }
 }
 
 #[cfg(test)]
