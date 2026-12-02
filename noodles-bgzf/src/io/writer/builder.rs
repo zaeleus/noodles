@@ -1,5 +1,7 @@
 use std::io::Write;
 
+use crate::deflate::Encoder;
+
 use super::{CompressionLevel, MAX_BUF_SIZE, Writer};
 
 /// A BGZF writer builder.
@@ -41,10 +43,10 @@ impl Builder {
     {
         Writer {
             inner: Some(writer),
+            encoder: Encoder::new(self.compression_level.into()),
             position: 0,
             staging_buf: Vec::with_capacity(MAX_BUF_SIZE),
             compression_buf: Vec::new(),
-            compression_level: self.compression_level.into(),
             is_done: false,
         }
     }

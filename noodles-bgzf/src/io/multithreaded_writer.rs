@@ -14,6 +14,7 @@ use crossbeam_channel::{Receiver, Sender};
 
 pub use self::builder::Builder;
 use super::writer::{BGZF_EOF, CompressionLevelImpl, MAX_BUF_SIZE};
+use crate::deflate::Encoder;
 
 type BufferedRx = Receiver<io::Result<FrameParts>>;
 type WriteTx = Sender<BufferedRx>;
@@ -338,10 +339,9 @@ where
 }
 
 fn compress(src: &[u8], compression_level: CompressionLevelImpl) -> io::Result<FrameParts> {
-    use crate::deflate;
-
+    let mut encoder = Encoder::new(compression_level);
     let mut dst = Vec::new();
-    let crc32 = deflate::encode(src, compression_level, &mut dst)?;
+    let crc32 = encoder.encode(src, &mut dst)?;
 
     Ok(FrameParts {
         compressed_data: dst,

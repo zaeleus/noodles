@@ -50,65 +50,85 @@ impl Decoder {
 }
 
 #[cfg(feature = "libdeflate")]
-pub(crate) fn encode(
-    src: &[u8],
-    compression_level: libdeflater::CompressionLvl,
-    dst: &mut Vec<u8>,
-) -> io::Result<u32> {
-    use libdeflater::Compressor;
+pub(crate) struct Encoder(libdeflater::Compressor);
 
-    let mut encoder = Compressor::new(compression_level);
+#[cfg(feature = "libdeflate")]
+impl Encoder {
+    pub(crate) fn new(compression_level: libdeflater::CompressionLvl) -> Self {
+        Self(libdeflater::Compressor::new(compression_level))
+    }
 
-    let max_len = encoder.deflate_compress_bound(src.len());
-    dst.resize(max_len, 0);
+    pub(crate) fn encode(&mut self, src: &[u8], dst: &mut Vec<u8>) -> io::Result<u32> {
+        let max_len = self.0.deflate_compress_bound(src.len());
+        dst.resize(max_len, 0);
 
-    let len = encoder
-        .deflate_compress(src, dst)
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+        let len = self
+            .0
+            .deflate_compress(src, dst)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
 
-    dst.truncate(len);
+        dst.truncate(len);
 
-    Ok(crc32(src))
+        Ok(crc32(src))
+    }
 }
 
 #[cfg(not(feature = "libdeflate"))]
-pub(crate) fn encode(src: &[u8], compression_level: i32, dst: &mut Vec<u8>) -> io::Result<u32> {
-    use zlib_rs::{Deflate, DeflateFlush, Status, compress_bound};
+pub(crate) struct Encoder(zlib_rs::Deflate);
 
-    use crate::io::writer::{COMPRESSION_LEVEL_0_OVERHEAD, MAX_BUF_SIZE};
+#[cfg(not(feature = "libdeflate"))]
+impl Encoder {
+    pub(crate) fn new(compression_level: i32) -> Self {
+        const HAS_ZLIB_HEADER: bool = false;
+        const WINDOW_BITS: u8 = 15;
 
-    const COMPRESSION_LEVEL_0: i32 = 0;
-    const HAS_ZLIB_HEADER: bool = false;
-    const WINDOW_BITS: u8 = 15;
-    const MAX_COMPRESSED_SIZE: usize = MAX_BUF_SIZE + COMPRESSION_LEVEL_0_OVERHEAD;
-
-    let max_len = compress_bound(src.len());
-    dst.resize(max_len, 0);
-
-    for level in [compression_level, COMPRESSION_LEVEL_0] {
-        let mut encoder = Deflate::new(level, HAS_ZLIB_HEADER, WINDOW_BITS);
-
-        let status = encoder
-            .compress(src, dst, DeflateFlush::Finish)
-            .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
-
-        if status == Status::StreamEnd {
-            let compressed_size = encoder.total_out() as usize;
-
-            if compressed_size > MAX_COMPRESSED_SIZE {
-                continue;
-            }
-
-            dst.truncate(compressed_size);
-
-            return Ok(crc32(src));
-        } else {
-            return Err(io::Error::from(io::ErrorKind::InvalidInput));
-        }
+        Self(zlib_rs::Deflate::new(
+            compression_level,
+            HAS_ZLIB_HEADER,
+            WINDOW_BITS,
+        ))
     }
 
-    // When `src.len() <= MAX_BUF_SIZE`, the output is guaranteed to be <= `MAX_COMPRESSED_SIZE`.
-    unreachable!();
+    pub(crate) fn encode(&mut self, src: &[u8], dst: &mut Vec<u8>) -> io::Result<u32> {
+        use zlib_rs::{Deflate, compress_bound};
+
+        use crate::io::writer::{COMPRESSION_LEVEL_0_OVERHEAD, MAX_BUF_SIZE};
+
+        const COMPRESSION_LEVEL_0: i32 = 0;
+        const HAS_ZLIB_HEADER: bool = false;
+        const WINDOW_BITS: u8 = 15;
+        const MAX_COMPRESSED_SIZE: usize = MAX_BUF_SIZE + COMPRESSION_LEVEL_0_OVERHEAD;
+
+        let max_len = compress_bound(src.len());
+        dst.resize(max_len, 0);
+
+        self.0.reset();
+        let mut compressed_size = compress(&mut self.0, src, dst)?;
+
+        if compressed_size > MAX_COMPRESSED_SIZE {
+            let mut encoder = Deflate::new(COMPRESSION_LEVEL_0, HAS_ZLIB_HEADER, WINDOW_BITS);
+            compressed_size = compress(&mut encoder, src, dst)?;
+        }
+
+        dst.truncate(compressed_size);
+
+        Ok(crc32(src))
+    }
+}
+
+#[cfg(not(feature = "libdeflate"))]
+fn compress(encoder: &mut zlib_rs::Deflate, src: &[u8], dst: &mut [u8]) -> io::Result<usize> {
+    use zlib_rs::{DeflateFlush, Status};
+
+    let status = encoder
+        .compress(src, dst, DeflateFlush::Finish)
+        .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
+
+    if status == Status::StreamEnd {
+        Ok(encoder.total_out() as usize)
+    } else {
+        Err(io::Error::from(io::ErrorKind::InvalidInput))
+    }
 }
 
 #[cfg(not(feature = "libdeflate"))]

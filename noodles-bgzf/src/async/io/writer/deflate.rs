@@ -10,7 +10,7 @@ use pin_project_lite::pin_project;
 use tokio::task::JoinHandle;
 
 use super::CompressionLevel;
-use crate::deflate;
+use crate::deflate::Encoder;
 
 // (CDATA, CRC32, ISIZE)
 pub type GzData = (Vec<u8>, u32, usize);
@@ -26,9 +26,11 @@ impl Deflate {
     pub fn new(data: BytesMut, compression_level: CompressionLevel) -> Self {
         Self {
             handle: tokio::task::spawn_blocking(move || {
+                let mut encoder = Encoder::new(compression_level);
                 let mut dst = Vec::new();
 
-                deflate::encode(&data, compression_level, &mut dst)
+                encoder
+                    .encode(&data, &mut dst)
                     .map(|crc32| (dst, crc32, data.len()))
             }),
         }

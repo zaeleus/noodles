@@ -4,12 +4,11 @@ mod builder;
 mod compression_level;
 mod frame;
 
-pub use self::{builder::Builder, compression_level::CompressionLevel};
-
 use std::io::{self, Write};
 
 pub(crate) use self::frame::write_frame;
-use crate::{BGZF_HEADER_SIZE, BGZF_MAX_ISIZE, VirtualPosition, gz};
+pub use self::{builder::Builder, compression_level::CompressionLevel};
+use crate::{BGZF_HEADER_SIZE, BGZF_MAX_ISIZE, VirtualPosition, deflate::Encoder, gz};
 
 // The max DEFLATE overhead for 65536 bytes of data at compression level 0.
 //
@@ -62,16 +61,15 @@ pub(crate) type CompressionLevelImpl = i32;
 /// let data = writer.finish()?;
 /// # Ok::<(), io::Error>(())
 /// ```
-#[derive(Debug)]
 pub struct Writer<W>
 where
     W: Write,
 {
     inner: Option<W>,
+    encoder: Encoder,
     position: u64,
     staging_buf: Vec<u8>,
     compression_buf: Vec<u8>,
-    compression_level: CompressionLevelImpl,
     is_done: bool,
 }
 
@@ -155,10 +153,8 @@ where
     }
 
     fn flush_block(&mut self) -> io::Result<()> {
-        use crate::deflate;
-
         let compressed_data = &mut self.compression_buf;
-        let crc32 = deflate::encode(&self.staging_buf, self.compression_level, compressed_data)?;
+        let crc32 = self.encoder.encode(&self.staging_buf, compressed_data)?;
 
         let inner = self.inner.as_mut().unwrap();
         let uncompressed_size = self.staging_buf.len();
