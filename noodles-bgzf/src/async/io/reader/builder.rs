@@ -49,7 +49,7 @@ impl Builder {
             .unwrap_or_else(|| thread::available_parallelism().unwrap_or(NonZero::<usize>::MIN));
 
         Reader {
-            stream: Some(Inflater::new(reader).try_buffered(worker_count.get())),
+            stream: Some(Inflater::new(reader, worker_count).try_buffered(worker_count.get())),
             block: Block::default(),
             position: 0,
             worker_count,

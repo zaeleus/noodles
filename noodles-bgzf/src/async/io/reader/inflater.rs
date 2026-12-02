@@ -1,21 +1,25 @@
 use std::{
     future, io,
+    num::NonZero,
     pin::Pin,
     task::{Context, Poll, ready},
 };
 
+use crossbeam_channel::{Receiver, Sender};
 use futures::Stream;
 use pin_project_lite::pin_project;
 use tokio::io::{AsyncRead, AsyncSeek, AsyncSeekExt, ReadBuf, SeekFrom};
 use tokio_util::codec::FramedRead;
 
 use super::inflate::Inflate;
-use crate::{VirtualPosition, r#async::BlockCodec};
+use crate::{VirtualPosition, r#async::BlockCodec, deflate::Decoder};
 
 pin_project! {
     pub struct Inflater<R> {
         #[pin]
         inner: FramedRead<R, BlockCodec>,
+        decoder_tx: Sender<Decoder>,
+        decoder_rx: Receiver<Decoder>,
         is_seeking: bool,
     }
 }
@@ -42,9 +46,13 @@ impl<R> Inflater<R>
 where
     R: AsyncRead,
 {
-    pub fn new(inner: R) -> Self {
+    pub fn new(inner: R, worker_count: NonZero<usize>) -> Self {
+        let (decoder_tx, decoder_rx) = crossbeam_channel::bounded(worker_count.get());
+
         Self {
             inner: FramedRead::new(inner, BlockCodec),
+            decoder_tx,
+            decoder_rx,
             is_seeking: false,
         }
     }
@@ -114,10 +122,26 @@ where
         let mut this = self.project();
 
         match ready!(this.inner.as_mut().poll_next(cx)) {
-            Some(Ok(buf)) => Poll::Ready(Some(Ok(Inflate::new(buf)))),
+            Some(Ok(buf)) => {
+                let decoder = this
+                    .decoder_rx
+                    .try_recv()
+                    .unwrap_or_else(|_| Decoder::new());
+
+                let inflate = Inflate::new(decoder, this.decoder_tx.clone(), buf);
+                Poll::Ready(Some(Ok(inflate)))
+            }
             Some(Err(e)) => Poll::Ready(Some(Err(e))),
             None => match ready!(this.inner.as_mut().poll_next(cx)) {
-                Some(Ok(buf)) => Poll::Ready(Some(Ok(Inflate::new(buf)))),
+                Some(Ok(buf)) => {
+                    let decoder = this
+                        .decoder_rx
+                        .try_recv()
+                        .unwrap_or_else(|_| Decoder::new());
+
+                    let inflate = Inflate::new(decoder, this.decoder_tx.clone(), buf);
+                    Poll::Ready(Some(Ok(inflate)))
+                }
                 Some(Err(e)) => Poll::Ready(Some(Err(e))),
                 None => Poll::Ready(None),
             },
@@ -157,7 +181,7 @@ mod tests {
             }
         }
 
-        let mut inflater = Inflater::new(R { i: 0 });
+        let mut inflater = Inflater::new(R { i: 0 }, NonZero::<usize>::MIN);
 
         assert!(matches!(
             inflater.next().await,
