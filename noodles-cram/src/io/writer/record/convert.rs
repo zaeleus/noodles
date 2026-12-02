@@ -37,14 +37,15 @@ impl Record {
             src_sequence.clone_into_vec(sequence.as_mut());
         }
 
-        let quality_scores = if record.quality_scores().is_empty() {
-            QualityScores::default()
-        } else {
+        let src_quality_scores = record.quality_scores_ref();
+        let mut quality_scores = QualityScores::default();
+
+        if !src_quality_scores.is_empty() {
             if bam_flags.is_unmapped() {
                 cram_flags.insert(Flags::QUALITY_SCORES_ARE_STORED_AS_ARRAY);
             }
 
-            record.quality_scores().iter().collect::<io::Result<_>>()?
+            src_quality_scores.try_clone_into_vec(quality_scores.as_mut())?;
         };
 
         let reference_sequence_id = record.reference_sequence_id(header).transpose()?;
