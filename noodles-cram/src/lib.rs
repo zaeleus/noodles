@@ -19,50 +19,41 @@ const MAGIC_NUMBER: [u8; 4] = *b"CRAM";
 const MD5_OUTPUT_SIZE: usize = 16;
 
 // _Sequence Alignment/Map Format Specification_ (2021-06-03) § 1.3.2 "Reference MD5 calculation"
-fn calculate_normalized_sequence_digest(mut sequence: &[u8]) -> [u8; MD5_OUTPUT_SIZE] {
+fn calculate_normalized_sequence_digest(sequence: &[u8]) -> [u8; MD5_OUTPUT_SIZE] {
     const MD5_BLOCK_SIZE: usize = 64;
-    const CHUNK_SIZE: usize = 8 * MD5_BLOCK_SIZE;
+    const CHUNK_SIZE: usize = 64 * MD5_BLOCK_SIZE;
 
     let mut hasher = Md5::new();
     let mut buf = [0; CHUNK_SIZE];
 
-    while !sequence.is_empty() {
-        let n = sequence
-            .iter()
-            .position(|b| !b.is_ascii_graphic() || b.is_ascii_lowercase())
-            .unwrap_or(sequence.len());
-
-        hasher.update(&sequence[..n]);
-        sequence = &sequence[n..];
+    for chunk in sequence.chunks(CHUNK_SIZE) {
+        let (mut min, mut max) = (u8::MAX, u8::MIN);
 
         // "All lowercase characters are converted to uppercase."
-        loop {
-            let mut n = 0;
-
-            for (src, dst) in sequence
-                .iter()
-                .take_while(|b| b.is_ascii_lowercase())
-                .zip(&mut buf)
-            {
-                *dst = src.to_ascii_uppercase();
-                n += 1;
-            }
-
-            if n == 0 {
-                break;
-            }
-
-            hasher.update(&buf[..n]);
-            sequence = &sequence[n..];
+        for (&s, d) in chunk.iter().zip(&mut buf) {
+            min = min.min(s);
+            max = max.max(s);
+            *d = s.to_ascii_uppercase();
         }
 
-        // "All characters outside of the inclusive range 33 ('!') to 126 ('~') are stripped out."
-        let n = sequence
-            .iter()
-            .position(|b| b.is_ascii_graphic())
-            .unwrap_or(sequence.len());
+        let dst = if min.is_ascii_graphic() && max.is_ascii_graphic() {
+            &buf[..chunk.len()]
+        } else {
+            // "All characters outside of the inclusive range 33 ('!') to 126 ('~') are stripped
+            // out."
+            let mut n = 0;
 
-        sequence = &sequence[n..];
+            for &b in chunk {
+                if b.is_ascii_graphic() {
+                    buf[n] = b.to_ascii_uppercase();
+                    n += 1;
+                }
+            }
+
+            &buf[..n]
+        };
+
+        hasher.update(dst);
     }
 
     hasher.finalize().into()
