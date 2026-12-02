@@ -121,7 +121,12 @@ where
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         let mut this = self.project();
 
-        match ready!(this.inner.as_mut().poll_next(cx)) {
+        let next = match ready!(this.inner.as_mut().poll_next(cx)) {
+            Some(result) => Some(result),
+            None => ready!(this.inner.as_mut().poll_next(cx)),
+        };
+
+        match next {
             Some(Ok(buf)) => {
                 let decoder = this
                     .decoder_rx
@@ -132,19 +137,7 @@ where
                 Poll::Ready(Some(Ok(inflate)))
             }
             Some(Err(e)) => Poll::Ready(Some(Err(e))),
-            None => match ready!(this.inner.as_mut().poll_next(cx)) {
-                Some(Ok(buf)) => {
-                    let decoder = this
-                        .decoder_rx
-                        .try_recv()
-                        .unwrap_or_else(|_| Decoder::new());
-
-                    let inflate = Inflate::new(decoder, this.decoder_tx.clone(), buf);
-                    Poll::Ready(Some(Ok(inflate)))
-                }
-                Some(Err(e)) => Poll::Ready(Some(Err(e))),
-                None => Poll::Ready(None),
-            },
+            None => Poll::Ready(None),
         }
     }
 }
