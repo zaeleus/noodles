@@ -1,6 +1,6 @@
 use std::io;
 
-use bstr::BStr;
+use bstr::{BStr, ByteVec};
 use noodles_core::Position;
 use noodles_fasta as fasta;
 use noodles_sam::{
@@ -18,40 +18,41 @@ use crate::{
 };
 
 impl Record {
-    pub fn try_from_alignment_record(
+    pub fn try_clone_from_alignment_record(
+        &mut self,
         reference_sequence_repository: &fasta::Repository,
         header: &sam::Header,
         record: &dyn sam::alignment::Record,
-    ) -> io::Result<Self> {
+    ) -> io::Result<()> {
         let bam_flags = record.flags()?;
         let mut cram_flags = Flags::QUALITY_SCORES_ARE_STORED_AS_ARRAY;
 
         let src_sequence = record.sequence_ref();
         let read_length = src_sequence.len();
 
-        let mut sequence = Sequence::default();
-
         if src_sequence.is_empty() {
             cram_flags.insert(Flags::SEQUENCE_IS_MISSING);
+            self.sequence.as_mut().clear();
         } else {
-            src_sequence.clone_into_vec(sequence.as_mut());
+            src_sequence.clone_into_vec(self.sequence.as_mut());
         }
 
         let src_quality_scores = record.quality_scores_ref();
-        let mut quality_scores = QualityScores::default();
 
-        if !src_quality_scores.is_empty() {
+        if src_quality_scores.is_empty() {
+            self.quality_scores.as_mut().clear();
+        } else {
             if bam_flags.is_unmapped() {
                 cram_flags.insert(Flags::QUALITY_SCORES_ARE_STORED_AS_ARRAY);
             }
 
-            src_quality_scores.try_clone_into_vec(quality_scores.as_mut())?;
-        };
+            src_quality_scores.try_clone_into_vec(self.quality_scores.as_mut())?;
+        }
 
         let reference_sequence_id = record.reference_sequence_id(header).transpose()?;
         let alignment_start = record.alignment_start().transpose()?;
 
-        let (features, alignment_span_delta) =
+        self.alignment_span_delta =
             if let (Some(id), Some(start)) = (reference_sequence_id, alignment_start) {
                 let (reference_sequence_name, _) = header
                     .reference_sequences()
@@ -68,41 +69,48 @@ impl Record {
                     reference_sequence.as_ref(),
                     cram_flags,
                     start,
-                    &sequence,
-                    &quality_scores,
+                    &self.sequence,
+                    &self.quality_scores,
+                    &mut self.features,
                 )?
             } else {
-                (Vec::new(), 0)
+                self.features.clear();
+                0
             };
 
         let data = record.data();
-        let (data_buf, read_group_name) = get_filtered_data(data.as_ref())?;
+        let read_group_name = get_filtered_data(data.as_ref(), &mut self.data)?;
 
-        let read_group_id = read_group_name
+        self.read_group_id = read_group_name
             .map(|name| get_read_group_id(header, name))
             .transpose()?;
 
-        Ok(Self {
-            bam_flags,
-            cram_flags,
-            reference_sequence_id,
-            read_length,
-            alignment_start,
-            alignment_span_delta,
-            read_group_id,
-            name: record.name().map(|s| s.into()),
-            mate_flags: MateFlags::default(),
-            mate_reference_sequence_id: record.mate_reference_sequence_id(header).transpose()?,
-            mate_alignment_start: record.mate_alignment_start().transpose()?,
-            template_length: record.template_length()?,
-            mate_distance: None,
-            tag_set_id: 0,
-            data: data_buf,
-            features,
-            mapping_quality: record.mapping_quality().transpose()?,
-            sequence: sequence.into(),
-            quality_scores: quality_scores.into(),
-        })
+        let name = self.name.take();
+
+        if let Some(src_name) = record.name() {
+            self.name = if let Some(mut dst_name) = name {
+                dst_name.clear();
+                dst_name.push_str(src_name);
+                Some(dst_name)
+            } else {
+                Some(src_name.into())
+            }
+        }
+
+        self.bam_flags = bam_flags;
+        self.cram_flags = cram_flags;
+        self.reference_sequence_id = reference_sequence_id;
+        self.read_length = read_length;
+        self.alignment_start = alignment_start;
+        self.mate_flags = MateFlags::default();
+        self.mate_reference_sequence_id = record.mate_reference_sequence_id(header).transpose()?;
+        self.mate_alignment_start = record.mate_alignment_start().transpose()?;
+        self.template_length = record.template_length()?;
+        self.mate_distance = None;
+        self.tag_set_id = 0;
+        self.mapping_quality = record.mapping_quality().transpose()?;
+
+        Ok(())
     }
 }
 
@@ -120,10 +128,11 @@ fn cigar_to_features(
     alignment_start: Position,
     sequence: &Sequence,
     quality_scores: &QualityScores,
-) -> io::Result<(Vec<Feature>, isize)> {
+    features: &mut Vec<Feature>,
+) -> io::Result<isize> {
     use noodles_sam::alignment::record::cigar::op::Kind;
 
-    let mut features = Vec::new();
+    features.clear();
 
     let mut reference_position = alignment_start;
     let mut read_position = Position::MIN;
@@ -324,14 +333,15 @@ fn cigar_to_features(
         .and_then(|n| isize::try_from(read_len).map(|m| n - m))
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
 
-    Ok((features, alignment_span_delta))
+    Ok(alignment_span_delta)
 }
 
-#[allow(clippy::type_complexity)]
 fn get_filtered_data<'r>(
     data: &dyn sam::alignment::record::Data<'r>,
-) -> io::Result<(Vec<(Tag, ValueBuf)>, Option<&'r BStr>)> {
-    let mut data_buf = Vec::new();
+    data_buf: &mut Vec<(Tag, ValueBuf)>,
+) -> io::Result<Option<&'r BStr>> {
+    data_buf.clear();
+
     let mut read_group_name = None;
 
     for result in data.iter() {
@@ -351,7 +361,7 @@ fn get_filtered_data<'r>(
         }
     }
 
-    Ok((data_buf, read_group_name))
+    Ok(read_group_name)
 }
 
 #[cfg(test)]
@@ -392,30 +402,34 @@ mod tests {
         let cigar: Cigar = [Op::new(Kind::Match, 1)].into_iter().collect();
         let sequence = Sequence::from(b"A");
         let quality_scores = [45].into_iter().collect();
-        let actual = cigar_to_features(
+        let mut actual = Vec::new();
+        let actual_alignment_span_delta = cigar_to_features(
             &cigar,
             &reference_sequence,
             flags,
             alignment_start,
             &sequence,
             &quality_scores,
+            &mut actual,
         )?;
         let expected = vec![Feature::QualityScore {
             position: Position::try_from(1)?,
             quality_score: 45,
         }];
-        assert_eq!(actual, (expected, 0));
+        assert_eq!((actual, actual_alignment_span_delta), (expected, 0));
 
         let cigar: Cigar = [Op::new(Kind::Match, 1)].into_iter().collect();
         let sequence = Sequence::from(b"C");
         let quality_scores = [45].into_iter().collect();
-        let actual = cigar_to_features(
+        let mut actual = Vec::new();
+        let actual_alignment_span_delta = cigar_to_features(
             &cigar,
             &reference_sequence,
             flags,
             alignment_start,
             &sequence,
             &quality_scores,
+            &mut actual,
         )?;
         let expected = vec![
             Feature::QualityScore {
@@ -428,35 +442,39 @@ mod tests {
                 read_base: Base::C,
             },
         ];
-        assert_eq!(actual, (expected, 0));
+        assert_eq!((actual, actual_alignment_span_delta), (expected, 0));
 
         let cigar: Cigar = [Op::new(Kind::Match, 2)].into_iter().collect();
         let sequence = Sequence::from(b"AC");
         let quality_scores = [45, 35].into_iter().collect();
-        let actual = cigar_to_features(
+        let mut actual = Vec::new();
+        let actual_alignment_span_delta = cigar_to_features(
             &cigar,
             &reference_sequence,
             flags,
             alignment_start,
             &sequence,
             &quality_scores,
+            &mut actual,
         )?;
         let expected = vec![Feature::Scores {
             position: Position::try_from(1)?,
             quality_scores: vec![45, 35],
         }];
-        assert_eq!(actual, (expected, 0));
+        assert_eq!((actual, actual_alignment_span_delta), (expected, 0));
 
         let cigar: Cigar = [Op::new(Kind::Match, 2)].into_iter().collect();
         let sequence = Sequence::from(b"AT");
         let quality_scores = [45, 35].into_iter().collect();
-        let actual = cigar_to_features(
+        let mut actual = Vec::new();
+        let actual_alignment_span_delta = cigar_to_features(
             &cigar,
             &reference_sequence,
             flags,
             alignment_start,
             &sequence,
             &quality_scores,
+            &mut actual,
         )?;
         let expected = vec![
             Feature::Scores {
@@ -469,20 +487,22 @@ mod tests {
                 read_base: Base::T,
             },
         ];
-        assert_eq!(actual, (expected, 0));
+        assert_eq!((actual, actual_alignment_span_delta), (expected, 0));
 
         let cigar: Cigar = [Op::new(Kind::Insertion, 1), Op::new(Kind::Match, 1)]
             .into_iter()
             .collect();
         let sequence = Sequence::from(b"AC");
         let quality_scores = [45, 35].into_iter().collect();
-        let actual = cigar_to_features(
+        let mut actual = Vec::new();
+        let actual_alignment_span_delta = cigar_to_features(
             &cigar,
             &reference_sequence,
             flags,
             alignment_start,
             &sequence,
             &quality_scores,
+            &mut actual,
         )?;
         let expected = vec![
             Feature::InsertBase {
@@ -503,20 +523,22 @@ mod tests {
                 read_base: Base::C,
             },
         ];
-        assert_eq!(actual, (expected, -1));
+        assert_eq!((actual, actual_alignment_span_delta), (expected, -1));
 
         let cigar: Cigar = [Op::new(Kind::Insertion, 2), Op::new(Kind::Match, 1)]
             .into_iter()
             .collect();
         let sequence = Sequence::from(b"ACG");
         let quality_scores = [45, 35, 43].into_iter().collect();
-        let actual = cigar_to_features(
+        let mut actual = Vec::new();
+        let actual_alignment_span_delta = cigar_to_features(
             &cigar,
             &reference_sequence,
             flags,
             alignment_start,
             &sequence,
             &quality_scores,
+            &mut actual,
         )?;
         let expected = vec![
             Feature::Insertion {
@@ -537,20 +559,22 @@ mod tests {
                 read_base: Base::G,
             },
         ];
-        assert_eq!(actual, (expected, -2));
+        assert_eq!((actual, actual_alignment_span_delta), (expected, -2));
 
         let cigar: Cigar = [Op::new(Kind::Deletion, 1), Op::new(Kind::Match, 2)]
             .into_iter()
             .collect();
         let sequence = Sequence::from(b"AC");
         let quality_scores = [45, 35].into_iter().collect();
-        let actual = cigar_to_features(
+        let mut actual = Vec::new();
+        let actual_alignment_span_delta = cigar_to_features(
             &cigar,
             &reference_sequence,
             flags,
             alignment_start,
             &sequence,
             &quality_scores,
+            &mut actual,
         )?;
         let expected = vec![
             Feature::Deletion {
@@ -572,20 +596,22 @@ mod tests {
                 read_base: Base::C,
             },
         ];
-        assert_eq!(actual, (expected, 1));
+        assert_eq!((actual, actual_alignment_span_delta), (expected, 1));
 
         let cigar: Cigar = [Op::new(Kind::Skip, 1), Op::new(Kind::Match, 1)]
             .into_iter()
             .collect();
         let sequence = Sequence::from(b"A");
         let quality_scores = [45].into_iter().collect();
-        let actual = cigar_to_features(
+        let mut actual = Vec::new();
+        let actual_alignment_span_delta = cigar_to_features(
             &cigar,
             &reference_sequence,
             flags,
             alignment_start,
             &sequence,
             &quality_scores,
+            &mut actual,
         )?;
         let expected = vec![
             Feature::ReferenceSkip {
@@ -602,20 +628,22 @@ mod tests {
                 read_base: Base::A,
             },
         ];
-        assert_eq!(actual, (expected, 1));
+        assert_eq!((actual, actual_alignment_span_delta), (expected, 1));
 
         let cigar: Cigar = [Op::new(Kind::SoftClip, 1), Op::new(Kind::Match, 1)]
             .into_iter()
             .collect();
         let sequence = Sequence::from(b"AC");
         let quality_scores = [45, 35].into_iter().collect();
-        let actual = cigar_to_features(
+        let mut actual = Vec::new();
+        let actual_alignment_span_delta = cigar_to_features(
             &cigar,
             &reference_sequence,
             flags,
             alignment_start,
             &sequence,
             &quality_scores,
+            &mut actual,
         )?;
         let expected = vec![
             Feature::SoftClip {
@@ -636,20 +664,22 @@ mod tests {
                 read_base: Base::C,
             },
         ];
-        assert_eq!(actual, (expected, -1));
+        assert_eq!((actual, actual_alignment_span_delta), (expected, -1));
 
         let cigar: Cigar = [Op::new(Kind::SoftClip, 2), Op::new(Kind::Match, 1)]
             .into_iter()
             .collect();
         let sequence = Sequence::from(b"ACG");
         let quality_scores = [45, 35, 43].into_iter().collect();
-        let actual = cigar_to_features(
+        let mut actual = Vec::new();
+        let actual_alignment_span_delta = cigar_to_features(
             &cigar,
             &reference_sequence,
             flags,
             alignment_start,
             &sequence,
             &quality_scores,
+            &mut actual,
         )?;
         let expected = vec![
             Feature::SoftClip {
@@ -670,20 +700,22 @@ mod tests {
                 read_base: Base::G,
             },
         ];
-        assert_eq!(actual, (expected, -2));
+        assert_eq!((actual, actual_alignment_span_delta), (expected, -2));
 
         let cigar: Cigar = [Op::new(Kind::HardClip, 1), Op::new(Kind::Match, 1)]
             .into_iter()
             .collect();
         let sequence = Sequence::from(b"A");
         let quality_scores = [45].into_iter().collect();
-        let actual = cigar_to_features(
+        let mut actual = Vec::new();
+        let actual_alignment_span_delta = cigar_to_features(
             &cigar,
             &reference_sequence,
             flags,
             alignment_start,
             &sequence,
             &quality_scores,
+            &mut actual,
         )?;
         let expected = vec![
             Feature::HardClip {
@@ -695,20 +727,22 @@ mod tests {
                 quality_score: 45,
             },
         ];
-        assert_eq!(actual, (expected, 0));
+        assert_eq!((actual, actual_alignment_span_delta), (expected, 0));
 
         let cigar: Cigar = [Op::new(Kind::Pad, 1), Op::new(Kind::Match, 1)]
             .into_iter()
             .collect();
         let sequence = Sequence::from(b"A");
         let quality_scores = [45].into_iter().collect();
-        let actual = cigar_to_features(
+        let mut actual = Vec::new();
+        let actual_alignment_span_delta = cigar_to_features(
             &cigar,
             &reference_sequence,
             flags,
             alignment_start,
             &sequence,
             &quality_scores,
+            &mut actual,
         )?;
         let expected = vec![
             Feature::Padding {
@@ -720,7 +754,7 @@ mod tests {
                 quality_score: 45,
             },
         ];
-        assert_eq!(actual, (expected, 0));
+        assert_eq!((actual, actual_alignment_span_delta), (expected, 0));
 
         Ok(())
     }
@@ -736,97 +770,109 @@ mod tests {
         let cigar: Cigar = [Op::new(Kind::Match, 1)].into_iter().collect();
         let sequence = Sequence::from(b"A");
         let quality_scores = [45].into_iter().collect();
-        let actual = cigar_to_features(
+        let mut actual = Vec::new();
+        let actual_alignment_span_delta = cigar_to_features(
             &cigar,
             &reference_sequence,
             flags,
             alignment_start,
             &sequence,
             &quality_scores,
+            &mut actual,
         )?;
         let expected = vec![];
-        assert_eq!(actual, (expected, 0));
+        assert_eq!((actual, actual_alignment_span_delta), (expected, 0));
 
         let cigar: Cigar = [Op::new(Kind::Match, 1)].into_iter().collect();
         let sequence = Sequence::from(b"C");
         let quality_scores = [45].into_iter().collect();
-        let actual = cigar_to_features(
+        let mut actual = Vec::new();
+        let actual_alignment_span_delta = cigar_to_features(
             &cigar,
             &reference_sequence,
             flags,
             alignment_start,
             &sequence,
             &quality_scores,
+            &mut actual,
         )?;
         let expected = vec![Feature::Substitution {
             position: Position::try_from(1)?,
             reference_base: Base::A,
             read_base: Base::C,
         }];
-        assert_eq!(actual, (expected, 0));
+        assert_eq!((actual, actual_alignment_span_delta), (expected, 0));
 
         let cigar: Cigar = [Op::new(Kind::Match, 2)].into_iter().collect();
         let sequence = Sequence::from(b"AC");
         let quality_scores = [45, 35].into_iter().collect();
-        let actual = cigar_to_features(
+        let mut actual = Vec::new();
+        let actual_alignment_span_delta = cigar_to_features(
             &cigar,
             &reference_sequence,
             flags,
             alignment_start,
             &sequence,
             &quality_scores,
+            &mut actual,
         )?;
         let expected = vec![];
-        assert_eq!(actual, (expected, 0));
+        assert_eq!((actual, actual_alignment_span_delta), (expected, 0));
 
         let cigar: Cigar = [Op::new(Kind::Match, 2)].into_iter().collect();
         let sequence = Sequence::from(b"AT");
         let quality_scores = [45, 35].into_iter().collect();
-        let actual = cigar_to_features(
+        let mut actual = Vec::new();
+        let actual_alignment_span_delta = cigar_to_features(
             &cigar,
             &reference_sequence,
             flags,
             alignment_start,
             &sequence,
             &quality_scores,
+            &mut actual,
         )?;
         let expected = vec![Feature::Substitution {
             position: Position::try_from(2)?,
             reference_base: Base::C,
             read_base: Base::T,
         }];
-        assert_eq!(actual, (expected, 0));
+        assert_eq!((actual, actual_alignment_span_delta), (expected, 0));
 
         let cigar: Cigar = [Op::new(Kind::Match, 2)].into_iter().collect();
         let sequence = Sequence::from(b"AR");
         let quality_scores = [45, 35].into_iter().collect();
-        let actual = cigar_to_features(
+        let mut actual = Vec::new();
+        let actual_alignment_span_delta = cigar_to_features(
             &cigar,
             &reference_sequence,
             flags,
             alignment_start,
             &sequence,
             &quality_scores,
+            &mut actual,
         )?;
         let expected = vec![Feature::ReadBase {
             position: Position::try_from(2)?,
             base: b'R',
             quality_score: 35,
         }];
-        assert_eq!(actual, (expected, 0));
+        assert_eq!((actual, actual_alignment_span_delta), (expected, 0));
 
         let cigar: Cigar = [Op::new(Kind::Insertion, 1), Op::new(Kind::Match, 1)]
             .into_iter()
             .collect();
         let sequence = Sequence::from(b"AC");
         let quality_scores = [45, 35].into_iter().collect();
-        let actual = cigar_to_features(
+        let mut actual = Vec::new();
+        let actual_alignment_span_delta = cigar_to_features(
             &cigar,
             &reference_sequence,
             flags,
             alignment_start,
             &sequence,
             &quality_scores,
+            &mut actual,
         )?;
         let expected = vec![
             Feature::InsertBase {
@@ -839,20 +885,22 @@ mod tests {
                 read_base: Base::C,
             },
         ];
-        assert_eq!(actual, (expected, -1));
+        assert_eq!((actual, actual_alignment_span_delta), (expected, -1));
 
         let cigar: Cigar = [Op::new(Kind::Insertion, 2), Op::new(Kind::Match, 1)]
             .into_iter()
             .collect();
         let sequence = Sequence::from(b"ACG");
         let quality_scores = [45, 35, 43].into_iter().collect();
-        let actual = cigar_to_features(
+        let mut actual = Vec::new();
+        let actual_alignment_span_delta = cigar_to_features(
             &cigar,
             &reference_sequence,
             flags,
             alignment_start,
             &sequence,
             &quality_scores,
+            &mut actual,
         )?;
         let expected = vec![
             Feature::Insertion {
@@ -865,20 +913,22 @@ mod tests {
                 read_base: Base::G,
             },
         ];
-        assert_eq!(actual, (expected, -2));
+        assert_eq!((actual, actual_alignment_span_delta), (expected, -2));
 
         let cigar: Cigar = [Op::new(Kind::Deletion, 1), Op::new(Kind::Match, 2)]
             .into_iter()
             .collect();
         let sequence = Sequence::from(b"AC");
         let quality_scores = [45, 35].into_iter().collect();
-        let actual = cigar_to_features(
+        let mut actual = Vec::new();
+        let actual_alignment_span_delta = cigar_to_features(
             &cigar,
             &reference_sequence,
             flags,
             alignment_start,
             &sequence,
             &quality_scores,
+            &mut actual,
         )?;
         let expected = vec![
             Feature::Deletion {
@@ -896,20 +946,22 @@ mod tests {
                 read_base: Base::C,
             },
         ];
-        assert_eq!(actual, (expected, 1));
+        assert_eq!((actual, actual_alignment_span_delta), (expected, 1));
 
         let cigar: Cigar = [Op::new(Kind::Skip, 1), Op::new(Kind::Match, 1)]
             .into_iter()
             .collect();
         let sequence = Sequence::from(b"A");
         let quality_scores = [45].into_iter().collect();
-        let actual = cigar_to_features(
+        let mut actual = Vec::new();
+        let actual_alignment_span_delta = cigar_to_features(
             &cigar,
             &reference_sequence,
             flags,
             alignment_start,
             &sequence,
             &quality_scores,
+            &mut actual,
         )?;
         let expected = vec![
             Feature::ReferenceSkip {
@@ -922,20 +974,22 @@ mod tests {
                 read_base: Base::A,
             },
         ];
-        assert_eq!(actual, (expected, 1));
+        assert_eq!((actual, actual_alignment_span_delta), (expected, 1));
 
         let cigar: Cigar = [Op::new(Kind::SoftClip, 1), Op::new(Kind::Match, 1)]
             .into_iter()
             .collect();
         let sequence = Sequence::from(b"AC");
         let quality_scores = [45, 35].into_iter().collect();
-        let actual = cigar_to_features(
+        let mut actual = Vec::new();
+        let actual_alignment_span_delta = cigar_to_features(
             &cigar,
             &reference_sequence,
             flags,
             alignment_start,
             &sequence,
             &quality_scores,
+            &mut actual,
         )?;
         let expected = vec![
             Feature::SoftClip {
@@ -948,20 +1002,22 @@ mod tests {
                 read_base: Base::C,
             },
         ];
-        assert_eq!(actual, (expected, -1));
+        assert_eq!((actual, actual_alignment_span_delta), (expected, -1));
 
         let cigar: Cigar = [Op::new(Kind::SoftClip, 2), Op::new(Kind::Match, 1)]
             .into_iter()
             .collect();
         let sequence = Sequence::from(b"ACG");
         let quality_scores = [45, 35, 43].into_iter().collect();
-        let actual = cigar_to_features(
+        let mut actual = Vec::new();
+        let actual_alignment_span_delta = cigar_to_features(
             &cigar,
             &reference_sequence,
             flags,
             alignment_start,
             &sequence,
             &quality_scores,
+            &mut actual,
         )?;
         let expected = vec![
             Feature::SoftClip {
@@ -974,45 +1030,49 @@ mod tests {
                 read_base: Base::G,
             },
         ];
-        assert_eq!(actual, (expected, -2));
+        assert_eq!((actual, actual_alignment_span_delta), (expected, -2));
 
         let cigar: Cigar = [Op::new(Kind::HardClip, 1), Op::new(Kind::Match, 1)]
             .into_iter()
             .collect();
         let sequence = Sequence::from(b"A");
         let quality_scores = [45].into_iter().collect();
-        let actual = cigar_to_features(
+        let mut actual = Vec::new();
+        let actual_alignment_span_delta = cigar_to_features(
             &cigar,
             &reference_sequence,
             flags,
             alignment_start,
             &sequence,
             &quality_scores,
+            &mut actual,
         )?;
         let expected = vec![Feature::HardClip {
             position: Position::try_from(1)?,
             len: 1,
         }];
-        assert_eq!(actual, (expected, 0));
+        assert_eq!((actual, actual_alignment_span_delta), (expected, 0));
 
         let cigar: Cigar = [Op::new(Kind::Pad, 1), Op::new(Kind::Match, 1)]
             .into_iter()
             .collect();
         let sequence = Sequence::from(b"A");
         let quality_scores = [45].into_iter().collect();
-        let actual = cigar_to_features(
+        let mut actual = Vec::new();
+        let actual_alignment_span_delta = cigar_to_features(
             &cigar,
             &reference_sequence,
             flags,
             alignment_start,
             &sequence,
             &quality_scores,
+            &mut actual,
         )?;
         let expected = vec![Feature::Padding {
             position: Position::try_from(1)?,
             len: 1,
         }];
-        assert_eq!(actual, (expected, 0));
+        assert_eq!((actual, actual_alignment_span_delta), (expected, 0));
 
         Ok(())
     }
@@ -1022,19 +1082,22 @@ mod tests {
         use noodles_sam::alignment::record_buf::{Data as DataBuf, data::field::Value as ValueBuf};
 
         let data = DataBuf::default();
-        let (actual_data_buf, actual_read_group) = get_filtered_data(&&data)?;
+        let mut actual_data_buf = Vec::new();
+        let actual_read_group = get_filtered_data(&&data, &mut actual_data_buf)?;
         assert!(actual_data_buf.is_empty());
         assert!(actual_read_group.is_none());
 
         let co = (Tag::COMMENT, ValueBuf::from("ndls"));
         let data: DataBuf = [co.clone()].into_iter().collect();
-        let (actual_data_buf, actual_read_group) = get_filtered_data(&&data)?;
+        let mut actual_data_buf = Vec::new();
+        let actual_read_group = get_filtered_data(&&data, &mut actual_data_buf)?;
         assert_eq!(actual_data_buf, [(Tag::COMMENT, ValueBuf::from("ndls"))]);
         assert!(actual_read_group.is_none());
 
         let rg = (Tag::READ_GROUP, ValueBuf::from("rg0"));
         let data: DataBuf = [co, rg].into_iter().collect();
-        let (actual_data_buf, actual_read_group) = get_filtered_data(&&data)?;
+        let mut actual_data_buf = Vec::new();
+        let actual_read_group = get_filtered_data(&&data, &mut actual_data_buf)?;
         assert_eq!(actual_data_buf, [(Tag::COMMENT, ValueBuf::from("ndls"))]);
         assert_eq!(actual_read_group, Some(b"rg0".as_bstr()));
 

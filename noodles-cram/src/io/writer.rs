@@ -49,6 +49,7 @@ pub struct Writer<W> {
     inner: W,
     context: Context,
     records: Vec<Record>,
+    record_count: usize,
     record_counter: u64,
 }
 
@@ -241,30 +242,20 @@ where
         self.write_alignment_record(header, record)
     }
 
-    fn add_record(&mut self, header: &sam::Header, record: Record) -> io::Result<()> {
-        self.records.push(record);
-
-        if self.records.len() >= self.records.capacity() {
-            self.flush(header)?;
-        }
-
-        Ok(())
-    }
-
     fn flush(&mut self, header: &sam::Header) -> io::Result<()> {
         write_container(
             &mut self.inner,
             &self.context,
             header,
             self.record_counter,
-            &mut self.records,
+            &mut self.records[..self.record_count],
         )?;
 
-        let record_count = u64::try_from(self.records.len())
+        let record_count = u64::try_from(self.record_count)
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
         self.record_counter += record_count;
 
-        self.records.clear();
+        self.record_count = 0;
 
         Ok(())
     }
@@ -283,13 +274,23 @@ where
         header: &sam::Header,
         record: &dyn sam::alignment::Record,
     ) -> io::Result<()> {
-        let record = Record::try_from_alignment_record(
+        if self.record_count == self.records.len() {
+            self.records.push(Record::default());
+        }
+
+        self.records[self.record_count].try_clone_from_alignment_record(
             &self.context.reference_sequence_repository,
             header,
             record,
         )?;
 
-        self.add_record(header, record)
+        self.record_count += 1;
+
+        if self.record_count >= self.records.capacity() {
+            self.flush(header)?;
+        }
+
+        Ok(())
     }
 
     fn finish(&mut self, header: &sam::Header) -> io::Result<()> {

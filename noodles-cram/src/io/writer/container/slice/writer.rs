@@ -367,7 +367,7 @@ impl<'a> Writer<'a> {
         self.write_mapping_quality(record.mapping_quality)?;
 
         if record.cram_flags.quality_scores_are_stored_as_array() {
-            self.write_quality_scores(&record.quality_scores)?;
+            self.write_quality_scores(record.quality_scores.as_ref())?;
         }
 
         Ok(())
@@ -562,10 +562,10 @@ impl<'a> Writer<'a> {
     }
 
     fn write_unmapped_read(&mut self, record: &Record) -> io::Result<()> {
-        self.write_sequence(&record.sequence)?;
+        self.write_sequence(record.sequence.as_ref())?;
 
         if record.cram_flags.quality_scores_are_stored_as_array() {
-            self.write_quality_scores(&record.quality_scores)?;
+            self.write_quality_scores(record.quality_scores.as_ref())?;
         }
 
         Ok(())

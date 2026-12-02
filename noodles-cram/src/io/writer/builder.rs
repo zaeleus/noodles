@@ -145,6 +145,7 @@ impl Builder {
             inner: writer,
             context: self.context,
             records: Vec::with_capacity(records_per_container),
+            record_count: 0,
             record_counter: MIN_RECORD_COUNTER,
         }
     }

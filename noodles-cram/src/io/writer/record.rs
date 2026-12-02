@@ -7,7 +7,7 @@ use noodles_sam::{
     self as sam,
     alignment::{
         record::{MappingQuality, data::field::Tag},
-        record_buf::data::field::Value,
+        record_buf::{QualityScores, Sequence, data::field::Value},
     },
 };
 
@@ -33,8 +33,8 @@ pub struct Record {
     pub(crate) data: Vec<(Tag, Value)>,
     pub(crate) features: Vec<Feature>,
     pub(crate) mapping_quality: Option<MappingQuality>,
-    pub(crate) sequence: Vec<u8>,
-    pub(crate) quality_scores: Vec<u8>,
+    pub(crate) sequence: Sequence,
+    pub(crate) quality_scores: QualityScores,
 }
 
 impl Record {
