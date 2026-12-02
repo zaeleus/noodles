@@ -26,12 +26,16 @@ impl Record {
         let bam_flags = record.flags()?;
         let mut cram_flags = Flags::QUALITY_SCORES_ARE_STORED_AS_ARRAY;
 
-        let sequence = if record.sequence().is_empty() {
+        let src_sequence = record.sequence_ref();
+        let read_length = src_sequence.len();
+
+        let mut sequence = Sequence::default();
+
+        if src_sequence.is_empty() {
             cram_flags.insert(Flags::SEQUENCE_IS_MISSING);
-            Sequence::default()
         } else {
-            Sequence::from(record.sequence().iter().collect::<Vec<_>>())
-        };
+            src_sequence.clone_into_vec(sequence.as_mut());
+        }
 
         let quality_scores = if record.quality_scores().is_empty() {
             QualityScores::default()
@@ -81,7 +85,7 @@ impl Record {
             bam_flags,
             cram_flags,
             reference_sequence_id,
-            read_length: record.sequence().len(),
+            read_length,
             alignment_start,
             alignment_span_delta,
             read_group_id,
