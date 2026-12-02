@@ -9,32 +9,46 @@ use std::{
     thread::{self, JoinHandle},
 };
 
-use bytes::BytesMut;
 use crossbeam_channel::{Receiver, Sender};
 
 pub use self::builder::Builder;
 use super::writer::{BGZF_EOF, CompressionLevelImpl, MAX_BUF_SIZE};
 use crate::deflate::Encoder;
 
-type BufferedRx = Receiver<io::Result<FrameParts>>;
+type BufferedRx = Receiver<io::Result<Buffer>>;
 type WriteTx = Sender<BufferedRx>;
 type WriteRx = Receiver<BufferedRx>;
+type RecycleTx = Sender<Buffer>;
+type RecycleRx = Receiver<Buffer>;
 
-struct FrameParts {
-    compressed_data: Vec<u8>,
-    crc32: u32,
-    uncompressed_size: usize,
-}
+const NON_WORKER_COUNT: usize = 2;
 
 enum State<W> {
     Paused(W),
     Running {
         writer_handle: JoinHandle<(W, io::Result<()>)>,
         write_tx: WriteTx,
+        recycle_rx: RecycleRx,
     },
     Finished(W),
     Errored(W),
     Done,
+}
+
+struct Buffer {
+    src: Vec<u8>,
+    dst: Vec<u8>,
+    crc32: u32,
+}
+
+impl Default for Buffer {
+    fn default() -> Self {
+        Self {
+            src: Vec::with_capacity(MAX_BUF_SIZE),
+            dst: Vec::new(),
+            crc32: 0,
+        }
+    }
 }
 
 /// A multithreaded BGZF writer.
@@ -46,7 +60,7 @@ where
 {
     pool: rayon::ThreadPool,
     state: State<W>,
-    buf: BytesMut,
+    buffer: Buffer,
     compression_level: CompressionLevelImpl,
 }
 
@@ -108,8 +122,10 @@ where
             State::Running {
                 writer_handle,
                 write_tx,
+                recycle_rx,
             } => {
                 drop(write_tx);
+                drop(recycle_rx);
                 let (inner, _) = writer_handle.join().unwrap();
                 inner
             }
@@ -185,12 +201,21 @@ where
         };
 
         let worker_count = self.pool.current_num_threads();
-        let (write_tx, write_rx) = crossbeam_channel::bounded(worker_count);
-        let writer_handle = spawn_writer(inner, write_rx);
+        let buffer_count = worker_count + NON_WORKER_COUNT;
+
+        let (write_tx, write_rx) = crossbeam_channel::bounded(buffer_count);
+        let (recycle_tx, recycle_rx) = crossbeam_channel::bounded(buffer_count);
+
+        for _ in 0..buffer_count {
+            recycle_tx.send(Buffer::default()).unwrap();
+        }
+
+        let writer_handle = spawn_writer(inner, write_rx, recycle_tx);
 
         self.state = State::Running {
             writer_handle,
             write_tx,
+            recycle_rx,
         };
     }
 
@@ -204,12 +229,14 @@ where
         let State::Running {
             writer_handle,
             write_tx,
+            recycle_rx,
         } = state
         else {
             unreachable!();
         };
 
         drop(write_tx);
+        drop(recycle_rx);
 
         let (inner, result) = writer_handle.join().unwrap();
 
@@ -226,19 +253,30 @@ where
     }
 
     fn remaining(&self) -> usize {
-        MAX_BUF_SIZE - self.buf.len()
+        MAX_BUF_SIZE - self.buffer.src.len()
     }
 
     fn has_remaining(&self) -> bool {
-        self.buf.len() < MAX_BUF_SIZE
+        self.buffer.src.len() < MAX_BUF_SIZE
     }
 
     fn send(&mut self) -> io::Result<()> {
         self.resume();
 
-        let State::Running { write_tx, .. } = &self.state else {
+        let State::Running {
+            write_tx,
+            recycle_rx,
+            ..
+        } = &self.state
+        else {
             unreachable!();
         };
+
+        let Ok(mut next_buffer) = recycle_rx.recv() else {
+            return self.pause();
+        };
+
+        next_buffer.src.clear();
 
         let (buffered_tx, buffered_rx) = crossbeam_channel::bounded(1);
 
@@ -246,11 +284,11 @@ where
             return self.pause();
         }
 
-        let src = self.buf.split().freeze();
+        let mut buffer = mem::replace(&mut self.buffer, next_buffer);
         let compression_level = self.compression_level;
 
         self.pool.spawn(move || {
-            let result = compress(&src, compression_level);
+            let result = compress(&mut buffer, compression_level).map(|_| buffer);
             buffered_tx.send(result).ok();
         });
 
@@ -282,7 +320,7 @@ where
         }
 
         let amt = self.remaining().min(buf.len());
-        self.buf.extend_from_slice(&buf[..amt]);
+        self.buffer.src.extend_from_slice(&buf[..amt]);
 
         if !self.has_remaining() {
             self.flush()?;
@@ -299,7 +337,7 @@ where
             State::Done => unreachable!(),
         }
 
-        if self.buf.is_empty() {
+        if self.buffer.src.is_empty() {
             Ok(())
         } else {
             self.send()
@@ -307,17 +345,21 @@ where
     }
 }
 
-fn spawn_writer<W>(mut writer: W, write_rx: WriteRx) -> JoinHandle<(W, io::Result<()>)>
+fn spawn_writer<W>(
+    mut writer: W,
+    write_rx: WriteRx,
+    recycle_tx: RecycleTx,
+) -> JoinHandle<(W, io::Result<()>)>
 where
     W: Write + Send + 'static,
 {
     thread::spawn(move || {
-        let result = write_frames(&mut writer, write_rx);
+        let result = write_frames(&mut writer, write_rx, recycle_tx);
         (writer, result)
     })
 }
 
-fn write_frames<W>(writer: &mut W, write_rx: WriteRx) -> io::Result<()>
+fn write_frames<W>(writer: &mut W, write_rx: WriteRx, recycle_tx: RecycleTx) -> io::Result<()>
 where
     W: Write,
 {
@@ -325,29 +367,19 @@ where
 
     while let Ok(buffered_rx) = write_rx.recv() {
         if let Ok(result) = buffered_rx.recv() {
-            let FrameParts {
-                compressed_data,
-                crc32,
-                uncompressed_size,
-            } = result?;
-
-            write_frame(writer, &compressed_data, crc32, uncompressed_size)?;
+            let buffer = result?;
+            write_frame(writer, &buffer.dst, buffer.crc32, buffer.src.len())?;
+            let _ = recycle_tx.send(buffer);
         }
     }
 
     Ok(())
 }
 
-fn compress(src: &[u8], compression_level: CompressionLevelImpl) -> io::Result<FrameParts> {
+fn compress(buffer: &mut Buffer, compression_level: CompressionLevelImpl) -> io::Result<()> {
     let mut encoder = Encoder::new(compression_level);
-    let mut dst = Vec::new();
-    let crc32 = encoder.encode(src, &mut dst)?;
-
-    Ok(FrameParts {
-        compressed_data: dst,
-        crc32,
-        uncompressed_size: src.len(),
-    })
+    buffer.crc32 = encoder.encode(&buffer.src, &mut buffer.dst)?;
+    Ok(())
 }
 
 fn writer_finished() -> io::Error {

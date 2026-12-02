@@ -1,8 +1,6 @@
 use std::{io::Write, num::NonZero};
 
-use bytes::BytesMut;
-
-use super::MultithreadedWriter;
+use super::{Buffer, MultithreadedWriter};
 use crate::io::writer::CompressionLevel;
 
 /// A multithreaded BGZF writer builder.
@@ -70,7 +68,7 @@ impl Builder {
         MultithreadedWriter {
             pool,
             state: State::Paused(writer),
-            buf: BytesMut::new(),
+            buffer: Buffer::default(),
             compression_level: self.compression_level.into(),
         }
     }
