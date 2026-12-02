@@ -33,7 +33,6 @@ enum State<R> {
 }
 
 struct Buffer {
-    decoder: Decoder,
     buf: Box<[u8; MAX_FRAME_SIZE]>,
     block: Block,
 }
@@ -41,7 +40,6 @@ struct Buffer {
 impl Default for Buffer {
     fn default() -> Self {
         Self {
-            decoder: Decoder::new(),
             buf: Box::new([0; MAX_FRAME_SIZE]),
             block: Block::default(),
         }
@@ -482,10 +480,11 @@ fn spawn_inflaters(
         let done_tx = done_tx.clone();
 
         pool.spawn(move || {
+            let mut decoder = Decoder::new();
+
             while let Ok((id, mut buffer, len)) = inflate_rx.recv() {
-                let result =
-                    parse_block(&mut buffer.decoder, &buffer.buf[..len], &mut buffer.block)
-                        .map(|_| buffer);
+                let result = parse_block(&mut decoder, &buffer.buf[..len], &mut buffer.block)
+                    .map(|_| buffer);
 
                 if done_tx.send((id, result)).is_err() {
                     break;
