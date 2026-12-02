@@ -155,7 +155,9 @@ fn cigar_to_features(
                         });
                     }
 
-                    if !raw_reference_base.eq_ignore_ascii_case(&raw_read_base) {
+                    if raw_reference_base != raw_read_base
+                        && !raw_reference_base.eq_ignore_ascii_case(&raw_read_base)
+                    {
                         let feature = if let (Ok(reference_base), Ok(read_base)) = (
                             Base::try_from(raw_reference_base),
                             Base::try_from(raw_read_base),
@@ -196,34 +198,38 @@ fn cigar_to_features(
                     let reference_bases = &reference_sequence[reference_position..reference_end];
                     let read_bases = &sequence[read_position..read_end];
 
-                    for (i, (&raw_reference_base, &raw_read_base)) in
-                        reference_bases.iter().zip(read_bases).enumerate()
-                    {
-                        if !raw_reference_base.eq_ignore_ascii_case(&raw_read_base) {
-                            let position = read_position
-                                .checked_add(i)
-                                .expect("attempt to add with overflow");
+                    if reference_bases != read_bases {
+                        for (i, (&raw_reference_base, &raw_read_base)) in
+                            reference_bases.iter().zip(read_bases).enumerate()
+                        {
+                            if raw_reference_base != raw_read_base
+                                && !raw_reference_base.eq_ignore_ascii_case(&raw_read_base)
+                            {
+                                let position = read_position
+                                    .checked_add(i)
+                                    .expect("attempt to add with overflow");
 
-                            let feature = if let (Ok(reference_base), Ok(read_base)) = (
-                                Base::try_from(raw_reference_base),
-                                Base::try_from(raw_read_base),
-                            ) {
-                                Feature::Substitution {
-                                    position,
-                                    reference_base,
-                                    read_base,
-                                }
-                            } else {
-                                let quality_score = quality_scores[position];
+                                let feature = if let (Ok(reference_base), Ok(read_base)) = (
+                                    Base::try_from(raw_reference_base),
+                                    Base::try_from(raw_read_base),
+                                ) {
+                                    Feature::Substitution {
+                                        position,
+                                        reference_base,
+                                        read_base,
+                                    }
+                                } else {
+                                    let quality_score = quality_scores[position];
 
-                                Feature::ReadBase {
-                                    position,
-                                    base: raw_read_base,
-                                    quality_score,
-                                }
-                            };
+                                    Feature::ReadBase {
+                                        position,
+                                        base: raw_read_base,
+                                        quality_score,
+                                    }
+                                };
 
-                            features.push(feature);
+                                features.push(feature);
+                            }
                         }
                     }
                 }
