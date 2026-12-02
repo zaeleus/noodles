@@ -18,6 +18,7 @@ libdeflate = ["dep:libdeflater"]
 bytes.workspace = true
 crossbeam-channel = "0.5.6"
 zlib-rs = { version = "0.6.3", features = ["avx512"] }
+crc32fast = "1.5.6"
 
 futures = { workspace = true, optional = true, features = ["std"] }
 pin-project-lite = { workspace = true, optional = true }

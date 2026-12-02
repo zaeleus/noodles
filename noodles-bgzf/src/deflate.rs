@@ -113,9 +113,7 @@ pub(crate) fn encode(src: &[u8], compression_level: i32, dst: &mut Vec<u8>) -> i
 
 #[cfg(not(feature = "libdeflate"))]
 pub(crate) fn crc32(src: &[u8]) -> u32 {
-    const START: u32 = 0;
-
-    zlib_rs::crc32::crc32(START, src)
+    crc32fast::hash(src)
 }
 
 #[cfg(feature = "libdeflate")]

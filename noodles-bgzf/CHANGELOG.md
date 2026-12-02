@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+  * bgzf/deflate: Use crc32fast for CRC32 checksums.
+
+    While the default DEFLATE backend (zlib-rs) does have SIMD-accelerated
+    implementations of CRC32, it must be enabled via compiler and/or feature
+    flags. Using crc32fast provides an optimal runtime-dispatch selection for
+    convenience.
+
+    libdeflate continues to use its own CRC32 implementation (see #389).
+
 ## 0.53.0 - 2026-11-20
 
 ### Added
