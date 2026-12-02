@@ -73,10 +73,14 @@ impl Builder {
             .worker_count
             .unwrap_or_else(|| thread::available_parallelism().unwrap_or(NonZero::<usize>::MIN));
 
+        let (encoder_tx, encoder_rx) = crossbeam_channel::bounded(worker_count.get());
+
         Writer {
             sink: Deflater::new(FramedWrite::new(writer, BlockCodec)).buffer(worker_count.get()),
             buf: BytesMut::with_capacity(MAX_BUF_SIZE),
             eof_buf: Bytes::from_static(&BGZF_EOF),
+            encoder_tx,
+            encoder_rx,
             compression_level: compression_level.into(),
         }
     }

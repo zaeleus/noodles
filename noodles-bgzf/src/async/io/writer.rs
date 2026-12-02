@@ -10,13 +10,14 @@ use std::{
 };
 
 use bytes::{Buf, Bytes, BytesMut};
+use crossbeam_channel::{Receiver, Sender};
 use futures::{Sink, sink::Buffer};
 use pin_project_lite::pin_project;
 use tokio::io::{self, AsyncWrite};
 
 pub use self::builder::Builder;
 use self::{deflate::Deflate, deflater::Deflater};
-use crate::io::writer::MAX_BUF_SIZE;
+use crate::{deflate::Encoder, io::writer::MAX_BUF_SIZE};
 
 #[cfg(feature = "libdeflate")]
 type CompressionLevel = libdeflater::CompressionLvl;
@@ -31,6 +32,8 @@ pin_project! {
         buf: BytesMut,
         #[pin]
         eof_buf: Bytes,
+        encoder_tx: Sender<Encoder>,
+        encoder_rx: Receiver<Encoder>,
         compression_level: CompressionLevel,
     }
 }
@@ -103,10 +106,16 @@ where
 
         ready!(this.sink.as_mut().poll_ready(cx))?;
 
+        let encoder = this
+            .encoder_rx
+            .try_recv()
+            .unwrap_or_else(|_| Encoder::new(*this.compression_level));
+
         let buf = this.buf.split();
+
         this.sink
             .as_mut()
-            .start_send(Deflate::new(buf, *this.compression_level))?;
+            .start_send(Deflate::new(encoder, this.encoder_tx.clone(), buf))?;
 
         Poll::Ready(Ok(()))
     }

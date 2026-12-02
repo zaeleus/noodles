@@ -6,10 +6,10 @@ use std::{
 };
 
 use bytes::BytesMut;
+use crossbeam_channel::Sender;
 use pin_project_lite::pin_project;
 use tokio::task::JoinHandle;
 
-use super::CompressionLevel;
 use crate::deflate::Encoder;
 
 // (CDATA, CRC32, ISIZE)
@@ -23,15 +23,15 @@ pin_project! {
 }
 
 impl Deflate {
-    pub fn new(data: BytesMut, compression_level: CompressionLevel) -> Self {
+    pub fn new(mut encoder: Encoder, encoder_tx: Sender<Encoder>, data: BytesMut) -> Self {
         Self {
             handle: tokio::task::spawn_blocking(move || {
-                let mut encoder = Encoder::new(compression_level);
                 let mut dst = Vec::new();
+                let result = encoder.encode(&data, &mut dst);
 
-                encoder
-                    .encode(&data, &mut dst)
-                    .map(|crc32| (dst, crc32, data.len()))
+                let _ = encoder_tx.try_send(encoder);
+
+                result.map(|crc32| (dst, crc32, data.len()))
             }),
         }
     }
