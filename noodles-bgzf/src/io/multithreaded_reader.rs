@@ -8,7 +8,7 @@ use std::{
 use crossbeam_channel::{Receiver, Sender};
 
 use super::{
-    Block,
+    Block, ReorderReceiver,
     reader::frame::{MAX_FRAME_SIZE, block_initialize},
 };
 use crate::{VirtualPosition, deflate::Decoder, gzi};
@@ -16,7 +16,6 @@ use crate::{VirtualPosition, deflate::Decoder, gzi};
 type InflateTx = Sender<(usize, Buffer, usize)>;
 type InflateRx = Receiver<(usize, Buffer, usize)>;
 type DoneTx = Sender<(usize, io::Result<Buffer>)>;
-type DoneRx = Receiver<(usize, io::Result<Buffer>)>;
 type RecycleTx = Sender<Buffer>;
 type RecycleRx = Receiver<Buffer>;
 
@@ -26,7 +25,7 @@ enum State<R> {
     Paused(R),
     Running {
         reader_handle: JoinHandle<R>,
-        reorder_rx: ReorderReceiver,
+        reorder_rx: ReorderReceiver<Buffer>,
         recycle_tx: RecycleTx,
     },
     Done,
@@ -378,61 +377,6 @@ where
     }
 }
 
-struct ReorderReceiver {
-    done_rx: DoneRx,
-    results: Vec<Option<io::Result<Buffer>>>,
-    next_id: usize,
-}
-
-impl ReorderReceiver {
-    fn new(done_rx: DoneRx, capacity: usize) -> Self {
-        Self {
-            done_rx,
-            results: (0..capacity).map(|_| None).collect(),
-            next_id: 0,
-        }
-    }
-
-    fn recv(&mut self) -> io::Result<Option<Buffer>> {
-        let id = self.next_id % self.results.len();
-
-        if let Some(result) = self.results[id].take() {
-            self.next_id += 1;
-            return result.map(Some);
-        }
-
-        while let Ok((id, result)) = self.done_rx.recv() {
-            if id == self.next_id {
-                self.next_id += 1;
-                return result.map(Some);
-            }
-
-            let i = id % self.results.len();
-            self.results[i] = Some(result);
-        }
-
-        Ok(None)
-    }
-
-    fn drain(mut self) -> Option<io::Error> {
-        let mut err = None;
-
-        for result in &mut self.results {
-            if let Some(Err(e)) = result.take() {
-                err.get_or_insert(e);
-            }
-        }
-
-        while let Ok((_, result)) = self.done_rx.recv() {
-            if let Err(e) = result {
-                err.get_or_insert(e);
-            }
-        }
-
-        err
-    }
-}
-
 fn spawn_reader<R>(
     mut reader: R,
     inflate_tx: InflateTx,
@@ -573,33 +517,6 @@ mod tests {
 
         assert_eq!(buf, b"dles");
         assert_eq!(reader.virtual_position(), EOF_VIRTUAL_POSITION);
-
-        Ok(())
-    }
-
-    #[test]
-    fn test_reorder_reciever_recv() -> io::Result<()> {
-        let (tx, rx) = crossbeam_channel::bounded(4);
-        let mut reorder_rx = ReorderReceiver::new(rx, 3);
-
-        let mut buf = Buffer::default();
-        buf.buf[0] = 2;
-        tx.send((2, Ok(buf))).unwrap();
-
-        let mut buf = Buffer::default();
-        buf.buf[0] = 0;
-        tx.send((0, Ok(buf))).unwrap();
-
-        let mut buf = Buffer::default();
-        buf.buf[0] = 1;
-        tx.send((1, Ok(buf))).unwrap();
-
-        drop(tx);
-
-        assert_eq!(reorder_rx.recv()?.unwrap().buf[0], 0);
-        assert_eq!(reorder_rx.recv()?.unwrap().buf[0], 1);
-        assert_eq!(reorder_rx.recv()?.unwrap().buf[0], 2);
-        assert!(reorder_rx.recv()?.is_none());
 
         Ok(())
     }
