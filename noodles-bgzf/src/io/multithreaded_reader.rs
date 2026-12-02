@@ -13,9 +13,8 @@ use super::{
 };
 use crate::{VirtualPosition, deflate::Decoder, gzi};
 
-type BufferedRx = Receiver<io::Result<Buffer>>;
-type ReadTx = Sender<BufferedRx>;
-type ReadRx = Receiver<BufferedRx>;
+type DoneTx = Sender<(usize, io::Result<Buffer>)>;
+type DoneRx = Receiver<(usize, io::Result<Buffer>)>;
 type RecycleTx = Sender<Buffer>;
 type RecycleRx = Receiver<Buffer>;
 
@@ -25,7 +24,7 @@ enum State<R> {
     Paused((R, rayon::ThreadPool)),
     Running {
         reader_handle: JoinHandle<(R, rayon::ThreadPool)>,
-        read_rx: ReadRx,
+        reorder_rx: ReorderReceiver,
         recycle_tx: RecycleTx,
     },
     Done,
@@ -109,12 +108,12 @@ impl<R> MultithreadedReader<R> {
             State::Paused((inner, _)) => Ok(inner),
             State::Running {
                 reader_handle,
-                read_rx,
+                reorder_rx,
                 recycle_tx,
             } => {
                 drop(recycle_tx);
 
-                let err = read_rx_drain(&read_rx);
+                let err = reorder_rx.drain();
                 let (inner, _) = reader_handle.join().unwrap();
 
                 if let Some(e) = err { Err(e) } else { Ok(inner) }
@@ -201,18 +200,18 @@ where
         let worker_count = self.worker_count.get();
         let buffer_count = worker_count + NON_WORKER_COUNT;
 
-        let (read_tx, read_rx) = crossbeam_channel::bounded(buffer_count);
+        let (done_tx, done_rx) = crossbeam_channel::bounded(buffer_count);
         let (recycle_tx, recycle_rx) = crossbeam_channel::bounded(buffer_count);
 
         for _ in 0..buffer_count {
             recycle_tx.send(Buffer::default()).unwrap();
         }
 
-        let reader_handle = spawn_reader(inner, pool, read_tx, recycle_rx);
+        let reader_handle = spawn_reader(inner, pool, done_tx, recycle_rx);
 
         self.state = State::Running {
             reader_handle,
-            read_rx,
+            reorder_rx: ReorderReceiver::new(done_rx, buffer_count),
             recycle_tx,
         };
     }
@@ -226,7 +225,7 @@ where
 
         let State::Running {
             reader_handle,
-            read_rx,
+            reorder_rx,
             recycle_tx,
         } = state
         else {
@@ -236,7 +235,7 @@ where
         drop(recycle_tx);
 
         // Discard read errors.
-        let _ = read_rx_drain(&read_rx);
+        let _ = reorder_rx.drain();
 
         let (inner, pool) = reader_handle.join().unwrap();
 
@@ -247,16 +246,16 @@ where
         self.resume();
 
         let State::Running {
-            read_rx,
+            reorder_rx,
             recycle_tx,
             ..
-        } = &self.state
+        } = &mut self.state
         else {
             panic!("invalid state");
         };
 
         loop {
-            if let Some(mut buffer) = recv_buffer(read_rx)? {
+            if let Some(mut buffer) = reorder_rx.recv()? {
                 buffer.block.set_position(self.position);
                 self.position += buffer.block.size();
 
@@ -375,20 +374,65 @@ where
     }
 }
 
-fn recv_buffer(read_rx: &ReadRx) -> io::Result<Option<Buffer>> {
-    if let Ok(buffered_rx) = read_rx.recv()
-        && let Ok(result) = buffered_rx.recv()
-    {
-        return result.map(Some);
+struct ReorderReceiver {
+    done_rx: DoneRx,
+    results: Vec<Option<io::Result<Buffer>>>,
+    next_id: usize,
+}
+
+impl ReorderReceiver {
+    fn new(done_rx: DoneRx, capacity: usize) -> Self {
+        Self {
+            done_rx,
+            results: (0..capacity).map(|_| None).collect(),
+            next_id: 0,
+        }
     }
 
-    Ok(None)
+    fn recv(&mut self) -> io::Result<Option<Buffer>> {
+        let id = self.next_id % self.results.len();
+
+        if let Some(result) = self.results[id].take() {
+            self.next_id += 1;
+            return result.map(Some);
+        }
+
+        while let Ok((id, result)) = self.done_rx.recv() {
+            if id == self.next_id {
+                self.next_id += 1;
+                return result.map(Some);
+            }
+
+            let i = id % self.results.len();
+            self.results[i] = Some(result);
+        }
+
+        Ok(None)
+    }
+
+    fn drain(mut self) -> Option<io::Error> {
+        let mut err = None;
+
+        for result in &mut self.results {
+            if let Some(Err(e)) = result.take() {
+                err.get_or_insert(e);
+            }
+        }
+
+        while let Ok((_, result)) = self.done_rx.recv() {
+            if let Err(e) = result {
+                err.get_or_insert(e);
+            }
+        }
+
+        err
+    }
 }
 
 fn spawn_reader<R>(
     mut reader: R,
     pool: rayon::ThreadPool,
-    read_tx: ReadTx,
+    done_tx: DoneTx,
     recycle_rx: RecycleRx,
 ) -> JoinHandle<(R, rayon::ThreadPool)>
 where
@@ -397,47 +441,33 @@ where
     use super::reader::frame::{parse_block, read_frame_into};
 
     thread::spawn(move || {
+        let mut id = 0;
+
         while let Ok(mut buffer) = recycle_rx.recv() {
             let len = match read_frame_into(&mut reader, &mut buffer.buf) {
                 Ok(Some(len)) => len,
                 Ok(None) => break,
                 Err(e) => {
-                    let (buffered_tx, buffered_rx) = crossbeam_channel::bounded(1);
-                    let _ = buffered_tx.send(Err(e));
-                    let _ = read_tx.send(buffered_rx);
+                    let _ = done_tx.send((id, Err(e)));
                     break;
                 }
             };
 
-            let (buffered_tx, buffered_rx) = crossbeam_channel::bounded(1);
+            let tx = done_tx.clone();
 
             pool.spawn(move || {
                 let result =
                     parse_block(&mut buffer.decoder, &buffer.buf[..len], &mut buffer.block)
                         .map(|_| buffer);
 
-                let _ = buffered_tx.send(result);
+                let _ = tx.send((id, result));
             });
 
-            if read_tx.send(buffered_rx).is_err() {
-                break;
-            }
+            id += 1;
         }
 
         (reader, pool)
     })
-}
-
-fn read_rx_drain(read_rx: &ReadRx) -> Option<io::Error> {
-    let mut err = None;
-
-    while let Ok(buffered_rx) = read_rx.recv() {
-        if let Ok(Err(e)) = buffered_rx.recv() {
-            err.get_or_insert(e);
-        }
-    }
-
-    err
 }
 
 #[cfg(test)]
@@ -518,6 +548,33 @@ mod tests {
 
         assert_eq!(buf, b"dles");
         assert_eq!(reader.virtual_position(), EOF_VIRTUAL_POSITION);
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_reorder_reciever_recv() -> io::Result<()> {
+        let (tx, rx) = crossbeam_channel::bounded(4);
+        let mut reorder_rx = ReorderReceiver::new(rx, 3);
+
+        let mut buf = Buffer::default();
+        buf.buf[0] = 2;
+        tx.send((2, Ok(buf))).unwrap();
+
+        let mut buf = Buffer::default();
+        buf.buf[0] = 0;
+        tx.send((0, Ok(buf))).unwrap();
+
+        let mut buf = Buffer::default();
+        buf.buf[0] = 1;
+        tx.send((1, Ok(buf))).unwrap();
+
+        drop(tx);
+
+        assert_eq!(reorder_rx.recv()?.unwrap().buf[0], 0);
+        assert_eq!(reorder_rx.recv()?.unwrap().buf[0], 1);
+        assert_eq!(reorder_rx.recv()?.unwrap().buf[0], 2);
+        assert!(reorder_rx.recv()?.is_none());
 
         Ok(())
     }
