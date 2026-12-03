@@ -6,9 +6,10 @@ use crate::{
 };
 
 impl Adapter for Vec<Record> {
-    fn get(&mut self, name: &[u8]) -> Option<io::Result<Sequence>> {
-        self.iter()
+    fn get(&mut self, name: &[u8]) -> io::Result<Option<Sequence>> {
+        Ok(self
+            .iter()
             .find(|record| record.name() == name)
-            .map(|record| Ok(Sequence::from(record.sequence().as_ref())))
+            .map(|record| Sequence::from(record.sequence().as_ref())))
     }
 }

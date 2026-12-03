@@ -60,8 +60,7 @@ impl Record {
                     .expect("missing reference sequence ID");
 
                 let reference_sequence = reference_sequence_repository
-                    .get(reference_sequence_name)
-                    .transpose()?
+                    .get(reference_sequence_name)?
                     .expect("missing reference sequence");
 
                 cigar_to_features(

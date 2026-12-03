@@ -10,6 +10,11 @@
     (`fasta::record::Sequence`) to a shared repository sequence
     (`fasta::repository::Sequence`).
 
+  * fasta/repository: Transpose `Repository::get` return value.
+
+    `Repository::get` now returns `io::Result<Option<_>>` instead of
+    `Option<io::Result<_>>`.
+
 ## 0.70.0 - 2026-12-03
 
 ### Changed

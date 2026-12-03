@@ -33,13 +33,11 @@ impl<R> Adapter for IndexedReader<R>
 where
     R: BufRead + Seek + Send + Sync,
 {
-    fn get(&mut self, name: &[u8]) -> Option<io::Result<Sequence>> {
+    fn get(&mut self, name: &[u8]) -> io::Result<Option<Sequence>> {
         let region = Region::new(name, ..);
 
-        Some(
-            self.reader
-                .query(&region)
-                .map(|record| Sequence::from(record.into_sequence().into_inner())),
-        )
+        self.reader
+            .query(&region)
+            .map(|record| Some(Sequence::from(record.into_sequence().into_inner())))
     }
 }

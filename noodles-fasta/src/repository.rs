@@ -33,25 +33,23 @@ impl Repository {
     }
 
     /// Returns the sequence of the given name.
-    pub fn get(&self, name: &[u8]) -> Option<io::Result<Sequence>> {
+    pub fn get(&self, name: &[u8]) -> io::Result<Option<Sequence>> {
         {
             let lock = self.0.read().unwrap();
 
             if let Some(sequence) = lock.cache.get(name) {
-                return Some(Ok(sequence.clone()));
+                return Ok(Some(sequence.clone()));
             }
         }
 
         let mut lock = self.0.write().unwrap();
 
-        let sequence = match lock.adapter.get(name)? {
-            Ok(sequence) => sequence,
-            Err(e) => return Some(Err(e)),
+        let Some(sequence) = lock.adapter.get(name)? else {
+            return Ok(None);
         };
 
-        let s = lock.cache.entry(name.into()).or_insert(sequence).clone();
-
-        Some(Ok(s))
+        let s = lock.cache.entry(name.into()).or_insert(sequence);
+        Ok(Some(s.clone()))
     }
 
     /// Returns the number of cached sequences.
@@ -104,10 +102,10 @@ mod tests {
         let repository = Repository::new(vec![sq0.clone()]);
 
         assert_eq!(
-            repository.get(b"sq0").transpose()?,
+            repository.get(b"sq0")?,
             Some(Sequence::from(sq0.sequence().as_ref()))
         );
-        assert_eq!(repository.get(b"sq1").transpose()?, None);
+        assert!(repository.get(b"sq1")?.is_none());
 
         Ok(())
     }

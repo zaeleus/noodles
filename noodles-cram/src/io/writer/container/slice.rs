@@ -429,8 +429,8 @@ fn calculate_reference_sequence_md5(
         .expect("invalid reference sequence ID");
 
     let reference_sequence = reference_sequence_repository
-        .get(reference_sequence_name)
-        .expect("missing reference sequence")?;
+        .get(reference_sequence_name)?
+        .expect("missing reference sequence");
 
     let interval = context.alignment_start()..=context.alignment_end();
     let sequence = &reference_sequence[interval];

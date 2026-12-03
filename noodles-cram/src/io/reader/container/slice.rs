@@ -508,8 +508,7 @@ fn get_slice_reference_sequence<'c>(
             .expect("invalid slice reference sequence ID");
 
         let sequence = reference_sequence_repository
-            .get(reference_sequence_name)
-            .transpose()?
+            .get(reference_sequence_name)?
             .expect("invalid slice reference sequence name");
 
         // § 8.5 "Slice header block" (2024-09-04): "MD5sums should not be validated if the stored
@@ -563,8 +562,7 @@ fn get_record_reference_sequence_index(
         .expect("invalid reference sequence ID");
 
     let sequence = reference_sequence_repository
-        .get(reference_sequence_name)
-        .transpose()?
+        .get(reference_sequence_name)?
         .expect("invalid reference sequence name");
 
     let i = reference_sequences.len();

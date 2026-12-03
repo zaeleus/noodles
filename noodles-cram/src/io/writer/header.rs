@@ -69,8 +69,7 @@ pub(crate) fn add_missing_reference_sequence_checksums(
             .entry(tag::MD5_CHECKSUM)
         {
             let sequence = reference_sequence_repository
-                .get(name)
-                .transpose()?
+                .get(name)?
                 .expect("missing reference sequence");
 
             let checksum = calculate_normalized_sequence_digest(&sequence[..]);

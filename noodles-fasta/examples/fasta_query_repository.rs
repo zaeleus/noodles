@@ -24,8 +24,7 @@ fn main() -> io::Result<()> {
     let repository = fasta::Repository::new(adapter);
 
     let sequence = repository
-        .get(name.as_bytes())
-        .transpose()?
+        .get(name.as_bytes())?
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "invalid name"))?;
 
     let stdout = io::stdout().lock();
