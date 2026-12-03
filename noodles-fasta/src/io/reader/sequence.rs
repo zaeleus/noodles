@@ -2,6 +2,8 @@
 
 use std::io::{self, BufRead, Read};
 
+use memchr::memchr_iter;
+
 use super::DEFINITION_PREFIX;
 
 const LINE_FEED: u8 = b'\n';
@@ -99,12 +101,74 @@ where
     Ok(())
 }
 
-pub(super) fn read_sequence<R>(reader: &mut R, buf: &mut Vec<u8>) -> io::Result<usize>
+pub(super) fn read_sequence<R>(reader: &mut R, dst: &mut Vec<u8>) -> io::Result<usize>
 where
     R: BufRead,
 {
-    let mut reader = Reader::new(reader);
-    reader.read_to_end(buf)
+    let start_len = dst.len();
+    let mut is_start_of_line = true;
+
+    loop {
+        let src = reader.fill_buf()?;
+
+        if src.is_empty() {
+            break;
+        }
+
+        let (len, is_end_of_sequence) = read_sequence_inner(src, dst, &mut is_start_of_line);
+        reader.consume(len);
+
+        if is_end_of_sequence {
+            break;
+        }
+    }
+
+    Ok(dst.len() - start_len)
+}
+
+enum Line<'a> {
+    Definition,
+    Sequence(&'a [u8]),
+}
+
+fn read_sequence_inner(
+    src: &[u8],
+    dst: &mut Vec<u8>,
+    is_start_of_line: &mut bool,
+) -> (usize, bool) {
+    let mut start = 0;
+
+    for end in memchr_iter(LINE_FEED, src) {
+        match parse_line(&src[start..end], *is_start_of_line) {
+            Line::Definition => return (start, true),
+            Line::Sequence(line) => dst.extend(line),
+        }
+
+        start = end + 1;
+        *is_start_of_line = true;
+    }
+
+    if start < src.len() {
+        match parse_line(&src[start..], *is_start_of_line) {
+            Line::Definition => return (start, true),
+            Line::Sequence(line) if !line.is_empty() => {
+                dst.extend(line);
+                *is_start_of_line = false;
+            }
+            Line::Sequence(_) => {}
+        }
+    }
+
+    (src.len(), false)
+}
+
+fn parse_line(line: &[u8], is_start_of_line: bool) -> Line<'_> {
+    if is_start_of_line && line.starts_with(&[DEFINITION_PREFIX]) {
+        Line::Definition
+    } else {
+        let line = line.strip_suffix(&[CARRIAGE_RETURN]).unwrap_or(line);
+        Line::Sequence(line)
+    }
 }
 
 pub(super) fn read_sequence_limit<R>(
