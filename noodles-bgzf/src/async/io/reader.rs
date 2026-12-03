@@ -5,7 +5,7 @@ mod inflate;
 mod inflater;
 
 use std::{
-    cmp, io,
+    io,
     num::NonZero,
     pin::Pin,
     task::{Context, Poll, ready},
@@ -341,7 +341,7 @@ where
     ) -> Poll<io::Result<()>> {
         let src = ready!(self.as_mut().poll_fill_buf(cx))?;
 
-        let amt = cmp::min(src.len(), buf.remaining());
+        let amt = src.len().min(buf.remaining());
         buf.put_slice(&src[..amt]);
 
         self.consume(amt);
