@@ -7,7 +7,11 @@
 
 use std::{env, io};
 
-use noodles_fasta::{self as fasta, record::Definition, repository::adapters::IndexedReader};
+use noodles_fasta::{
+    self as fasta,
+    record::{Definition, Sequence},
+    repository::adapters::IndexedReader,
+};
 
 fn main() -> io::Result<()> {
     let mut args = env::args().skip(1);
@@ -27,7 +31,11 @@ fn main() -> io::Result<()> {
     let stdout = io::stdout().lock();
     let mut writer = fasta::io::Writer::new(stdout);
 
-    let record = fasta::Record::new(Definition::new(name, None), (*sequence).clone());
+    let record = fasta::Record::new(
+        Definition::new(name, None),
+        Sequence::from(sequence.as_ref().to_vec()),
+    );
+
     writer.write_record(&record)?;
 
     Ok(())

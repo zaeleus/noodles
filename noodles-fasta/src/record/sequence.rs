@@ -135,6 +135,10 @@ impl Sequence {
     pub fn complement(&self) -> Complement<'_> {
         Complement::new(self.0.iter())
     }
+
+    pub(crate) fn into_inner(self) -> Vec<u8> {
+        self.0
+    }
 }
 
 impl AsRef<[u8]> for Sequence {

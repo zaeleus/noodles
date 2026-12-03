@@ -2,7 +2,7 @@ mod header;
 pub mod reader;
 mod records;
 
-use std::{borrow::Cow, io, iter, sync::Arc};
+use std::{borrow::Cow, io, iter};
 
 use noodles_core::Position;
 use noodles_fasta as fasta;
@@ -427,7 +427,7 @@ where
 enum ReferenceSequences<'c> {
     None,
     One(ReferenceSequence<'c>),
-    Many(Vec<(usize, Arc<fasta::record::Sequence>)>),
+    Many(Vec<(usize, fasta::repository::Sequence)>),
 }
 
 impl ReferenceSequences<'_> {
@@ -445,7 +445,7 @@ impl ReferenceSequences<'_> {
                 sequences
                     .get(i)
                     .map(|(_, sequence)| crate::record::ReferenceSequence::External {
-                        sequence: (**sequence).as_ref(),
+                        sequence: sequence.as_ref(),
                     })
             }
         }
@@ -459,7 +459,7 @@ enum ReferenceSequence<'c> {
         sequence: &'c [u8],
     },
     External {
-        sequence: Arc<fasta::record::Sequence>,
+        sequence: fasta::repository::Sequence,
     },
 }
 
@@ -474,7 +474,7 @@ impl ReferenceSequence<'_> {
                 sequence,
             },
             Self::External { sequence } => crate::record::ReferenceSequence::External {
-                sequence: (**sequence).as_ref(),
+                sequence: sequence.as_ref(),
             },
         }
     }
@@ -541,7 +541,7 @@ fn get_record_reference_sequence_index(
     reference_sequence_repository: &fasta::Repository,
     header: &sam::Header,
     reference_sequence_id: usize,
-    reference_sequences: &mut Vec<(usize, Arc<fasta::record::Sequence>)>,
+    reference_sequences: &mut Vec<(usize, fasta::repository::Sequence)>,
 ) -> io::Result<usize> {
     if let Some((id, _)) = reference_sequences.last()
         && *id == reference_sequence_id

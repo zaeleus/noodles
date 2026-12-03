@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+  * fasta/repository: Change cache value to shared sequence.
+
+    This changes the returned value from a record sequence
+    (`fasta::record::Sequence`) to a shared repository sequence
+    (`fasta::repository::Sequence`).
+
 ## 0.70.0 - 2026-12-03
 
 ### Changed

@@ -2,8 +2,9 @@
 
 mod adapter;
 pub mod adapters;
+mod sequence;
 
-pub use self::adapter::Adapter;
+pub use self::{adapter::Adapter, sequence::Sequence};
 
 use std::{
     collections::HashMap,
@@ -11,11 +12,9 @@ use std::{
     sync::{Arc, RwLock},
 };
 
-use super::record::Sequence;
-
 struct AdapterCache {
     adapter: Box<dyn Adapter>,
-    cache: HashMap<Vec<u8>, Arc<Sequence>>,
+    cache: HashMap<Vec<u8>, Sequence>,
 }
 
 /// A caching sequence repository.
@@ -34,28 +33,25 @@ impl Repository {
     }
 
     /// Returns the sequence of the given name.
-    pub fn get(&self, name: &[u8]) -> Option<io::Result<Arc<Sequence>>> {
+    pub fn get(&self, name: &[u8]) -> Option<io::Result<Sequence>> {
         {
             let lock = self.0.read().unwrap();
 
             if let Some(sequence) = lock.cache.get(name) {
-                return Some(Ok(Arc::clone(sequence)));
+                return Some(Ok(sequence.clone()));
             }
         }
 
         let mut lock = self.0.write().unwrap();
 
-        let record = match lock.adapter.get(name)? {
-            Ok(record) => record,
+        let sequence = match lock.adapter.get(name)? {
+            Ok(sequence) => sequence,
             Err(e) => return Some(Err(e)),
         };
 
-        let s = lock
-            .cache
-            .entry(name.into())
-            .or_insert_with(|| Arc::new(record.sequence().clone()));
+        let s = lock.cache.entry(name.into()).or_insert(sequence).clone();
 
-        Some(Ok(Arc::clone(s)))
+        Some(Ok(s))
     }
 
     /// Returns the number of cached sequences.
@@ -97,22 +93,19 @@ impl Default for Repository {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        Record,
-        record::{Definition, Sequence},
-    };
+    use crate::{Record, record::Definition};
 
     #[test]
     fn test_get() -> io::Result<()> {
         let sq0 = Record::new(
             Definition::new("sq0", None),
-            Sequence::from(b"ACGT".to_vec()),
+            crate::record::Sequence::from(b"ACGT".to_vec()),
         );
         let repository = Repository::new(vec![sq0.clone()]);
 
         assert_eq!(
             repository.get(b"sq0").transpose()?,
-            Some(Arc::new(sq0.sequence().clone()))
+            Some(Sequence::from(sq0.sequence().as_ref()))
         );
         assert_eq!(repository.get(b"sq1").transpose()?, None);
 

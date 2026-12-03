@@ -1,6 +1,6 @@
 use std::io;
 
-use crate::{Record, repository::Adapter};
+use crate::repository::{Adapter, Sequence};
 
 /// An empty adapter.
 ///
@@ -16,7 +16,7 @@ impl Empty {
 }
 
 impl Adapter for Empty {
-    fn get(&mut self, _: &[u8]) -> Option<io::Result<Record>> {
+    fn get(&mut self, _: &[u8]) -> Option<io::Result<Sequence>> {
         None
     }
 }

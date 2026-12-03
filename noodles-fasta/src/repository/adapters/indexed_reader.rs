@@ -2,7 +2,7 @@ use std::io::{self, BufRead, Seek};
 
 use noodles_core::Region;
 
-use crate::{Record, repository::Adapter};
+use crate::repository::{Adapter, Sequence};
 
 /// An indexed reader adapter.
 pub struct IndexedReader<R> {
@@ -33,8 +33,13 @@ impl<R> Adapter for IndexedReader<R>
 where
     R: BufRead + Seek + Send + Sync,
 {
-    fn get(&mut self, name: &[u8]) -> Option<io::Result<Record>> {
+    fn get(&mut self, name: &[u8]) -> Option<io::Result<Sequence>> {
         let region = Region::new(name, ..);
-        Some(self.reader.query(&region))
+
+        Some(
+            self.reader
+                .query(&region)
+                .map(|record| Sequence::from(record.into_sequence().into_inner())),
+        )
     }
 }

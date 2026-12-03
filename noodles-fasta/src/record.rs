@@ -100,4 +100,8 @@ impl Record {
     pub fn sequence(&self) -> &Sequence {
         &self.sequence
     }
+
+    pub(crate) fn into_sequence(self) -> Sequence {
+        self.sequence
+    }
 }

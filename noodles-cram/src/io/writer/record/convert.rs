@@ -66,7 +66,7 @@ impl Record {
 
                 cigar_to_features(
                     record.cigar().as_ref(),
-                    reference_sequence.as_ref(),
+                    &reference_sequence,
                     cram_flags,
                     start,
                     &self.sequence,
@@ -123,7 +123,7 @@ fn get_read_group_id(header: &sam::Header, read_group_name: &BStr) -> io::Result
 
 fn cigar_to_features(
     cigar: &dyn sam::alignment::record::Cigar,
-    reference_sequence: &fasta::record::Sequence,
+    reference_sequence: &fasta::repository::Sequence,
     flags: Flags,
     alignment_start: Position,
     sequence: &Sequence,
@@ -400,7 +400,7 @@ mod tests {
 
     #[test]
     fn test_cigar_to_features() -> Result<(), Box<dyn std::error::Error>> {
-        let reference_sequence = fasta::record::Sequence::from(b"ACGT".to_vec());
+        let reference_sequence = fasta::repository::Sequence::from(&b"ACGT"[..]);
 
         let flags = Flags::default();
         let alignment_start = Position::MIN;
@@ -768,7 +768,7 @@ mod tests {
     #[test]
     fn test_cigar_to_features_with_quality_scores_stored_as_array()
     -> Result<(), Box<dyn std::error::Error>> {
-        let reference_sequence = fasta::record::Sequence::from(b"ACGT".to_vec());
+        let reference_sequence = fasta::repository::Sequence::from(&b"ACGT"[..]);
 
         let flags = Flags::QUALITY_SCORES_ARE_STORED_AS_ARRAY;
         let alignment_start = Position::MIN;

@@ -1,12 +1,14 @@
 use std::io;
 
-use crate::{Record, repository::Adapter};
+use crate::{
+    Record,
+    repository::{Adapter, Sequence},
+};
 
 impl Adapter for Vec<Record> {
-    fn get(&mut self, name: &[u8]) -> Option<io::Result<Record>> {
+    fn get(&mut self, name: &[u8]) -> Option<io::Result<Sequence>> {
         self.iter()
             .find(|record| record.name() == name)
-            .cloned()
-            .map(Ok)
+            .map(|record| Ok(Sequence::from(record.sequence().as_ref())))
     }
 }
