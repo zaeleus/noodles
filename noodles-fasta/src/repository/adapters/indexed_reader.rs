@@ -34,6 +34,16 @@ where
     R: BufRead + Seek + Send + Sync,
 {
     fn get(&mut self, name: &[u8]) -> io::Result<Option<Sequence>> {
+        if !self
+            .reader
+            .index()
+            .as_ref()
+            .iter()
+            .any(|r| r.name() == name)
+        {
+            return Ok(None);
+        }
+
         let region = Region::new(name, ..);
 
         self.reader
