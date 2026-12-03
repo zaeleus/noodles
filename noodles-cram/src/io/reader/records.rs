@@ -50,7 +50,7 @@ where
             let (core_data_src, external_data_srcs) = slice.decode_blocks()?;
 
             let records = slice.records(
-                self.reader.reference_sequence_repository.clone(),
+                &self.reader.reference_sequence_repository,
                 self.header,
                 &compression_header,
                 &core_data_src,

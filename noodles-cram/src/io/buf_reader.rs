@@ -129,7 +129,7 @@ where
             return Ok(0);
         }
 
-        let reference_sequence_repository = self.get_ref().reference_sequence_repository().clone();
+        let reference_sequence_repository = self.inner.reference_sequence_repository();
         let compression_header = self.container.compression_header()?;
 
         let mut records = Vec::with_capacity(self.container.header().record_count());
@@ -140,7 +140,7 @@ where
             let (core_data_src, external_data_srcs) = slice.decode_blocks()?;
 
             let slice_records = slice.records(
-                reference_sequence_repository.clone(),
+                reference_sequence_repository,
                 header,
                 &compression_header,
                 &core_data_src,

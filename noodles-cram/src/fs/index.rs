@@ -134,7 +134,7 @@ fn push_index_records_for_multi_reference_slice(
     let (core_data_src, external_data_srcs) = slice.decode_blocks()?;
 
     let records = slice.records(
-        fasta::Repository::default(), // TODO
+        &fasta::Repository::default(), // TODO
         header,
         compression_header,
         &core_data_src,

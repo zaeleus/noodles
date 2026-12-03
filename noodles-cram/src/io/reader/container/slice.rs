@@ -83,7 +83,7 @@ impl<'c> Slice<'c> {
     ///         let (core_data_src, external_data_srcs) = slice.decode_blocks()?;
     ///
     ///         let records = slice.records(
-    ///             fasta::Repository::default(),
+    ///             &fasta::Repository::default(),
     ///             &header,
     ///             &compression_header,
     ///             &core_data_src,
@@ -97,7 +97,7 @@ impl<'c> Slice<'c> {
     /// ```
     pub fn records<'h: 'c, 'ch: 'c>(
         &self,
-        reference_sequence_repository: fasta::Repository,
+        reference_sequence_repository: &fasta::Repository,
         header: &'h sam::Header,
         compression_header: &'ch CompressionHeader,
         core_data_src: &'c [u8],
@@ -125,7 +125,7 @@ impl<'c> Slice<'c> {
         let mut reference_sequences = if reference_sequence_context.is_many() {
             ReferenceSequences::Many(Vec::new())
         } else if let Some(sequence) = get_slice_reference_sequence(
-            &reference_sequence_repository,
+            reference_sequence_repository,
             header,
             compression_header,
             &self.header,
@@ -174,7 +174,7 @@ impl<'c> Slice<'c> {
                             .expect("invalid reference sequence ID");
 
                         let i = get_record_reference_sequence_index(
-                            &reference_sequence_repository,
+                            reference_sequence_repository,
                             header,
                             reference_sequence_id,
                             sequences,
