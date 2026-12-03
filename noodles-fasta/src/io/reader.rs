@@ -9,7 +9,7 @@ pub use self::{builder::Builder, records::Records};
 
 use std::io::{self, BufRead, Seek, SeekFrom};
 
-use noodles_core::{Position, Region};
+use noodles_core::Region;
 
 use self::definition::read_definition;
 use crate::{Record, fai, record::Definition};
@@ -254,17 +254,42 @@ where
         use self::sequence::read_sequence_limit;
         use crate::record::{Definition, Sequence};
 
-        let pos = index.query(region)?;
+        let record = index
+            .as_ref()
+            .iter()
+            .find(|r| r.name() == region.name())
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!("invalid reference sequence name: {}", region.name()),
+                )
+            })?;
+
+        let interval = region.interval();
+
+        let pos = record.query(interval)?;
         self.get_mut().seek(SeekFrom::Start(pos))?;
 
         let definition = Definition::new(region.to_string(), None);
 
-        let interval = region.interval();
-        let start = usize::from(interval.start().unwrap_or(Position::MIN));
-        let end = usize::from(interval.end().unwrap_or(Position::MAX));
-        let len = end - start + 1;
+        let sequence_length = usize::try_from(record.length())
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
 
-        let mut raw_sequence = Vec::new();
+        // 0-based [start, end)
+        let start = interval
+            .start()
+            .map(|position| usize::from(position) - 1)
+            .unwrap_or_default();
+
+        let end = interval
+            .end()
+            .map(usize::from)
+            .unwrap_or(sequence_length)
+            .min(sequence_length);
+
+        let len = end.saturating_sub(start);
+
+        let mut raw_sequence = Vec::with_capacity(len);
         read_sequence_limit(&mut self.inner, len, &mut raw_sequence)?;
 
         let sequence = Sequence::from(raw_sequence);
