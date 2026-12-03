@@ -7,8 +7,9 @@
   * fasta/repository: Move caching to an adapter.
 
     `Repository` no longer caches sequences. This functionality moved to an
-    adapter, i.e., `fasta::repository::adapters::Cache`. Existing adapters can
-    be wrapped to enable caching, e.g., `Cache::new(IndexedReader::new(...))`.
+    adapter as an LRU cache, i.e., `fasta::repository::adapters::Cache`.
+    Existing adapters can be wrapped to enable caching, e.g.,
+    `Cache::new(IndexedReader::new(...))`.
 
   * fasta/repository: Change value to shared sequence.
 
