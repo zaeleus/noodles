@@ -10,7 +10,7 @@ use std::{env, io};
 use noodles_fasta::{
     self as fasta,
     record::{Definition, Sequence},
-    repository::adapters::IndexedReader,
+    repository::adapters::{Cache, IndexedReader},
 };
 
 fn main() -> io::Result<()> {
@@ -20,7 +20,7 @@ fn main() -> io::Result<()> {
     let name = args.next().expect("missing name");
 
     let reader = fasta::io::indexed_reader::Builder::default().build_from_path(src)?;
-    let adapter = IndexedReader::new(reader);
+    let adapter = Cache::new(IndexedReader::new(reader));
     let repository = fasta::Repository::new(adapter);
 
     let sequence = repository

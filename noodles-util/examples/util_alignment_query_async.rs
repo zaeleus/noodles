@@ -28,6 +28,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let repository = fasta::io::indexed_reader::Builder::default()
             .build_from_path(fasta_src)
             .map(fasta::repository::adapters::IndexedReader::new)
+            .map(fasta::repository::adapters::Cache::new)
             .map(fasta::Repository::new)?;
 
         builder = builder.set_reference_sequence_repository(repository);

@@ -6,7 +6,7 @@ use crate::{
 };
 
 impl Adapter for Vec<Record> {
-    fn get(&mut self, name: &[u8]) -> io::Result<Option<Sequence>> {
+    fn get(&self, name: &[u8]) -> io::Result<Option<Sequence>> {
         Ok(self
             .iter()
             .find(|record| record.name() == name)

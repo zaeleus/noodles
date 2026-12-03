@@ -8,7 +8,10 @@
 use std::env;
 
 use futures::TryStreamExt;
-use noodles_fasta::{self as fasta, repository::adapters::IndexedReader};
+use noodles_fasta::{
+    self as fasta,
+    repository::adapters::{Cache, IndexedReader},
+};
 use noodles_sam as sam;
 use noodles_util::alignment;
 use tokio::{
@@ -29,6 +32,7 @@ async fn main() -> io::Result<()> {
         let repository = fasta::io::indexed_reader::Builder::default()
             .build_from_path(fasta_src)
             .map(IndexedReader::new)
+            .map(Cache::new)
             .map(fasta::Repository::new)?;
 
         builder = builder.set_reference_sequence_repository(repository);

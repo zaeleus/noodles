@@ -16,7 +16,7 @@ impl Empty {
 }
 
 impl Adapter for Empty {
-    fn get(&mut self, _: &[u8]) -> io::Result<Option<Sequence>> {
+    fn get(&self, _: &[u8]) -> io::Result<Option<Sequence>> {
         Ok(None)
     }
 }
@@ -27,7 +27,7 @@ mod tests {
 
     #[test]
     fn test_get() -> io::Result<()> {
-        let mut adapter = Empty::new();
+        let adapter = Empty::new();
         assert!(adapter.get(b"sq0")?.is_none());
         Ok(())
     }

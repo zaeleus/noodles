@@ -11,7 +11,10 @@ use std::{
     io::{self, BufWriter, Read},
 };
 
-use noodles_fasta::{self as fasta, repository::adapters::IndexedReader};
+use noodles_fasta::{
+    self as fasta,
+    repository::adapters::{Cache, IndexedReader},
+};
 use noodles_sam::{self as sam, alignment::io::Write};
 use noodles_util::alignment;
 
@@ -27,6 +30,7 @@ fn main() -> io::Result<()> {
         let repository = fasta::io::indexed_reader::Builder::default()
             .build_from_path(fasta_src)
             .map(IndexedReader::new)
+            .map(Cache::new)
             .map(fasta::Repository::new)?;
 
         builder = builder.set_reference_sequence_repository(repository);

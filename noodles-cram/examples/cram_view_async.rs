@@ -8,7 +8,10 @@ use std::env;
 
 use futures::TryStreamExt;
 use noodles_cram as cram;
-use noodles_fasta::{self as fasta, repository::adapters::IndexedReader};
+use noodles_fasta::{
+    self as fasta,
+    repository::adapters::{Cache, IndexedReader},
+};
 use noodles_sam as sam;
 use tokio::io;
 
@@ -23,6 +26,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map(|src| fasta::io::indexed_reader::Builder::default().build_from_path(src))
         .transpose()?
         .map(IndexedReader::new)
+        .map(Cache::new)
         .map(fasta::Repository::new)
         .unwrap_or_default();
 
