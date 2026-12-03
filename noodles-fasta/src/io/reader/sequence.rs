@@ -178,33 +178,83 @@ fn parse_line(line: &[u8], is_start_of_line: bool) -> Line<'_> {
 pub(super) fn read_sequence_limit<R>(
     reader: &mut R,
     max_bases: usize,
-    buf: &mut Vec<u8>,
+    dst: &mut Vec<u8>,
 ) -> io::Result<usize>
 where
     R: BufRead,
 {
-    let mut reader = Reader::new(reader);
-    let mut len = 0;
+    let start_len = dst.len();
+    let mut remaining_bases = max_bases;
+    let mut is_start_of_line = true;
 
-    while buf.len() < max_bases {
+    while remaining_bases > 0 {
         let src = reader.fill_buf()?;
 
         if src.is_empty() {
             break;
         }
 
-        let remaining_bases = max_bases - buf.len();
-        let i = remaining_bases.min(src.len());
+        let end = src.len().min(remaining_bases.saturating_add(1));
+        let buf = &src[..end];
 
-        let bases = &src[..i];
-        buf.extend(bases);
+        let (len, is_end_of_sequence) =
+            read_sequence_limit_inner(buf, dst, &mut remaining_bases, &mut is_start_of_line);
 
-        reader.consume(i);
+        reader.consume(len);
 
-        len += i;
+        if is_end_of_sequence {
+            break;
+        }
     }
 
-    Ok(len)
+    Ok(dst.len() - start_len)
+}
+
+fn read_sequence_limit_inner(
+    src: &[u8],
+    dst: &mut Vec<u8>,
+    remaining_bases: &mut usize,
+    is_start_of_line: &mut bool,
+) -> (usize, bool) {
+    let mut start = 0;
+
+    for end in memchr_iter(LINE_FEED, src) {
+        match parse_line(&src[start..end], *is_start_of_line) {
+            Line::Definition => return (start, true),
+            Line::Sequence(line) => {
+                let n = line.len().min(*remaining_bases);
+                dst.extend(&line[..n]);
+                *remaining_bases -= n;
+
+                if *remaining_bases == 0 {
+                    return (start + n, true);
+                }
+            }
+        }
+
+        start = end + 1;
+        *is_start_of_line = true;
+    }
+
+    if start < src.len() {
+        match parse_line(&src[start..], *is_start_of_line) {
+            Line::Definition => return (start, true),
+            Line::Sequence(line) if !line.is_empty() => {
+                let n = line.len().min(*remaining_bases);
+                dst.extend(&line[..n]);
+                *remaining_bases -= n;
+
+                if *remaining_bases == 0 {
+                    return (start + n, true);
+                }
+
+                *is_start_of_line = false;
+            }
+            Line::Sequence(_) => {}
+        }
+    }
+
+    (src.len(), false)
 }
 
 #[cfg(test)]
