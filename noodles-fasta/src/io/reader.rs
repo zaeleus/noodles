@@ -224,7 +224,7 @@ where
     /// use noodles_core::Region;
     /// use noodles_fasta::{self as fasta, fai, record::{Definition, Sequence}};
     ///
-    /// let line_base_count = const { NonZero::new(5).unwrap() };
+    /// let line_base_count = const { NonZero::new(4).unwrap() };
     /// let line_width = const { NonZero::new(5).unwrap() };
     /// let index = fai::Index::from(vec![
     ///     fai::Record::new("sq0", 4, 5, line_base_count, line_width),
