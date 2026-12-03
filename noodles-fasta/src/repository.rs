@@ -41,7 +41,7 @@ impl fmt::Debug for Repository {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{adapters::Records, *};
     use crate::{Record, record::Definition};
 
     #[test]
@@ -50,7 +50,7 @@ mod tests {
             Definition::new("sq0", None),
             crate::record::Sequence::from(b"ACGT".to_vec()),
         );
-        let repository = Repository::new(vec![sq0.clone()]);
+        let repository = Repository::new(Records::from(vec![sq0.clone()]));
 
         assert_eq!(
             repository.get(b"sq0")?,

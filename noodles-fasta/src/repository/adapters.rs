@@ -5,4 +5,4 @@ mod empty;
 mod indexed_reader;
 mod records;
 
-pub use self::{cache::Cache, empty::Empty, indexed_reader::IndexedReader};
+pub use self::{cache::Cache, empty::Empty, indexed_reader::IndexedReader, records::Records};

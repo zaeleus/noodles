@@ -63,12 +63,14 @@ fn build_header(
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let reference_sequences = build_reference_sequences();
+    let header = build_header(&reference_sequences)?;
+
+    let repository = fasta::Repository::new(fasta::repository::adapters::Records::from(
+        reference_sequences,
+    ));
 
     let stdout = io::stdout().lock();
 
-    let header = build_header(&reference_sequences)?;
-
-    let repository = fasta::Repository::new(reference_sequences);
     let mut writer = cram::io::writer::Builder::default()
         .set_reference_sequence_repository(repository)
         .build_from_writer(stdout);
