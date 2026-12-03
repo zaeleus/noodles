@@ -180,6 +180,8 @@ where
     /// The position of the stream is expected to be at the start or at the start of another
     /// definition.
     ///
+    /// # Examples
+    ///
     /// ```
     /// # use std::io;
     /// use noodles_fasta::{self as fasta, record::{Definition, Sequence}};
