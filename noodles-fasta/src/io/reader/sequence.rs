@@ -38,6 +38,10 @@ where
         self.consume(amt);
         Ok(amt)
     }
+
+    fn read_to_end(&mut self, buf: &mut Vec<u8>) -> io::Result<usize> {
+        read_sequence(self.inner, buf)
+    }
 }
 
 impl<R> BufRead for Reader<'_, R>
