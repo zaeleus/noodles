@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+  * cram/io: Return error on missing reference sequence.
+
+    This previously panicked.
+
 ## 0.104.0 - 2026-12-03
 
 ### Added

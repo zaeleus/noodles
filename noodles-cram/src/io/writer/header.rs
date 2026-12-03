@@ -68,9 +68,9 @@ pub(crate) fn add_missing_reference_sequence_checksums(
             .other_fields_mut()
             .entry(tag::MD5_CHECKSUM)
         {
-            let sequence = reference_sequence_repository
-                .get(name)?
-                .expect("missing reference sequence");
+            let sequence = reference_sequence_repository.get(name)?.ok_or_else(|| {
+                io::Error::new(io::ErrorKind::NotFound, "missing reference sequence")
+            })?;
 
             let checksum = calculate_normalized_sequence_digest(&sequence[..]);
 

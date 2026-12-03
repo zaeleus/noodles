@@ -61,7 +61,9 @@ impl Record {
 
                 let reference_sequence = reference_sequence_repository
                     .get(reference_sequence_name)?
-                    .expect("missing reference sequence");
+                    .ok_or_else(|| {
+                        io::Error::new(io::ErrorKind::NotFound, "missing reference sequence")
+                    })?;
 
                 cigar_to_features(
                     record.cigar().as_ref(),

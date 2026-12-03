@@ -509,7 +509,7 @@ fn get_slice_reference_sequence<'c>(
 
         let sequence = reference_sequence_repository
             .get(reference_sequence_name)?
-            .expect("invalid slice reference sequence name");
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "missing reference sequence"))?;
 
         // § 8.5 "Slice header block" (2024-09-04): "MD5sums should not be validated if the stored
         // checksum is all-zero."
@@ -563,7 +563,7 @@ fn get_record_reference_sequence_index(
 
     let sequence = reference_sequence_repository
         .get(reference_sequence_name)?
-        .expect("invalid reference sequence name");
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "missing reference sequence"))?;
 
     let i = reference_sequences.len();
     reference_sequences.push((reference_sequence_id, sequence));
