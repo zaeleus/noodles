@@ -13,6 +13,8 @@
 
 ### Changed
 
+  * cram: Update to lzma-rust2 0.26.0.
+
   * cram/io/reader/container/slice: Return wrapper for slice records (`Records`).
 
     This replaces the format record list (`Vec<Record<'c>>`).
