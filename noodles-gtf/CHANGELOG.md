@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.60.0 - 2026-12-03
+
+### Changed
+
+  * gtf: Sync dependencies.
+
 ## 0.59.0 - 2026-11-20
 
 ### Changed

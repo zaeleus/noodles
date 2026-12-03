@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.42.0 - 2026-12-03
+
+### Changed
+
+  * bed: Sync dependencies.
+
 ## 0.41.0 - 2026-11-20
 
 ### Changed

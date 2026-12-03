@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.64.0 - 2026-12-03
+
+### Changed
+
+  * csi: Sync dependencies.
+
 ## 0.63.0 - 2026-11-20
 
 ### Changed

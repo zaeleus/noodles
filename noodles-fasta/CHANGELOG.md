@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.70.0 - 2026-12-03
+
+### Changed
+
+  * fasta: Sync dependencies.
+
 ## 0.69.0 - 2026-11-20
 
 ### Changed

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.90.0 - 2026-12-03
+
+### Changed
+
+  * util: Sync dependencies.
+
 ## 0.89.0 - 2026-11-20
 
 ### Changed
