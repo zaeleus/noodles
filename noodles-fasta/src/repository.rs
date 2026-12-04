@@ -4,6 +4,8 @@ mod adapter;
 pub mod adapters;
 mod sequence;
 
+use noodles_core::region::Interval;
+
 pub use self::{adapter::Adapter, sequence::Sequence};
 
 use std::{fmt, io, sync::Arc};
@@ -24,6 +26,14 @@ impl Repository {
     /// Looks up the sequence of the given name.
     pub fn get(&self, name: &[u8]) -> io::Result<Option<Sequence>> {
         self.0.get(name)
+    }
+
+    /// Looks up the subsequence of the given name and interval.
+    pub fn get_interval<I>(&self, name: &[u8], interval: I) -> io::Result<Option<Sequence>>
+    where
+        I: Into<Interval>,
+    {
+        self.0.get_interval(name, interval.into())
     }
 }
 

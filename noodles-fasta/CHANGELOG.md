@@ -11,6 +11,8 @@
     Existing adapters can be wrapped to enable caching, e.g.,
     `Cache::new(IndexedReader::new(...))`.
 
+  * fasta/repository: Add subsequence lookup (`Repository::get_interval`).
+
   * fasta/repository: Change value to shared sequence.
 
     This changes the returned value from a record sequence

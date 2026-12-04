@@ -1,9 +1,20 @@
 use std::io;
 
+use noodles_core::region::Interval;
+
 use super::Sequence;
 
 /// A repository adapter.
 pub trait Adapter: Send + Sync {
     /// Returns the record with the given name.
     fn get(&self, name: &[u8]) -> io::Result<Option<Sequence>>;
+
+    /// Returns the subsequence with the given name and interval.
+    fn get_interval(&self, name: &[u8], interval: Interval) -> io::Result<Option<Sequence>> {
+        let Some(sequence) = self.get(name)? else {
+            return Ok(None);
+        };
+
+        Ok(sequence.slice(interval))
+    }
 }
