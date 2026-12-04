@@ -184,7 +184,11 @@ impl LruCache {
 
         let len = sequence.as_ref().len();
 
-        while !self.entries.is_empty() && self.size.saturating_add(len) > self.max_size {
+        if len > self.max_size {
+            return;
+        }
+
+        while !self.entries.is_empty() && self.size > self.max_size - len {
             let Some(oldest_key) = self
                 .entries
                 .iter()
@@ -270,6 +274,24 @@ mod tests {
         let cache = build_cache(&[("sq0", b"ACGT")], 0, 4);
         assert_eq!(cache.get(b"sq0")?, Some(Sequence::from(&b"ACGT"[..])));
         assert!(cache.lock()?.entries.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn test_get_with_sequence_gt_max_size() -> io::Result<()> {
+        let cache = build_cache(&[("sq0", b"ACGT"), ("sq1", b"ACGTCGTAGTAC")], 8, 4);
+
+        assert_eq!(cache.get(b"sq0")?, Some(Sequence::from(&b"ACGT"[..])));
+        assert_eq!(
+            cache.get(b"sq1")?,
+            Some(Sequence::from(&b"ACGTCGTAGTAC"[..]))
+        );
+
+        let lru = cache.lock()?;
+        assert_eq!(lru.entries.len(), 1);
+        assert!(lru.entries.contains_key(&(b"sq0".to_vec(), None)));
+        assert_eq!(lru.size, 4);
+
         Ok(())
     }
 
