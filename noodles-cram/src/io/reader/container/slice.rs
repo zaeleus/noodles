@@ -460,6 +460,7 @@ enum ReferenceSequence<'c> {
         sequence: &'c [u8],
     },
     External {
+        reference_start: Position,
         sequence: fasta::repository::Sequence,
     },
 }
@@ -474,8 +475,11 @@ impl ReferenceSequence<'_> {
                 start: *reference_start,
                 sequence,
             },
-            Self::External { sequence } => crate::record::ReferenceSequence {
-                start: Position::MIN,
+            Self::External {
+                reference_start,
+                sequence,
+            } => crate::record::ReferenceSequence {
+                start: *reference_start,
                 sequence: sequence.as_ref(),
             },
         }
@@ -509,19 +513,23 @@ fn get_slice_reference_sequence<'c>(
             .map(|(name, _)| name)
             .expect("invalid slice reference sequence ID");
 
+        let reference_start = context.alignment_start();
+        let interval = reference_start..=context.alignment_end();
+
         let sequence = reference_sequence_repository
-            .get(reference_sequence_name)?
+            .get_interval(reference_sequence_name, interval)?
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "missing reference sequence"))?;
 
         // § 8.5 "Slice header block" (2024-09-04): "MD5sums should not be validated if the stored
         // checksum is all-zero."
         if let Some(expected_md5) = slice_header.reference_md5() {
-            let interval = context.alignment_start()..=context.alignment_end();
-            let subsequence = &sequence[interval];
-            validate_sequence(subsequence, expected_md5)?;
+            validate_sequence(sequence.as_ref(), expected_md5)?;
         }
 
-        Ok(Some(ReferenceSequence::External { sequence }))
+        Ok(Some(ReferenceSequence::External {
+            reference_start,
+            sequence,
+        }))
     } else if let Some(block_content_id) = embedded_reference_bases_block_content_id {
         let sequence = external_data_srcs
             .iter()
