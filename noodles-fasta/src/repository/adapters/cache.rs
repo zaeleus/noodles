@@ -1,6 +1,7 @@
 use std::{
     collections::HashMap,
     io,
+    num::NonZero,
     sync::{Mutex, MutexGuard},
 };
 
@@ -9,7 +10,7 @@ use noodles_core::{Position, region::Interval};
 use crate::repository::{Adapter, Sequence, resolve_interval};
 
 const DEFAULT_MAX_SIZE: usize = 256 * 1024 * 1024;
-const DEFAULT_CHUNK_SIZE: usize = 1024 * 1024;
+const DEFAULT_CHUNK_SIZE: NonZero<usize> = NonZero::new(1024 * 1024).unwrap();
 
 type Key = (Vec<u8>, Option<usize>);
 
@@ -17,7 +18,7 @@ type Key = (Vec<u8>, Option<usize>);
 pub struct Cache<A> {
     inner: A,
     cache: Mutex<LruCache>,
-    chunk_size: usize,
+    chunk_size: NonZero<usize>,
 }
 
 impl<A> Cache<A>
@@ -46,10 +47,12 @@ where
             return Ok(Some(sequence));
         }
 
-        let start = Position::try_from(chunk_index * self.chunk_size + 1)
+        let chunk_size = self.chunk_size.get();
+
+        let start = Position::try_from(chunk_index * chunk_size + 1)
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
 
-        let end = Position::try_from((chunk_index + 1) * self.chunk_size)
+        let end = Position::try_from((chunk_index + 1) * chunk_size)
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
 
         let interval = Interval::from(start..=end);
@@ -99,8 +102,9 @@ where
             return Ok(self.get(name)?.map(|s| s.slice_range(range)));
         };
 
-        let chunk_index_start = range.start / self.chunk_size;
-        let chunk_index_end = (range.end - 1) / self.chunk_size;
+        let chunk_size = self.chunk_size.get();
+        let chunk_index_start = range.start / chunk_size;
+        let chunk_index_end = (range.end - 1) / chunk_size;
 
         let mut chunks = Vec::new();
 
@@ -109,7 +113,7 @@ where
                 return Ok(None);
             };
 
-            let chunk_start = i * self.chunk_size;
+            let chunk_start = i * chunk_size;
             let start = range.start.saturating_sub(chunk_start);
             let end = range.end - chunk_start;
 
@@ -119,7 +123,7 @@ where
                 chunks.push(subsequence);
             }
 
-            if chunk.len() < self.chunk_size {
+            if chunk.len() < chunk_size {
                 break;
             }
         }
@@ -231,7 +235,7 @@ mod tests {
         Cache {
             inner: records,
             cache: Mutex::new(LruCache::new(max_size)),
-            chunk_size,
+            chunk_size: NonZero::new(chunk_size).unwrap(),
         }
     }
 
