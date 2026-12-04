@@ -3,7 +3,7 @@ use std::{
     sync::Mutex,
 };
 
-use noodles_core::Region;
+use noodles_core::{Region, region::Interval};
 
 use crate::repository::{Adapter, Sequence};
 
@@ -39,6 +39,10 @@ where
     R: BufRead + Seek + Send,
 {
     fn get(&self, name: &[u8]) -> io::Result<Option<Sequence>> {
+        self.get_interval(name, Interval::from(..))
+    }
+
+    fn get_interval(&self, name: &[u8], interval: Interval) -> io::Result<Option<Sequence>> {
         let mut reader = self
             .reader
             .lock()
@@ -48,7 +52,7 @@ where
             return Ok(None);
         }
 
-        let region = Region::new(name, ..);
+        let region = Region::new(name, interval);
 
         reader
             .query(&region)
