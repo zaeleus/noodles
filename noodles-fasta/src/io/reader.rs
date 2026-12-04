@@ -267,9 +267,6 @@ where
 
         let interval = region.interval();
 
-        let pos = record.query(interval)?;
-        self.get_mut().seek(SeekFrom::Start(pos))?;
-
         let definition = Definition::new(region.to_string(), None);
 
         let sequence_length = usize::try_from(record.length())
@@ -288,6 +285,13 @@ where
             .min(sequence_length);
 
         let len = end.saturating_sub(start);
+
+        if len == 0 {
+            return Ok(Record::new(definition, Sequence::default()));
+        }
+
+        let pos = record.query(interval)?;
+        self.get_mut().seek(SeekFrom::Start(pos))?;
 
         let mut raw_sequence = Vec::with_capacity(len);
         read_sequence_limit(&mut self.inner, len, &mut raw_sequence)?;
