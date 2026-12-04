@@ -86,7 +86,9 @@ where
             return Ok(None);
         };
 
-        self.lock()?.insert(key, sequence.clone());
+        if !sequence.is_empty() {
+            self.lock()?.insert(key, sequence.clone());
+        }
 
         Ok(Some(sequence))
     }
@@ -174,17 +176,13 @@ impl LruCache {
     }
 
     fn insert(&mut self, key: Key, sequence: Sequence) {
-        if self.max_size == 0 {
-            return;
-        }
-
         if let Some(entry) = self.entries.remove(&key) {
             self.size -= entry.sequence.as_ref().len();
         }
 
         let len = sequence.as_ref().len();
 
-        if len > self.max_size {
+        if len == 0 || len > self.max_size {
             return;
         }
 
