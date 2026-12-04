@@ -59,3 +59,62 @@ where
             .map(|record| Some(Sequence::from(record.into_sequence().into_inner())))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::{io::Cursor, num::NonZero};
+
+    use noodles_core::Position;
+
+    use super::*;
+    use crate::fai;
+
+    #[test]
+    fn test_get() -> io::Result<()> {
+        let src = b">sq0\nACGT\n";
+
+        let index = fai::Index::from(vec![fai::Record::new(
+            "sq0",
+            4,
+            5,
+            const { NonZero::new(4).unwrap() },
+            const { NonZero::new(5).unwrap() },
+        )]);
+
+        let reader = crate::io::IndexedReader::new(Cursor::new(src), index);
+        let adapter = IndexedReader::new(reader);
+
+        assert_eq!(adapter.get(b"sq0")?, Some(Sequence::from(&b"ACGT"[..])));
+        assert!(adapter.get(b"sq1")?.is_none());
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_get_interval() -> io::Result<()> {
+        let src = b">sq0\nACGT\n";
+
+        let index = fai::Index::from(vec![fai::Record::new(
+            "sq0",
+            4,
+            5,
+            const { NonZero::new(4).unwrap() },
+            const { NonZero::new(5).unwrap() },
+        )]);
+
+        let reader = crate::io::IndexedReader::new(Cursor::new(src), index);
+        let adapter = IndexedReader::new(reader);
+
+        let start = const { Position::new(2).unwrap() };
+        let end = const { Position::new(3).unwrap() };
+        let interval = (start..=end).into();
+
+        assert_eq!(
+            adapter.get_interval(b"sq0", interval)?,
+            Some(Sequence::from(&b"CG"[..]))
+        );
+        assert!(adapter.get_interval(b"sq1", interval)?.is_none());
+
+        Ok(())
+    }
+}
