@@ -428,14 +428,15 @@ fn calculate_reference_sequence_md5(
         .map(|(name, _)| name)
         .expect("invalid reference sequence ID");
 
-    let reference_sequence = reference_sequence_repository
-        .get(reference_sequence_name)?
+    let interval = context.alignment_start()..=context.alignment_end();
+
+    let sequence = reference_sequence_repository
+        .get_interval(reference_sequence_name, interval)?
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "missing reference sequence"))?;
 
-    let interval = context.alignment_start()..=context.alignment_end();
-    let sequence = &reference_sequence[interval];
-
-    Ok(Some(calculate_normalized_sequence_digest(sequence)))
+    Ok(Some(calculate_normalized_sequence_digest(
+        sequence.as_ref(),
+    )))
 }
 
 #[cfg(test)]
