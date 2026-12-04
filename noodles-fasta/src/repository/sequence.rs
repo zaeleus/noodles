@@ -13,33 +13,48 @@ pub struct Sequence {
 }
 
 impl Sequence {
+    /// Returns the length of the sequence.
+    pub fn len(&self) -> usize {
+        self.as_ref().len()
+    }
+
+    /// Returns whether there are any bases.
+    pub fn is_empty(&self) -> bool {
+        self.as_ref().is_empty()
+    }
+
     /// Returns a subsequence of the given interval.
     pub fn slice<I>(&self, interval: I) -> Option<Self>
     where
         I: Into<Interval>,
     {
         let interval = interval.into();
-        let len = self.range.len();
 
-        // 0-based [start, end)
         let start = interval
             .start()
             .map(|position| usize::from(position) - 1)
-            .unwrap_or(0)
-            .min(len);
+            .unwrap_or(0);
 
-        let end = interval.end().map(usize::from).unwrap_or(len).min(len);
+        let end = interval.end().map(usize::from).unwrap_or(self.len());
 
-        if start <= end {
-            let offset = self.range.start;
+        self.slice_range(start..end)
+    }
 
-            Some(Self {
-                buf: Arc::clone(&self.buf),
-                range: (start + offset)..(end + offset),
-            })
-        } else {
-            None
+    // 0-based [start, end)
+    pub(crate) fn slice_range(&self, range: Range<usize>) -> Option<Self> {
+        if range.start > range.end {
+            return None;
         }
+
+        let len = self.len();
+        let start = range.start.min(len);
+        let end = range.end.min(len);
+        let offset = self.range.start;
+
+        Some(Self {
+            buf: Arc::clone(&self.buf),
+            range: (start + offset)..(end + offset),
+        })
     }
 }
 
