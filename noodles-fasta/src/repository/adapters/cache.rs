@@ -49,11 +49,13 @@ where
 
         let chunk_size = self.chunk_size.get();
 
-        let start = Position::try_from(chunk_index * chunk_size + 1)
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+        let start = chunk_index
+            .checked_mul(chunk_size)
+            .and_then(|n| n.checked_add(1))
+            .and_then(Position::new)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "invalid interval"))?;
 
-        let end = Position::try_from((chunk_index + 1) * chunk_size)
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+        let end = Position::new(chunk_index.saturating_add(1).saturating_mul(chunk_size)).unwrap();
 
         let interval = Interval::from(start..=end);
 
