@@ -92,19 +92,14 @@ impl Sequence {
     {
         let interval = interval.into();
 
-        let start = interval
-            .start()
-            .map(|position| usize::from(position) - 1)
-            .unwrap_or(usize::MIN);
+        let buf = match (interval.start(), interval.end()) {
+            (Some(start), Some(end)) => self.get(start..=end)?,
+            (Some(start), None) => self.get(start..)?,
+            (None, Some(end)) => self.get(..=end)?,
+            (None, None) => self.get(..)?,
+        };
 
-        let end = interval.end().map(usize::from).unwrap_or(self.len());
-
-        if start <= end && end <= self.len() {
-            let buf = &self.0[start..end];
-            Some(Self::from(buf.to_vec()))
-        } else {
-            None
-        }
+        Some(Self::from(buf.to_vec()))
     }
 
     /// Returns an iterator that complements the sequence.
