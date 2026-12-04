@@ -5,7 +5,7 @@ use std::{
 
 use noodles_core::{Region, region::Interval};
 
-use crate::repository::{Adapter, Sequence};
+use crate::repository::{Adapter, Sequence, resolve_interval};
 
 /// An indexed reader adapter.
 pub struct IndexedReader<R> {
@@ -43,6 +43,8 @@ where
     }
 
     fn get_interval(&self, name: &[u8], interval: Interval) -> io::Result<Option<Sequence>> {
+        resolve_interval(interval)?;
+
         let mut reader = self
             .reader
             .lock()
@@ -114,6 +116,11 @@ mod tests {
             Some(Sequence::from(&b"CG"[..]))
         );
         assert!(adapter.get_interval(b"sq1", interval)?.is_none());
+
+        assert!(matches!(
+            adapter.get_interval(b"sq0", (end..=start).into()),
+            Err(e) if e.kind() == io::ErrorKind::InvalidInput
+        ));
 
         Ok(())
     }

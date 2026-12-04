@@ -7,6 +7,8 @@ use std::{
 use bstr::ByteSlice;
 use noodles_core::{position::SequenceIndex, region::Interval};
 
+use super::resolve_interval;
+
 /// A shared, immutable repository sequence.
 #[derive(Clone, Default)]
 pub struct Sequence {
@@ -30,39 +32,21 @@ impl Sequence {
     where
         I: Into<Interval>,
     {
-        let interval = interval.into();
-
-        if let (Some(start), Some(end)) = (interval.start(), interval.end())
-            && start > end
-        {
-            return None;
-        }
-
-        let start = interval
-            .start()
-            .map(|position| usize::from(position) - 1)
-            .unwrap_or(0);
-
-        let end = interval.end().map(usize::from).unwrap_or(usize::MAX);
-
-        self.slice_range(start..end)
+        let range = resolve_interval(interval.into()).ok()?;
+        Some(self.slice_range(range))
     }
 
     // 0-based [start, end)
-    pub(crate) fn slice_range(&self, range: Range<usize>) -> Option<Self> {
-        if range.start > range.end {
-            return None;
-        }
-
+    pub(crate) fn slice_range(&self, range: Range<usize>) -> Self {
         let len = self.len();
         let start = range.start.min(len);
-        let end = range.end.min(len);
+        let end = range.end.min(len).max(start);
         let offset = self.range.start;
 
-        Some(Self {
+        Self {
             buf: Arc::clone(&self.buf),
             range: (start + offset)..(end + offset),
-        })
+        }
     }
 }
 

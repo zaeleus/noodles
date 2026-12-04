@@ -6,7 +6,7 @@ use std::{
 
 use noodles_core::{Position, region::Interval};
 
-use crate::repository::{Adapter, Sequence};
+use crate::repository::{Adapter, Sequence, resolve_interval};
 
 const DEFAULT_MAX_SIZE: usize = 256 * 1024 * 1024;
 const DEFAULT_CHUNK_SIZE: usize = 1024 * 1024;
@@ -87,31 +87,20 @@ where
     }
 
     fn get_interval(&self, name: &[u8], interval: Interval) -> io::Result<Option<Sequence>> {
-        if let (Some(start), Some(end)) = (interval.start(), interval.end())
-            && start > end
-        {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "invalid interval",
-            ));
-        }
+        let range = resolve_interval(interval)?;
 
         let key = (name.to_vec(), None);
 
         if let Some(sequence) = self.lock()?.get(&key) {
-            return Ok(sequence.slice(interval));
+            return Ok(Some(sequence.slice_range(range)));
         }
 
-        let Some(end) = interval.end() else {
-            return Ok(self.get(name)?.and_then(|s| s.slice(interval)));
+        if interval.end().is_none() {
+            return Ok(self.get(name)?.map(|s| s.slice_range(range)));
         };
 
-        // 0-based [start, end)
-        let start = interval.start().map(|p| usize::from(p) - 1).unwrap_or(0);
-        let end = usize::from(end);
-
-        let chunk_index_start = start / self.chunk_size;
-        let chunk_index_end = (end - 1) / self.chunk_size;
+        let chunk_index_start = range.start / self.chunk_size;
+        let chunk_index_end = (range.end - 1) / self.chunk_size;
 
         let mut chunks = Vec::new();
 
@@ -121,12 +110,12 @@ where
             };
 
             let chunk_start = i * self.chunk_size;
-            let range_start = start.saturating_sub(chunk_start);
-            let range_end = (end - chunk_start).min(chunk.len());
+            let start = range.start.saturating_sub(chunk_start);
+            let end = range.end - chunk_start;
 
-            if let Some(subsequence) = chunk.slice_range(range_start..range_end)
-                && !subsequence.is_empty()
-            {
+            let subsequence = chunk.slice_range(start..end);
+
+            if !subsequence.is_empty() {
                 chunks.push(subsequence);
             }
 

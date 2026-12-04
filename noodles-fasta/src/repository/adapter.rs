@@ -2,7 +2,7 @@ use std::io;
 
 use noodles_core::region::Interval;
 
-use super::Sequence;
+use super::{Sequence, resolve_interval};
 
 /// A repository adapter.
 pub trait Adapter: Send + Sync {
@@ -11,10 +11,7 @@ pub trait Adapter: Send + Sync {
 
     /// Returns the subsequence with the given name and interval.
     fn get_interval(&self, name: &[u8], interval: Interval) -> io::Result<Option<Sequence>> {
-        let Some(sequence) = self.get(name)? else {
-            return Ok(None);
-        };
-
-        Ok(sequence.slice(interval))
+        let range = resolve_interval(interval)?;
+        Ok(self.get(name)?.map(|sequence| sequence.slice_range(range)))
     }
 }

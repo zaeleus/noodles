@@ -8,7 +8,7 @@ use noodles_core::region::Interval;
 
 pub use self::{adapter::Adapter, sequence::Sequence};
 
-use std::{fmt, io, sync::Arc};
+use std::{fmt, io, ops::Range, sync::Arc};
 
 /// A sequence repository.
 #[derive(Clone)]
@@ -47,6 +47,26 @@ impl fmt::Debug for Repository {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_tuple("Repository").finish_non_exhaustive()
     }
+}
+
+fn resolve_interval(interval: Interval) -> io::Result<Range<usize>> {
+    if let (Some(start), Some(end)) = (interval.start(), interval.end())
+        && start > end
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "invalid interval",
+        ));
+    }
+
+    let start = interval
+        .start()
+        .map(|position| usize::from(position) - 1)
+        .unwrap_or(0);
+
+    let end = interval.end().map(usize::from).unwrap_or(usize::MAX);
+
+    Ok(start..end)
 }
 
 #[cfg(test)]
