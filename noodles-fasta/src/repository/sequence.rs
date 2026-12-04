@@ -1,12 +1,14 @@
 use std::{
+    fmt,
     ops::{Index, Range},
     sync::Arc,
 };
 
+use bstr::ByteSlice;
 use noodles_core::{position::SequenceIndex, region::Interval};
 
 /// A shared, immutable repository sequence.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Default)]
 pub struct Sequence {
     buf: Arc<[u8]>,
     range: Range<usize>,
@@ -61,6 +63,14 @@ impl Sequence {
 impl AsRef<[u8]> for Sequence {
     fn as_ref(&self) -> &[u8] {
         &self.buf[self.range.clone()]
+    }
+}
+
+impl fmt::Debug for Sequence {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("Sequence")
+            .field(&self.as_ref().as_bstr())
+            .finish()
     }
 }
 
