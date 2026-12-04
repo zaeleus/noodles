@@ -32,12 +32,18 @@ impl Sequence {
     {
         let interval = interval.into();
 
+        if let (Some(start), Some(end)) = (interval.start(), interval.end())
+            && start > end
+        {
+            return None;
+        }
+
         let start = interval
             .start()
             .map(|position| usize::from(position) - 1)
             .unwrap_or(0);
 
-        let end = interval.end().map(usize::from).unwrap_or(self.len());
+        let end = interval.end().map(usize::from).unwrap_or(usize::MAX);
 
         self.slice_range(start..end)
     }
@@ -112,5 +118,38 @@ where
 impl PartialEq for Sequence {
     fn eq(&self, other: &Self) -> bool {
         self.as_ref() == other.as_ref()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use noodles_core::Position;
+
+    use super::*;
+
+    #[test]
+    fn test_slice() {
+        let sequence = Sequence::from(&b"ACGT"[..]);
+
+        assert_eq!(sequence.slice(..), Some(Sequence::from(&b"ACGT"[..])));
+
+        let start = const { Position::new(2).unwrap() };
+        let end = const { Position::new(3).unwrap() };
+        assert_eq!(
+            sequence.slice(start..=end),
+            Some(Sequence::from(&b"CG"[..]))
+        );
+        assert_eq!(sequence.slice(..=end), Some(Sequence::from(&b"ACG"[..])));
+        assert_eq!(sequence.slice(start..), Some(Sequence::from(&b"CGT"[..])));
+
+        let position = const { Position::new(8).unwrap() };
+        assert_eq!(
+            sequence.slice(..=position),
+            Some(Sequence::from(&b"ACGT"[..]))
+        );
+        assert_eq!(sequence.slice(position..), Some(Sequence::default()));
+        assert_eq!(sequence.slice(Position::MAX..), Some(Sequence::default()));
+
+        assert!(sequence.slice(end..=start).is_none());
     }
 }
