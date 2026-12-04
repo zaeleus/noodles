@@ -279,7 +279,7 @@ where
         }
 
         self.records[self.record_count].try_clone_from_alignment_record(
-            &self.context.reference_sequence_repository,
+            &mut self.context,
             header,
             record,
         )?;

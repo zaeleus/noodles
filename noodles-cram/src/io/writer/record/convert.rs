@@ -14,13 +14,14 @@ use noodles_sam::{
 use super::{Feature, Record};
 use crate::{
     container::compression_header::preservation_map::substitution_matrix::Base,
+    io::writer::Context,
     record::{Flags, MateFlags},
 };
 
 impl Record {
     pub fn try_clone_from_alignment_record(
         &mut self,
-        reference_sequence_repository: &fasta::Repository,
+        ctx: &mut Context,
         header: &sam::Header,
         record: &dyn sam::alignment::Record,
     ) -> io::Result<()> {
@@ -54,20 +55,11 @@ impl Record {
 
         self.alignment_span_delta =
             if let (Some(id), Some(start)) = (reference_sequence_id, alignment_start) {
-                let (reference_sequence_name, _) = header
-                    .reference_sequences()
-                    .get_index(id)
-                    .expect("missing reference sequence ID");
-
-                let reference_sequence = reference_sequence_repository
-                    .get(reference_sequence_name)?
-                    .ok_or_else(|| {
-                        io::Error::new(io::ErrorKind::NotFound, "missing reference sequence")
-                    })?;
+                let reference_sequence = ctx.get_reference_sequence(header, id)?;
 
                 cigar_to_features(
                     record.cigar().as_ref(),
-                    &reference_sequence,
+                    reference_sequence,
                     cram_flags,
                     start,
                     &self.sequence,
