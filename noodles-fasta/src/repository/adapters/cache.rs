@@ -92,6 +92,10 @@ where
     }
 
     fn get_interval(&self, name: &[u8], interval: Interval) -> io::Result<Option<Sequence>> {
+        if interval.start().is_none() && interval.end().is_none() {
+            return self.get(name);
+        };
+
         let range = resolve_interval(interval)?;
 
         let key = (name.to_vec(), None);
@@ -99,10 +103,6 @@ where
         if let Some(sequence) = self.lock()?.get(&key) {
             return Ok(Some(sequence.slice_range(range)));
         }
-
-        if interval.end().is_none() {
-            return Ok(self.get(name)?.map(|s| s.slice_range(range)));
-        };
 
         let chunk_size = self.chunk_size.get();
         let chunk_index_start = range.start / chunk_size;
@@ -398,6 +398,17 @@ mod tests {
             cache.get_interval(b"sq0", (start..).into())?,
             Some(Sequence::from(&b"GT"[..]))
         );
+
+        let lru = cache.lock()?;
+        assert_eq!(lru.entries.len(), 1);
+        assert!(lru.entries.contains_key(&(b"sq0".to_vec(), Some(0))));
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_get_interval_with_unbounded_interval() -> io::Result<()> {
+        let cache = build_cache(&[("sq0", b"ACGT")], 16, 4);
 
         assert_eq!(
             cache.get_interval(b"sq0", (..).into())?,
