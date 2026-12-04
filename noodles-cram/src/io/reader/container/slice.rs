@@ -444,7 +444,8 @@ impl ReferenceSequences<'_> {
             Self::Many(sequences) => {
                 sequences
                     .get(i)
-                    .map(|(_, sequence)| crate::record::ReferenceSequence::External {
+                    .map(|(_, sequence)| crate::record::ReferenceSequence {
+                        start: Position::MIN,
                         sequence: sequence.as_ref(),
                     })
             }
@@ -469,11 +470,12 @@ impl ReferenceSequence<'_> {
             Self::Embedded {
                 reference_start,
                 sequence,
-            } => crate::record::ReferenceSequence::Embedded {
-                reference_start: *reference_start,
+            } => crate::record::ReferenceSequence {
+                start: *reference_start,
                 sequence,
             },
-            Self::External { sequence } => crate::record::ReferenceSequence::External {
+            Self::External { sequence } => crate::record::ReferenceSequence {
+                start: Position::MIN,
                 sequence: sequence.as_ref(),
             },
         }

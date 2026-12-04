@@ -27,14 +27,9 @@ pub(crate) use self::{feature::Feature, flags::Flags, mate_flags::MateFlags};
 use crate::container::compression_header::preservation_map::SubstitutionMatrix;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum ReferenceSequence<'c> {
-    Embedded {
-        reference_start: Position,
-        sequence: &'c [u8],
-    },
-    External {
-        sequence: &'c [u8],
-    },
+pub(crate) struct ReferenceSequence<'c> {
+    pub(crate) start: Position,
+    pub(crate) sequence: &'c [u8],
 }
 
 /// A CRAM record.
@@ -165,18 +160,12 @@ impl sam::alignment::Record for Record<'_> {
             Box::new(Bases(self.sequence))
         } else {
             let (reference_sequence, alignment_start) = match self.reference_sequence.as_ref() {
-                Some(ReferenceSequence::Embedded {
-                    reference_start,
-                    sequence,
-                }) => {
+                Some(ReferenceSequence { start, sequence }) => {
                     let alignment_start = usize::from(self.alignment_start.unwrap());
-                    let offset = usize::from(*reference_start);
+                    let offset = usize::from(*start);
                     let offset_alignment_start =
                         Position::new(alignment_start - offset + 1).unwrap();
                     (Some(*sequence), offset_alignment_start)
-                }
-                Some(ReferenceSequence::External { sequence, .. }) => {
-                    (Some(*sequence), self.alignment_start.unwrap())
                 }
                 None => (None, Position::MIN),
             };
