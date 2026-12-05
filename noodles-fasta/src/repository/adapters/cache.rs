@@ -99,21 +99,8 @@ where
         let chunk_index_start = range.start / chunk_size;
         let chunk_index_end = (range.end - 1) / chunk_size;
 
-        if chunk_index_start == chunk_index_end {
-            let chunk = match self.get_full_or_chunk(name, chunk_index_start)? {
-                Some(Hit::Full(sequence)) => return Ok(Some(sequence.into_slice_range(range))),
-                Some(Hit::Chunk(chunk)) => chunk,
-                None => return Ok(None),
-            };
-
-            let chunk_start = chunk_index_start * chunk_size;
-            let start = range.start - chunk_start;
-            let end = range.end - chunk_start;
-
-            return Ok(Some(chunk.into_slice_range(start..end)));
-        }
-
-        let mut chunks = Vec::new();
+        let mut first = None;
+        let mut rest = Vec::new();
 
         for i in chunk_index_start..=chunk_index_end {
             let chunk = match self.get_full_or_chunk(name, i)? {
@@ -127,10 +114,14 @@ where
             let end = range.end - chunk_start;
 
             let len = chunk.len();
-            let subsequence = chunk.into_slice_range(start..end);
+            let sequence = chunk.into_slice_range(start..end);
 
-            if !subsequence.is_empty() {
-                chunks.push(subsequence);
+            if !sequence.is_empty() {
+                if first.is_none() {
+                    first = Some(sequence)
+                } else {
+                    rest.push(sequence);
+                }
             }
 
             if len < chunk_size {
@@ -138,20 +129,23 @@ where
             }
         }
 
-        match chunks.len() {
-            0 => Ok(Some(Sequence::default())),
-            1 => Ok(chunks.pop()),
-            _ => {
-                let len = chunks.iter().map(|sequence| sequence.len()).sum();
-                let mut buf = Vec::with_capacity(len);
+        let Some(first) = first else {
+            return Ok(Some(Sequence::default()));
+        };
 
-                for chunk in chunks {
-                    buf.extend(chunk.as_ref());
-                }
-
-                Ok(Some(Sequence::from(buf)))
-            }
+        if rest.is_empty() {
+            return Ok(Some(first));
         }
+
+        let len = first.len() + rest.iter().map(|sequence| sequence.len()).sum::<usize>();
+        let mut buf = Vec::with_capacity(len);
+        buf.extend(first.as_ref());
+
+        for chunk in rest {
+            buf.extend(chunk.as_ref());
+        }
+
+        Ok(Some(Sequence::from(buf)))
     }
 }
 
