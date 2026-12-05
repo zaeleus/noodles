@@ -154,6 +154,18 @@ struct Entry {
     last_used: u64,
 }
 
+impl Entry {
+    fn new(sequence: Sequence, counter: &mut u64) -> Self {
+        let last_used = *counter;
+        *counter += 1;
+
+        Self {
+            sequence,
+            last_used,
+        }
+    }
+}
+
 enum Entries {
     Full(Entry),
     Chunks(HashMap<usize, Entry>),
@@ -273,15 +285,9 @@ impl LruCache {
             }
         }
 
-        let last_used = self.counter;
-        self.counter += 1;
-
         self.size += len;
 
-        let entry = Entry {
-            sequence,
-            last_used,
-        };
+        let entry = Entry::new(sequence, &mut self.counter);
 
         match chunk_index {
             Some(i) => {
