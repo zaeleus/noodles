@@ -164,6 +164,11 @@ impl Entry {
             last_used,
         }
     }
+
+    fn touch(&mut self, counter: &mut u64) {
+        self.last_used = *counter;
+        *counter += 1;
+    }
 }
 
 enum Entries {
@@ -207,8 +212,7 @@ impl LruCache {
             return None;
         };
 
-        entry.last_used = self.counter;
-        self.counter += 1;
+        entry.touch(&mut self.counter);
 
         Some(entry.sequence.clone())
     }
@@ -216,14 +220,12 @@ impl LruCache {
     fn get_full_or_chunk(&mut self, name: &[u8], chunk_index: usize) -> Option<Hit> {
         match self.entries.get_mut(name)? {
             Entries::Full(entry) => {
-                entry.last_used = self.counter;
-                self.counter += 1;
+                entry.touch(&mut self.counter);
                 Some(Hit::Full(entry.sequence.clone()))
             }
             Entries::Chunks(chunks) => {
                 let entry = chunks.get_mut(&chunk_index)?;
-                entry.last_used = self.counter;
-                self.counter += 1;
+                entry.touch(&mut self.counter);
                 Some(Hit::Chunk(entry.sequence.clone()))
             }
         }
