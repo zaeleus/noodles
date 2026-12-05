@@ -147,8 +147,22 @@ struct Entry {
     last_used: u64,
 }
 
+enum Entries {
+    Full(Entry),
+    Chunks(HashMap<usize, Entry>),
+}
+
+impl Entries {
+    fn size(&self) -> usize {
+        match self {
+            Self::Full(entry) => entry.sequence.len(),
+            Self::Chunks(chunks) => chunks.values().map(|entry| entry.sequence.len()).sum(),
+        }
+    }
+}
+
 struct LruCache {
-    entries: HashMap<Vec<u8>, HashMap<Option<usize>, Entry>>,
+    entries: HashMap<Vec<u8>, Entries>,
     counter: u64,
     size: usize,
     max_size: usize,
@@ -165,65 +179,70 @@ impl LruCache {
     }
 
     fn get(&mut self, name: &[u8], chunk_index: Option<usize>) -> Option<Sequence> {
-        let Entry {
-            sequence,
-            last_used,
-        } = self.entries.get_mut(name)?.get_mut(&chunk_index)?;
+        let entry = match (self.entries.get_mut(name)?, chunk_index) {
+            (Entries::Full(entry), None) => entry,
+            (Entries::Chunks(chunks), Some(i)) => chunks.get_mut(&i)?,
+            _ => return None,
+        };
 
-        *last_used = self.counter;
+        entry.last_used = self.counter;
         self.counter += 1;
 
-        Some(sequence.clone())
+        Some(entry.sequence.clone())
     }
 
     fn insert(&mut self, name: &[u8], chunk_index: Option<usize>, sequence: Sequence) {
-        let len = sequence.as_ref().len();
+        let len = sequence.len();
 
         if len == 0 || len > self.max_size {
             return;
         }
 
-        if chunk_index.is_none() {
-            if let Some(entries) = self.entries.remove(name) {
-                self.size -= entries
-                    .values()
-                    .map(|entry| entry.sequence.as_ref().len())
-                    .sum::<usize>();
-            }
-        } else if let Some(entries) = self.entries.get_mut(name) {
-            if entries.contains_key(&None) {
-                return;
-            }
+        match chunk_index {
+            Some(i) => {
+                if let Some(entries) = self.entries.get_mut(name) {
+                    match entries {
+                        Entries::Full(_) => return,
+                        Entries::Chunks(chunks) => {
+                            if let Some(entry) = chunks.remove(&i) {
+                                self.size -= entry.sequence.len();
+                            }
 
-            if let Some(entry) = entries.remove(&chunk_index) {
-                self.size -= entry.sequence.as_ref().len();
+                            if chunks.is_empty() {
+                                self.entries.remove(name);
+                            }
+                        }
+                    }
+                }
             }
-
-            if entries.is_empty() {
-                self.entries.remove(name);
+            None => {
+                if let Some(entries) = self.entries.remove(name) {
+                    self.size -= entries.size();
+                }
             }
         }
 
         while !self.entries.is_empty() && self.size > self.max_size - len {
-            let Some((oldest_name, oldest_chunk_index)) = self
-                .entries
-                .iter()
-                .flat_map(|(name, entries)| {
-                    entries.iter().map(move |(&i, e)| (name, i, e.last_used))
-                })
-                .min_by_key(|(_, _, last_used)| *last_used)
-                .map(|(name, i, _)| (name.clone(), i))
-            else {
+            let Some((oldest_name, oldest_chunk_index)) = self.find_oldest() else {
                 break;
             };
 
-            if let Some(entries) = self.entries.get_mut(&oldest_name) {
-                if let Some(entry) = entries.remove(&oldest_chunk_index) {
-                    self.size -= entry.sequence.as_ref().len();
-                }
+            match oldest_chunk_index {
+                Some(i) => {
+                    if let Some(Entries::Chunks(chunks)) = self.entries.get_mut(&oldest_name) {
+                        if let Some(entry) = chunks.remove(&i) {
+                            self.size -= entry.sequence.len();
+                        }
 
-                if entries.is_empty() {
-                    self.entries.remove(&oldest_name);
+                        if chunks.is_empty() {
+                            self.entries.remove(&oldest_name);
+                        }
+                    }
+                }
+                None => {
+                    if let Some(entries) = self.entries.remove(&oldest_name) {
+                        self.size -= entries.size();
+                    }
                 }
             }
         }
@@ -238,12 +257,48 @@ impl LruCache {
             last_used,
         };
 
-        if let Some(entries) = self.entries.get_mut(name) {
-            entries.insert(chunk_index, entry);
-        } else {
-            self.entries
-                .insert(name.to_vec(), HashMap::from([(chunk_index, entry)]));
+        match chunk_index {
+            Some(i) => {
+                if let Some(Entries::Chunks(chunks)) = self.entries.get_mut(name) {
+                    chunks.insert(i, entry);
+                } else {
+                    self.entries
+                        .insert(name.to_vec(), Entries::Chunks(HashMap::from([(i, entry)])));
+                }
+            }
+            None => {
+                self.entries.insert(name.to_vec(), Entries::Full(entry));
+            }
         }
+    }
+
+    fn find_oldest(&self) -> Option<(Vec<u8>, Option<usize>)> {
+        let mut oldest: Option<(&[u8], Option<usize>, u64)> = None;
+
+        for (name, entries) in &self.entries {
+            match entries {
+                Entries::Full(entry) => {
+                    if oldest
+                        .map(|(_, _, last_used)| entry.last_used < last_used)
+                        .unwrap_or(true)
+                    {
+                        oldest = Some((name, None, entry.last_used));
+                    }
+                }
+                Entries::Chunks(chunks) => {
+                    for (&chunk_index, entry) in chunks {
+                        if oldest
+                            .map(|(_, _, last_used)| entry.last_used < last_used)
+                            .unwrap_or(true)
+                        {
+                            oldest = Some((name, Some(chunk_index), entry.last_used));
+                        }
+                    }
+                }
+            }
+        }
+
+        oldest.map(|(name, chunk_index, _)| (name.to_vec(), chunk_index))
     }
 }
 
@@ -275,13 +330,21 @@ mod tests {
     }
 
     fn lru_len(lru: &LruCache) -> usize {
-        lru.entries.values().map(|map| map.len()).sum()
+        lru.entries
+            .values()
+            .map(|entries| match entries {
+                Entries::Full(_) => 1,
+                Entries::Chunks(chunks) => chunks.len(),
+            })
+            .sum()
     }
 
     fn lru_contains_key(lru: &LruCache, name: &[u8], chunk_index: Option<usize>) -> bool {
-        lru.entries
-            .get(name)
-            .is_some_and(|entries| entries.contains_key(&chunk_index))
+        match (lru.entries.get(name), chunk_index) {
+            (Some(Entries::Full(_)), None) => true,
+            (Some(Entries::Chunks(chunks)), Some(i)) => chunks.contains_key(&i),
+            _ => false,
+        }
     }
 
     #[test]
