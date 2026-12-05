@@ -125,12 +125,20 @@ where
             }
         }
 
-        if chunks.len() == 1 {
-            return Ok(chunks.pop());
-        }
+        match chunks.len() {
+            0 => Ok(Some(Sequence::default())),
+            1 => Ok(chunks.pop()),
+            _ => {
+                let len = chunks.iter().map(|sequence| sequence.len()).sum();
+                let mut buf = Vec::with_capacity(len);
 
-        let buf: Vec<u8> = chunks.iter().flat_map(|c| c.as_ref()).copied().collect();
-        Ok(Some(Sequence::from(buf)))
+                for chunk in chunks {
+                    buf.extend(chunk.as_ref());
+                }
+
+                Ok(Some(Sequence::from(buf)))
+            }
+        }
     }
 }
 
