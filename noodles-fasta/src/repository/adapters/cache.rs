@@ -61,7 +61,7 @@ where
 
         if !sequence.is_empty() {
             self.lock()?
-                .insert(name, Some(chunk_index), sequence.clone());
+                .insert_chunk(name, chunk_index, sequence.clone());
         }
 
         Ok(Some(Hit::Chunk(sequence)))
@@ -82,7 +82,7 @@ where
         };
 
         if !sequence.is_empty() {
-            self.lock()?.insert(name, None, sequence.clone());
+            self.lock()?.insert_full(name, sequence.clone());
         }
 
         Ok(Some(sequence))
@@ -231,77 +231,77 @@ impl LruCache {
         }
     }
 
-    fn insert(&mut self, name: &[u8], chunk_index: Option<usize>, sequence: Sequence) {
+    fn insert_full(&mut self, name: &[u8], sequence: Sequence) {
         let len = sequence.len();
 
         if len == 0 || len > self.max_size {
             return;
         }
 
-        match chunk_index {
-            Some(i) => {
-                if let Some(entries) = self.entries.get_mut(name) {
-                    match entries {
-                        Entries::Full(_) => return,
-                        Entries::Chunks(chunks) => {
-                            if let Some(entry) = chunks.remove(&i) {
-                                self.size -= entry.sequence.len();
-                            }
+        self.remove(name);
+        self.evict_to_fit(len);
 
-                            if chunks.is_empty() {
-                                self.entries.remove(name);
-                            }
-                        }
-                    }
-                }
-            }
-            None => {
-                if let Some(entries) = self.entries.remove(name) {
-                    self.size -= entries.size();
-                }
-            }
+        let entry = Entry::new(sequence, &mut self.counter);
+        self.entries.insert(name.to_vec(), Entries::Full(entry));
+
+        self.size += len;
+    }
+
+    fn insert_chunk(&mut self, name: &[u8], chunk_index: usize, sequence: Sequence) {
+        let len = sequence.len();
+
+        if len == 0 || len > self.max_size {
+            return;
         }
 
+        if matches!(self.entries.get(name), Some(Entries::Full(_))) {
+            return;
+        }
+
+        self.remove_chunk(name, chunk_index);
+        self.evict_to_fit(len);
+
+        let entry = Entry::new(sequence, &mut self.counter);
+
+        if let Some(Entries::Chunks(chunks)) = self.entries.get_mut(name) {
+            chunks.insert(chunk_index, entry);
+        } else {
+            self.entries.insert(
+                name.to_vec(),
+                Entries::Chunks(HashMap::from([(chunk_index, entry)])),
+            );
+        }
+
+        self.size += len;
+    }
+
+    fn remove(&mut self, name: &[u8]) {
+        if let Some(entries) = self.entries.remove(name) {
+            self.size -= entries.size();
+        }
+    }
+
+    fn remove_chunk(&mut self, name: &[u8], chunk_index: usize) {
+        if let Some(Entries::Chunks(chunks)) = self.entries.get_mut(name) {
+            if let Some(entry) = chunks.remove(&chunk_index) {
+                self.size -= entry.sequence.len();
+            }
+
+            if chunks.is_empty() {
+                self.entries.remove(name);
+            }
+        }
+    }
+
+    fn evict_to_fit(&mut self, len: usize) {
         while !self.entries.is_empty() && self.size > self.max_size - len {
             let Some((oldest_name, oldest_chunk_index)) = self.find_oldest() else {
                 break;
             };
 
             match oldest_chunk_index {
-                Some(i) => {
-                    if let Some(Entries::Chunks(chunks)) = self.entries.get_mut(&oldest_name) {
-                        if let Some(entry) = chunks.remove(&i) {
-                            self.size -= entry.sequence.len();
-                        }
-
-                        if chunks.is_empty() {
-                            self.entries.remove(&oldest_name);
-                        }
-                    }
-                }
-                None => {
-                    if let Some(entries) = self.entries.remove(&oldest_name) {
-                        self.size -= entries.size();
-                    }
-                }
-            }
-        }
-
-        self.size += len;
-
-        let entry = Entry::new(sequence, &mut self.counter);
-
-        match chunk_index {
-            Some(i) => {
-                if let Some(Entries::Chunks(chunks)) = self.entries.get_mut(name) {
-                    chunks.insert(i, entry);
-                } else {
-                    self.entries
-                        .insert(name.to_vec(), Entries::Chunks(HashMap::from([(i, entry)])));
-                }
-            }
-            None => {
-                self.entries.insert(name.to_vec(), Entries::Full(entry));
+                Some(i) => self.remove_chunk(&oldest_name, i),
+                None => self.remove(&oldest_name),
             }
         }
     }
