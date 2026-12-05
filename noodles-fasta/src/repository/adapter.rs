@@ -12,6 +12,9 @@ pub trait Adapter: Send + Sync {
     /// Returns the subsequence with the given name and interval.
     fn get_interval(&self, name: &[u8], interval: Interval) -> io::Result<Option<Sequence>> {
         let range = resolve_interval(interval)?;
-        Ok(self.get(name)?.map(|sequence| sequence.slice_range(range)))
+
+        Ok(self
+            .get(name)?
+            .map(|sequence| sequence.into_slice_range(range)))
     }
 }

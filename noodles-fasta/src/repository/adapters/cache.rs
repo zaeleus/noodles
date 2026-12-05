@@ -101,7 +101,7 @@ where
 
         if chunk_index_start == chunk_index_end {
             let chunk = match self.get_full_or_chunk(name, chunk_index_start)? {
-                Some(Hit::Full(sequence)) => return Ok(Some(sequence.slice_range(range))),
+                Some(Hit::Full(sequence)) => return Ok(Some(sequence.into_slice_range(range))),
                 Some(Hit::Chunk(chunk)) => chunk,
                 None => return Ok(None),
             };
@@ -110,14 +110,14 @@ where
             let start = range.start - chunk_start;
             let end = range.end - chunk_start;
 
-            return Ok(Some(chunk.slice_range(start..end)));
+            return Ok(Some(chunk.into_slice_range(start..end)));
         }
 
         let mut chunks = Vec::new();
 
         for i in chunk_index_start..=chunk_index_end {
             let chunk = match self.get_full_or_chunk(name, i)? {
-                Some(Hit::Full(sequence)) => return Ok(Some(sequence.slice_range(range))),
+                Some(Hit::Full(sequence)) => return Ok(Some(sequence.into_slice_range(range))),
                 Some(Hit::Chunk(chunk)) => chunk,
                 None => return Ok(None),
             };
@@ -126,13 +126,14 @@ where
             let start = range.start.saturating_sub(chunk_start);
             let end = range.end - chunk_start;
 
-            let subsequence = chunk.slice_range(start..end);
+            let len = chunk.len();
+            let subsequence = chunk.into_slice_range(start..end);
 
             if !subsequence.is_empty() {
                 chunks.push(subsequence);
             }
 
-            if chunk.len() < chunk_size {
+            if len < chunk_size {
                 break;
             }
         }

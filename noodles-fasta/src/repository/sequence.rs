@@ -33,20 +33,17 @@ impl Sequence {
         I: Into<Interval>,
     {
         let range = resolve_interval(interval.into()).ok()?;
-        Some(self.slice_range(range))
+        Some(self.clone().into_slice_range(range))
     }
 
     // 0-based [start, end)
-    pub(crate) fn slice_range(&self, range: Range<usize>) -> Self {
+    pub(crate) fn into_slice_range(mut self, range: Range<usize>) -> Self {
         let len = self.len();
         let start = range.start.min(len);
         let end = range.end.min(len).max(start);
         let offset = self.range.start;
-
-        Self {
-            buf: Arc::clone(&self.buf),
-            range: (start + offset)..(end + offset),
-        }
+        self.range = (start + offset)..(end + offset);
+        self
     }
 }
 
