@@ -251,7 +251,7 @@ where
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn query(&mut self, index: &fai::Index, region: &Region) -> io::Result<Record> {
-        use self::sequence::read_sequence_limit;
+        use self::sequence::{read_sequence_limit, read_sequence_strided};
         use crate::record::{Definition, Sequence};
 
         let record = index
@@ -293,10 +293,26 @@ where
         let pos = record.query(interval)?;
         self.get_mut().seek(SeekFrom::Start(pos))?;
 
-        let mut raw_sequence = Vec::with_capacity(len);
-        read_sequence_limit(&mut self.inner, len, &mut raw_sequence)?;
+        let mut dst = Vec::with_capacity(len);
 
-        let sequence = Sequence::from(raw_sequence);
+        let line_base_count = usize::try_from(record.line_base_count().get()).ok();
+        let line_width = usize::try_from(record.line_width().get()).ok();
+
+        if let (Some(lbc), Some(lw)) = (line_base_count, line_width) {
+            read_sequence_strided(
+                &mut self.inner,
+                &mut self.buf,
+                start,
+                len,
+                lbc,
+                lw,
+                &mut dst,
+            )?;
+        } else {
+            read_sequence_limit(&mut self.inner, len, &mut dst)?;
+        }
+
+        let sequence = Sequence::from(dst);
 
         Ok(Record::new(definition, sequence))
     }

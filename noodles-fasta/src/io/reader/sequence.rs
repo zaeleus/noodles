@@ -257,6 +257,55 @@ fn read_sequence_limit_inner(
     (src.len(), false)
 }
 
+const MAX_BUF_SIZE: usize = 256 * 1024;
+
+pub(super) fn read_sequence_strided<R>(
+    reader: &mut R,
+    buf: &mut Vec<u8>,
+    start: usize,
+    len: usize,
+    line_base_count: usize,
+    line_width: usize,
+    dst: &mut Vec<u8>,
+) -> io::Result<usize>
+where
+    R: Read,
+{
+    if len == 0 {
+        return Ok(0);
+    }
+
+    let start_len = dst.len();
+    let buf_size = (MAX_BUF_SIZE / line_width) * line_width;
+
+    let mut offset = start % line_base_count;
+
+    let newline_count = (offset + len - 1) / line_base_count;
+    let newline_len = line_width - line_base_count;
+    let mut remaining = len + newline_count * newline_len;
+
+    while remaining > 0 {
+        let n = remaining.min(buf_size - offset);
+        let buf_end = offset + n;
+
+        if buf.len() < buf_end {
+            buf.resize(buf_end, 0);
+        }
+
+        reader.read_exact(&mut buf[offset..buf_end])?;
+
+        for line in buf[..buf_end].chunks(line_width) {
+            let end = line.len().min(line_base_count);
+            dst.extend(&line[offset..end]);
+            offset = 0;
+        }
+
+        remaining -= n;
+    }
+
+    Ok(dst.len() - start_len)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -314,6 +363,48 @@ mod tests {
         t(&mut buf, b"ACGT\n", 5, b"ACGT")?;
         t(&mut buf, b"ACGT\r\n>sq0\r\n", 5, b"ACGT")?;
         t(&mut buf, b"ACGT\r\nACGT\r\nAC\r\n", 5, b"ACGTA")?;
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_read_sequence_strided() -> io::Result<()> {
+        fn t(
+            dst: &mut Vec<u8>,
+            src: &[u8],
+            start: usize,
+            len: usize,
+            line_base_count: usize,
+            line_width: usize,
+            expected: &[u8],
+        ) -> io::Result<()> {
+            dst.clear();
+
+            let pos = (start / line_base_count) * line_width + (start % line_base_count);
+            let mut buf = Vec::new();
+
+            read_sequence_strided(
+                &mut &src[pos..],
+                &mut buf,
+                start,
+                len,
+                line_base_count,
+                line_width,
+                dst,
+            )?;
+
+            assert_eq!(dst, expected);
+
+            Ok(())
+        }
+
+        let mut buf = Vec::new();
+
+        t(&mut buf, b"ACGT\n", 0, 4, 4, 5, b"ACGT")?;
+        t(&mut buf, b"ACGT\n", 2, 2, 4, 5, b"GT")?;
+        t(&mut buf, b"ACGT\nACGT\nAC\n", 3, 6, 4, 5, b"TACGTA")?;
+
+        t(&mut buf, b"ACGT\r\nACGT\r\nAC\r\n", 3, 6, 4, 6, b"TACGTA")?;
 
         Ok(())
     }
