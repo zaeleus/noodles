@@ -12,7 +12,7 @@ use super::resolve_interval;
 /// A shared, immutable repository sequence.
 #[derive(Clone, Default)]
 pub struct Sequence {
-    buf: Arc<[u8]>,
+    buf: Arc<Vec<u8>>,
     range: Range<usize>,
 }
 
@@ -68,12 +68,7 @@ impl Eq for Sequence {}
 
 impl From<&[u8]> for Sequence {
     fn from(buf: &[u8]) -> Self {
-        let range = 0..buf.len();
-
-        Self {
-            buf: Arc::from(buf),
-            range,
-        }
+        Self::from(buf.to_vec())
     }
 }
 
@@ -82,7 +77,7 @@ impl From<Vec<u8>> for Sequence {
         let range = 0..buf.len();
 
         Self {
-            buf: Arc::from(buf),
+            buf: Arc::new(buf),
             range,
         }
     }
