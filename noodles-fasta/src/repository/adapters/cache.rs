@@ -12,8 +12,6 @@ use crate::repository::{Adapter, Sequence, resolve_interval};
 const DEFAULT_MAX_SIZE: usize = 256 * 1024 * 1024;
 const DEFAULT_CHUNK_SIZE: NonZero<usize> = NonZero::new(1024 * 1024).unwrap();
 
-type Key = (Vec<u8>, Option<usize>);
-
 /// A caching sequence adapter.
 pub struct Cache<A> {
     inner: A,
@@ -41,9 +39,7 @@ where
     }
 
     fn get_chunk(&self, name: &[u8], chunk_index: usize) -> io::Result<Option<Sequence>> {
-        let key = (name.to_vec(), Some(chunk_index));
-
-        if let Some(sequence) = self.lock()?.get(&key) {
+        if let Some(sequence) = self.lock()?.get(name, Some(chunk_index)) {
             return Ok(Some(sequence));
         }
 
@@ -64,7 +60,8 @@ where
         };
 
         if !sequence.is_empty() {
-            self.lock()?.insert(key, sequence.clone());
+            self.lock()?
+                .insert(name, Some(chunk_index), sequence.clone());
         }
 
         Ok(Some(sequence))
@@ -76,9 +73,7 @@ where
     A: Adapter,
 {
     fn get(&self, name: &[u8]) -> io::Result<Option<Sequence>> {
-        let key = (name.to_vec(), None);
-
-        if let Some(sequence) = self.lock()?.get(&key) {
+        if let Some(sequence) = self.lock()?.get(name, None) {
             return Ok(Some(sequence));
         }
 
@@ -87,7 +82,7 @@ where
         };
 
         if !sequence.is_empty() {
-            self.lock()?.insert(key, sequence.clone());
+            self.lock()?.insert(name, None, sequence.clone());
         }
 
         Ok(Some(sequence))
@@ -100,9 +95,7 @@ where
 
         let range = resolve_interval(interval)?;
 
-        let key = (name.to_vec(), None);
-
-        if let Some(sequence) = self.lock()?.get(&key) {
+        if let Some(sequence) = self.lock()?.get(name, None) {
             return Ok(Some(sequence.slice_range(range)));
         }
 
@@ -147,7 +140,7 @@ struct Entry {
 }
 
 struct LruCache {
-    entries: HashMap<Key, Entry>,
+    entries: HashMap<Vec<u8>, HashMap<Option<usize>, Entry>>,
     counter: u64,
     size: usize,
     max_size: usize,
@@ -163,11 +156,11 @@ impl LruCache {
         }
     }
 
-    fn get(&mut self, key: &Key) -> Option<Sequence> {
+    fn get(&mut self, name: &[u8], chunk_index: Option<usize>) -> Option<Sequence> {
         let Entry {
             sequence,
             last_used,
-        } = self.entries.get_mut(key)?;
+        } = self.entries.get_mut(name)?.get_mut(&chunk_index)?;
 
         *last_used = self.counter;
         self.counter += 1;
@@ -175,29 +168,55 @@ impl LruCache {
         Some(sequence.clone())
     }
 
-    fn insert(&mut self, key: Key, sequence: Sequence) {
-        if let Some(entry) = self.entries.remove(&key) {
-            self.size -= entry.sequence.as_ref().len();
-        }
-
+    fn insert(&mut self, name: &[u8], chunk_index: Option<usize>, sequence: Sequence) {
         let len = sequence.as_ref().len();
 
         if len == 0 || len > self.max_size {
             return;
         }
 
+        if chunk_index.is_none() {
+            if let Some(entries) = self.entries.remove(name) {
+                self.size -= entries
+                    .values()
+                    .map(|entry| entry.sequence.as_ref().len())
+                    .sum::<usize>();
+            }
+        } else if let Some(entries) = self.entries.get_mut(name) {
+            if entries.contains_key(&None) {
+                return;
+            }
+
+            if let Some(entry) = entries.remove(&chunk_index) {
+                self.size -= entry.sequence.as_ref().len();
+            }
+
+            if entries.is_empty() {
+                self.entries.remove(name);
+            }
+        }
+
         while !self.entries.is_empty() && self.size > self.max_size - len {
-            let Some(oldest_key) = self
+            let Some((oldest_name, oldest_chunk_index)) = self
                 .entries
                 .iter()
-                .min_by_key(|(_, entry)| entry.last_used)
-                .map(|(k, _)| k.clone())
+                .flat_map(|(name, entries)| {
+                    entries.iter().map(move |(&i, e)| (name, i, e.last_used))
+                })
+                .min_by_key(|(_, _, last_used)| *last_used)
+                .map(|(name, i, _)| (name.clone(), i))
             else {
                 break;
             };
 
-            if let Some(entry) = self.entries.remove(&oldest_key) {
-                self.size -= entry.sequence.as_ref().len();
+            if let Some(entries) = self.entries.get_mut(&oldest_name) {
+                if let Some(entry) = entries.remove(&oldest_chunk_index) {
+                    self.size -= entry.sequence.as_ref().len();
+                }
+
+                if entries.is_empty() {
+                    self.entries.remove(&oldest_name);
+                }
             }
         }
 
@@ -206,13 +225,17 @@ impl LruCache {
 
         self.size += len;
 
-        self.entries.insert(
-            key,
-            Entry {
-                sequence,
-                last_used,
-            },
-        );
+        let entry = Entry {
+            sequence,
+            last_used,
+        };
+
+        if let Some(entries) = self.entries.get_mut(name) {
+            entries.insert(chunk_index, entry);
+        } else {
+            self.entries
+                .insert(name.to_vec(), HashMap::from([(chunk_index, entry)]));
+        }
     }
 }
 
@@ -243,6 +266,16 @@ mod tests {
         }
     }
 
+    fn lru_len(lru: &LruCache) -> usize {
+        lru.entries.values().map(|map| map.len()).sum()
+    }
+
+    fn lru_contains_key(lru: &LruCache, name: &[u8], chunk_index: Option<usize>) -> bool {
+        lru.entries
+            .get(name)
+            .is_some_and(|entries| entries.contains_key(&chunk_index))
+    }
+
     #[test]
     fn test_get() -> io::Result<()> {
         let cache = build_cache(
@@ -260,9 +293,9 @@ mod tests {
         assert!(cache.get(b"sq3")?.is_none());
 
         let lru = cache.lock()?;
-        assert_eq!(lru.entries.len(), 2);
-        assert!(lru.entries.contains_key(&(b"sq0".to_vec(), None)));
-        assert!(lru.entries.contains_key(&(b"sq2".to_vec(), None)));
+        assert_eq!(lru_len(&lru), 2);
+        assert!(lru_contains_key(&lru, b"sq0", None));
+        assert!(lru_contains_key(&lru, b"sq2", None));
 
         Ok(())
     }
@@ -286,9 +319,27 @@ mod tests {
         );
 
         let lru = cache.lock()?;
-        assert_eq!(lru.entries.len(), 1);
-        assert!(lru.entries.contains_key(&(b"sq0".to_vec(), None)));
+        assert_eq!(lru_len(&lru), 1);
+        assert!(lru_contains_key(&lru, b"sq0", None));
         assert_eq!(lru.size, 4);
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_get_replaces_cached_chunks() -> io::Result<()> {
+        let cache = build_cache(&[("sq0", b"ACGTACGT")], 16, 4);
+
+        let start = const { Position::new(2).unwrap() };
+        let end = const { Position::new(3).unwrap() };
+        cache.get_interval(b"sq0", (start..=end).into())?;
+
+        assert_eq!(cache.get(b"sq0")?, Some(Sequence::from(&b"ACGTACGT"[..])));
+
+        let lru = cache.lock()?;
+        assert_eq!(lru_len(&lru), 1);
+        assert!(lru_contains_key(&lru, b"sq0", None));
+        assert_eq!(lru.size, 8);
 
         Ok(())
     }
@@ -317,9 +368,9 @@ mod tests {
         assert!(cache.get_interval(b"sq1", (..).into())?.is_none());
 
         let lru = cache.lock()?;
-        assert_eq!(lru.entries.len(), 2);
-        assert!(lru.entries.contains_key(&(b"sq0".to_vec(), Some(0))));
-        assert!(lru.entries.contains_key(&(b"sq0".to_vec(), Some(2))));
+        assert_eq!(lru_len(&lru), 2);
+        assert!(lru_contains_key(&lru, b"sq0", Some(0)));
+        assert!(lru_contains_key(&lru, b"sq0", Some(2)));
 
         Ok(())
     }
@@ -337,8 +388,8 @@ mod tests {
         );
 
         let lru = cache.lock()?;
-        assert_eq!(lru.entries.len(), 1);
-        assert!(lru.entries.contains_key(&(b"sq0".to_vec(), None)));
+        assert_eq!(lru_len(&lru), 1);
+        assert!(lru_contains_key(&lru, b"sq0", None));
 
         Ok(())
     }
@@ -362,8 +413,8 @@ mod tests {
         );
 
         let lru = cache.lock()?;
-        assert_eq!(lru.entries.len(), 1);
-        assert!(lru.entries.contains_key(&(b"sq0".to_vec(), Some(0))));
+        assert_eq!(lru_len(&lru), 1);
+        assert!(lru_contains_key(&lru, b"sq0", Some(0)));
 
         Ok(())
     }
@@ -380,9 +431,9 @@ mod tests {
         );
 
         let lru = cache.lock()?;
-        assert_eq!(lru.entries.len(), 2);
-        assert!(lru.entries.contains_key(&(b"sq0".to_vec(), Some(0))));
-        assert!(lru.entries.contains_key(&(b"sq0".to_vec(), Some(1))));
+        assert_eq!(lru_len(&lru), 2);
+        assert!(lru_contains_key(&lru, b"sq0", Some(0)));
+        assert!(lru_contains_key(&lru, b"sq0", Some(1)));
 
         Ok(())
     }
@@ -398,8 +449,8 @@ mod tests {
         );
 
         let lru = cache.lock()?;
-        assert_eq!(lru.entries.len(), 1);
-        assert!(lru.entries.contains_key(&(b"sq0".to_vec(), Some(0))));
+        assert_eq!(lru_len(&lru), 1);
+        assert!(lru_contains_key(&lru, b"sq0", Some(0)));
 
         Ok(())
     }
@@ -414,8 +465,8 @@ mod tests {
         );
 
         let lru = cache.lock()?;
-        assert_eq!(lru.entries.len(), 1);
-        assert!(lru.entries.contains_key(&(b"sq0".to_vec(), None)));
+        assert_eq!(lru_len(&lru), 1);
+        assert!(lru_contains_key(&lru, b"sq0", None));
 
         Ok(())
     }
@@ -449,8 +500,8 @@ mod tests {
         );
 
         let lru = cache.lock()?;
-        assert_eq!(lru.entries.len(), 1);
-        assert!(lru.entries.contains_key(&(b"sq0".to_vec(), Some(0))));
+        assert_eq!(lru_len(&lru), 1);
+        assert!(lru_contains_key(&lru, b"sq0", Some(0)));
 
         Ok(())
     }
