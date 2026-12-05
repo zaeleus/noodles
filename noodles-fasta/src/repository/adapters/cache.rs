@@ -38,9 +38,9 @@ where
             .map_err(|e| io::Error::other(e.to_string()))
     }
 
-    fn get_chunk(&self, name: &[u8], chunk_index: usize) -> io::Result<Option<Sequence>> {
-        if let Some(sequence) = self.lock()?.get(name, Some(chunk_index)) {
-            return Ok(Some(sequence));
+    fn get_full_or_chunk(&self, name: &[u8], chunk_index: usize) -> io::Result<Option<Hit>> {
+        if let Some(hit) = self.lock()?.get_full_or_chunk(name, chunk_index) {
+            return Ok(Some(hit));
         }
 
         let chunk_size = self.chunk_size.get();
@@ -64,7 +64,7 @@ where
                 .insert(name, Some(chunk_index), sequence.clone());
         }
 
-        Ok(Some(sequence))
+        Ok(Some(Hit::Chunk(sequence)))
     }
 }
 
@@ -73,7 +73,7 @@ where
     A: Adapter,
 {
     fn get(&self, name: &[u8]) -> io::Result<Option<Sequence>> {
-        if let Some(sequence) = self.lock()?.get(name, None) {
+        if let Some(sequence) = self.lock()?.get_full(name) {
             return Ok(Some(sequence));
         }
 
@@ -95,19 +95,31 @@ where
 
         let range = resolve_interval(interval)?;
 
-        if let Some(sequence) = self.lock()?.get(name, None) {
-            return Ok(Some(sequence.slice_range(range)));
-        }
-
         let chunk_size = self.chunk_size.get();
         let chunk_index_start = range.start / chunk_size;
         let chunk_index_end = (range.end - 1) / chunk_size;
 
+        if chunk_index_start == chunk_index_end {
+            let chunk = match self.get_full_or_chunk(name, chunk_index_start)? {
+                Some(Hit::Full(sequence)) => return Ok(Some(sequence.slice_range(range))),
+                Some(Hit::Chunk(chunk)) => chunk,
+                None => return Ok(None),
+            };
+
+            let chunk_start = chunk_index_start * chunk_size;
+            let start = range.start - chunk_start;
+            let end = range.end - chunk_start;
+
+            return Ok(Some(chunk.slice_range(start..end)));
+        }
+
         let mut chunks = Vec::new();
 
         for i in chunk_index_start..=chunk_index_end {
-            let Some(chunk) = self.get_chunk(name, i)? else {
-                return Ok(None);
+            let chunk = match self.get_full_or_chunk(name, i)? {
+                Some(Hit::Full(sequence)) => return Ok(Some(sequence.slice_range(range))),
+                Some(Hit::Chunk(chunk)) => chunk,
+                None => return Ok(None),
             };
 
             let chunk_start = i * chunk_size;
@@ -161,6 +173,11 @@ impl Entries {
     }
 }
 
+enum Hit {
+    Full(Sequence),
+    Chunk(Sequence),
+}
+
 struct LruCache {
     entries: HashMap<Vec<u8>, Entries>,
     counter: u64,
@@ -178,17 +195,31 @@ impl LruCache {
         }
     }
 
-    fn get(&mut self, name: &[u8], chunk_index: Option<usize>) -> Option<Sequence> {
-        let entry = match (self.entries.get_mut(name)?, chunk_index) {
-            (Entries::Full(entry), None) => entry,
-            (Entries::Chunks(chunks), Some(i)) => chunks.get_mut(&i)?,
-            _ => return None,
+    fn get_full(&mut self, name: &[u8]) -> Option<Sequence> {
+        let Entries::Full(entry) = self.entries.get_mut(name)? else {
+            return None;
         };
 
         entry.last_used = self.counter;
         self.counter += 1;
 
         Some(entry.sequence.clone())
+    }
+
+    fn get_full_or_chunk(&mut self, name: &[u8], chunk_index: usize) -> Option<Hit> {
+        match self.entries.get_mut(name)? {
+            Entries::Full(entry) => {
+                entry.last_used = self.counter;
+                self.counter += 1;
+                Some(Hit::Full(entry.sequence.clone()))
+            }
+            Entries::Chunks(chunks) => {
+                let entry = chunks.get_mut(&chunk_index)?;
+                entry.last_used = self.counter;
+                self.counter += 1;
+                Some(Hit::Chunk(entry.sequence.clone()))
+            }
+        }
     }
 
     fn insert(&mut self, name: &[u8], chunk_index: Option<usize>, sequence: Sequence) {
