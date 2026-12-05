@@ -91,7 +91,7 @@ where
     fn get_interval(&self, name: &[u8], interval: Interval) -> io::Result<Option<Sequence>> {
         if interval.start().is_none() && interval.end().is_none() {
             return self.get(name);
-        };
+        }
 
         let range = resolve_interval(interval)?;
 
