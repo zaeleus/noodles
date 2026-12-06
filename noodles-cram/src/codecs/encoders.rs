@@ -6,6 +6,7 @@ use crate::container::block::CompressionMethod;
 #[derive(Default)]
 pub(crate) struct Encoders {
     gzip: gzip::Encoder,
+    rans_4x8: rans_4x8::Encoder,
 }
 
 impl Encoders {
@@ -23,7 +24,9 @@ impl Encoders {
                 .map(|buf| (CompressionMethod::Bzip2, Cow::from(buf))),
             Encoder::Lzma(compression_level) => lzma::encode(*compression_level, src)
                 .map(|buf| (CompressionMethod::Lzma, Cow::from(buf))),
-            Encoder::Rans4x8(order) => rans_4x8::encode(*order, src)
+            Encoder::Rans4x8(order) => self
+                .rans_4x8
+                .encode(*order, src)
                 .map(|buf| (CompressionMethod::Rans4x8, Cow::from(buf))),
             Encoder::RansNx16(flags) => rans_nx16::encode(*flags, src)
                 .map(|buf| (CompressionMethod::RansNx16, Cow::from(buf))),

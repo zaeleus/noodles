@@ -9,20 +9,28 @@ use self::{header::write_header, symbol::Symbol};
 use super::{Order, STATE_COUNT};
 use crate::io::writer::num::write_u32_le;
 
-pub fn encode(order: Order, src: &[u8]) -> io::Result<Vec<u8>> {
-    let mut buf = Vec::new();
-    let mut dst = Vec::new();
+#[derive(Default)]
+pub(crate) struct Encoder {
+    buf: Vec<u8>,
+    dst: Vec<u8>,
+    tables: Option<order_1::Tables>,
+}
 
-    match order {
-        Order::Zero => order_0::encode(src, &mut buf, &mut dst)?,
-        Order::One if src.len() < STATE_COUNT => order_0::encode(src, &mut buf, &mut dst)?,
-        Order::One => {
-            let mut tables = order_1::Tables::new();
-            order_1::encode(src, &mut tables, &mut buf, &mut dst)?;
+impl Encoder {
+    pub(crate) fn encode(&mut self, order: Order, src: &[u8]) -> io::Result<&[u8]> {
+        match order {
+            Order::Zero => order_0::encode(src, &mut self.buf, &mut self.dst)?,
+            Order::One if src.len() < STATE_COUNT => {
+                order_0::encode(src, &mut self.buf, &mut self.dst)?
+            }
+            Order::One => {
+                let tables = self.tables.get_or_insert_with(order_1::Tables::new);
+                order_1::encode(src, tables, &mut self.buf, &mut self.dst)?;
+            }
         }
-    }
 
-    Ok(dst)
+        Ok(&self.dst)
+    }
 }
 
 fn write_states<W>(writer: &mut W, states: &[u32; STATE_COUNT]) -> io::Result<()>
@@ -77,8 +85,9 @@ mod tests {
 
     #[test]
     fn test_encode_with_order_0() -> io::Result<()> {
+        let mut encoder = Encoder::default();
         let data = b"noodles";
-        let actual = encode(Order::Zero, data)?;
+        let actual = encoder.encode(Order::Zero, data)?;
 
         let expected = [
             0x00, 0x25, 0x00, 0x00, 0x00, 0x07, 0x00, 0x00, 0x00, 0x64, 0x82, 0x49, 0x65, 0x00,
@@ -94,8 +103,9 @@ mod tests {
 
     #[test]
     fn test_encode_with_order_1() -> io::Result<()> {
+        let mut encoder = Encoder::default();
         let data = b"noodles";
-        let actual = encode(Order::One, data)?;
+        let actual = encoder.encode(Order::One, data)?;
 
         let expected = [
             0x01, 0x3b, 0x00, 0x00, 0x00, 0x07, 0x00, 0x00, 0x00, 0x00, 0x64, 0x83, 0xff, 0x6e,

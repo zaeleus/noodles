@@ -5,7 +5,7 @@ mod encode;
 mod order;
 
 pub use self::order::Order;
-pub(crate) use self::{decode::decode, encode::encode};
+pub(crate) use self::{decode::decode, encode::Encoder};
 
 // § 2.2 "rANS entropy encoding" (2025-04-07)
 const ALPHABET_SIZE: usize = 256; // b
@@ -24,10 +24,11 @@ mod tests {
     fn test_self() -> io::Result<()> {
         let src = b"noodles";
         let options = [Order::Zero, Order::One];
+        let mut encoder = Encoder::default();
 
         for order in options {
-            let compressed_data = encode(order, src)?;
-            let uncompressed_data = decode(&compressed_data)?;
+            let compressed_data = encoder.encode(order, src)?;
+            let uncompressed_data = decode(compressed_data)?;
             assert_eq!(uncompressed_data, src);
         }
 
