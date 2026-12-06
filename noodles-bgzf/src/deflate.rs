@@ -1,53 +1,8 @@
+mod decoder;
+
 use std::io;
 
-#[cfg(feature = "libdeflate")]
-pub(crate) struct Decoder(libdeflater::Decompressor);
-
-#[cfg(feature = "libdeflate")]
-impl Decoder {
-    pub(crate) fn new() -> Self {
-        Self(libdeflater::Decompressor::new())
-    }
-
-    pub(crate) fn decode(&mut self, src: &[u8], dst: &mut [u8]) -> io::Result<()> {
-        self.0
-            .deflate_decompress(src, dst)
-            .map(|_| ())
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
-    }
-}
-
-#[cfg(not(feature = "libdeflate"))]
-pub(crate) struct Decoder(zlib_rs::Inflate);
-
-#[cfg(not(feature = "libdeflate"))]
-impl Decoder {
-    pub(crate) fn new() -> Self {
-        const HAS_ZLIB_HEADER: bool = false;
-        const WINDOW_BITS: u8 = 15;
-
-        Self(zlib_rs::Inflate::new(HAS_ZLIB_HEADER, WINDOW_BITS))
-    }
-
-    pub(crate) fn decode(&mut self, src: &[u8], dst: &mut [u8]) -> io::Result<()> {
-        use zlib_rs::{InflateFlush, Status};
-
-        const HAS_ZLIB_HEADER: bool = false;
-
-        self.0.reset(HAS_ZLIB_HEADER);
-
-        let status = self
-            .0
-            .decompress(src, dst, InflateFlush::Finish)
-            .map_err(|_| io::Error::from(io::ErrorKind::InvalidData))?;
-
-        if status == Status::StreamEnd {
-            Ok(())
-        } else {
-            Err(io::Error::from(io::ErrorKind::InvalidData))
-        }
-    }
-}
+pub(crate) use self::decoder::Decoder;
 
 #[cfg(feature = "libdeflate")]
 pub(crate) struct Encoder(libdeflater::Compressor);
