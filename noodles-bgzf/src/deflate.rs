@@ -1,102 +1,13 @@
 mod decoder;
+mod encoder;
 
-use std::io;
-
-pub(crate) use self::decoder::Decoder;
-
-#[cfg(feature = "libdeflate")]
-pub(crate) struct Encoder(libdeflater::Compressor);
+pub(crate) use self::{decoder::Decoder, encoder::Encoder};
 
 #[cfg(feature = "libdeflate")]
-impl Encoder {
-    pub(crate) fn new(compression_level: libdeflater::CompressionLvl) -> Self {
-        Self(libdeflater::Compressor::new(compression_level))
-    }
-
-    pub(crate) fn encode(&mut self, src: &[u8], dst: &mut Vec<u8>) -> io::Result<u32> {
-        let max_len = self.0.deflate_compress_bound(src.len());
-        dst.resize(max_len, 0);
-
-        let len = self
-            .0
-            .deflate_compress(src, dst)
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
-
-        dst.truncate(len);
-
-        Ok(crc32(src))
-    }
-}
+pub(crate) use self::encoder::libdeflate::crc32;
 
 #[cfg(not(feature = "libdeflate"))]
-pub(crate) struct Encoder(zlib_rs::Deflate);
-
-#[cfg(not(feature = "libdeflate"))]
-impl Encoder {
-    pub(crate) fn new(compression_level: i32) -> Self {
-        const HAS_ZLIB_HEADER: bool = false;
-        const WINDOW_BITS: u8 = 15;
-
-        Self(zlib_rs::Deflate::new(
-            compression_level,
-            HAS_ZLIB_HEADER,
-            WINDOW_BITS,
-        ))
-    }
-
-    pub(crate) fn encode(&mut self, src: &[u8], dst: &mut Vec<u8>) -> io::Result<u32> {
-        use zlib_rs::{Deflate, compress_bound};
-
-        use crate::io::writer::{COMPRESSION_LEVEL_0_OVERHEAD, MAX_BUF_SIZE};
-
-        const COMPRESSION_LEVEL_0: i32 = 0;
-        const HAS_ZLIB_HEADER: bool = false;
-        const WINDOW_BITS: u8 = 15;
-        const MAX_COMPRESSED_SIZE: usize = MAX_BUF_SIZE + COMPRESSION_LEVEL_0_OVERHEAD;
-
-        let max_len = compress_bound(src.len());
-        dst.resize(max_len, 0);
-
-        self.0.reset();
-        let mut compressed_size = compress(&mut self.0, src, dst)?;
-
-        if compressed_size > MAX_COMPRESSED_SIZE {
-            let mut encoder = Deflate::new(COMPRESSION_LEVEL_0, HAS_ZLIB_HEADER, WINDOW_BITS);
-            compressed_size = compress(&mut encoder, src, dst)?;
-        }
-
-        dst.truncate(compressed_size);
-
-        Ok(crc32(src))
-    }
-}
-
-#[cfg(not(feature = "libdeflate"))]
-fn compress(encoder: &mut zlib_rs::Deflate, src: &[u8], dst: &mut [u8]) -> io::Result<usize> {
-    use zlib_rs::{DeflateFlush, Status};
-
-    let status = encoder
-        .compress(src, dst, DeflateFlush::Finish)
-        .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
-
-    if status == Status::StreamEnd {
-        Ok(encoder.total_out() as usize)
-    } else {
-        Err(io::Error::from(io::ErrorKind::InvalidInput))
-    }
-}
-
-#[cfg(not(feature = "libdeflate"))]
-pub(crate) fn crc32(src: &[u8]) -> u32 {
-    crc32fast::hash(src)
-}
-
-#[cfg(feature = "libdeflate")]
-pub(crate) fn crc32(src: &[u8]) -> u32 {
-    let mut crc = libdeflater::Crc::new();
-    crc.update(src);
-    crc.sum()
-}
+pub(crate) use self::encoder::zlib_rs::crc32;
 
 #[cfg(test)]
 mod tests {
