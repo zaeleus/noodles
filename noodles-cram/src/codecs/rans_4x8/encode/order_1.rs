@@ -47,7 +47,7 @@ impl Tables {
     }
 }
 
-pub fn encode(src: &[u8], tables: &mut Tables) -> io::Result<Vec<u8>> {
+pub fn encode(src: &[u8], tables: &mut Tables, dst: &mut Vec<u8>) -> io::Result<()> {
     // § 2.2.1 "rANS entropy encoding: Interleaving" (2023-03-15): "We do not permit Order-1
     // encoding of data streams smaller than 4 bytes."
     if src.len() < STATE_COUNT {
@@ -64,9 +64,10 @@ pub fn encode(src: &[u8], tables: &mut Tables) -> io::Result<Vec<u8>> {
 
     build_raw_frequencies(src, alphabet, raw_frequencies);
 
-    let mut dst = vec![0; header::SIZE];
+    dst.clear();
+    dst.resize(header::SIZE, 0);
 
-    write_frequencies(&mut dst, &tables.alphabet, &tables.raw_frequencies, symbols)?;
+    write_frequencies(dst, &tables.alphabet, &tables.raw_frequencies, symbols)?;
 
     let mut buf = Vec::new();
     let mut states = [LOWER_BOUND; STATE_COUNT];
@@ -122,7 +123,7 @@ pub fn encode(src: &[u8], tables: &mut Tables) -> io::Result<Vec<u8>> {
         *state = sym.step(*state);
     }
 
-    write_states(&mut dst, &states)?;
+    write_states(dst, &states)?;
     dst.extend(buf[..len].iter().rev());
 
     let compressed_size = dst[header::SIZE..].len();
@@ -130,7 +131,7 @@ pub fn encode(src: &[u8], tables: &mut Tables) -> io::Result<Vec<u8>> {
     let header_dst = dst.first_chunk_mut().unwrap();
     write_header(header_dst, Order::One, compressed_size, src.len())?;
 
-    Ok(dst)
+    Ok(())
 }
 
 fn write_frequencies<W>(

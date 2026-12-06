@@ -15,7 +15,9 @@ pub fn encode(order: Order, src: &[u8]) -> io::Result<Vec<u8>> {
         Order::One if src.len() < STATE_COUNT => order_0::encode(src),
         Order::One => {
             let mut tables = order_1::Tables::new();
-            order_1::encode(src, &mut tables)
+            let mut dst = Vec::new();
+            order_1::encode(src, &mut tables, &mut dst)?;
+            Ok(dst)
         }
     }
 }
