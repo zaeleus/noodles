@@ -4,7 +4,6 @@
 
 use std::env;
 
-use futures::TryStreamExt;
 use noodles_vcf as vcf;
 use tokio::{fs::File, io::BufReader};
 
@@ -19,10 +18,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     reader.read_header().await?;
 
-    let mut records = reader.records();
+    let mut record = vcf::Record::default();
     let mut n = 0;
 
-    while records.try_next().await?.is_some() {
+    while reader.read_record(&mut record).await? != 0 {
         n += 1;
     }
 

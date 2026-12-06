@@ -10,7 +10,7 @@ use std::env;
 use noodles_vcf as vcf;
 use tokio::{
     fs::File,
-    io::{self, BufReader},
+    io::{self, BufReader, BufWriter},
 };
 
 #[tokio::main]
@@ -24,7 +24,9 @@ async fn main() -> io::Result<()> {
 
     let header = reader.read_header().await?;
 
-    let mut writer = vcf::r#async::io::Writer::new(io::stdout());
+    let stdout = io::stdout();
+    let mut writer = vcf::r#async::io::Writer::new(BufWriter::new(stdout));
+
     writer.write_header(&header).await?;
 
     writer.shutdown().await?;

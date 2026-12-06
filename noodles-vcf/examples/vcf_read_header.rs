@@ -8,7 +8,7 @@
 use std::{
     env,
     fs::File,
-    io::{self, BufReader},
+    io::{self, BufReader, BufWriter},
 };
 
 use noodles_vcf as vcf;
@@ -23,7 +23,8 @@ fn main() -> io::Result<()> {
     let header = reader.read_header()?;
 
     let stdout = io::stdout().lock();
-    let mut writer = vcf::io::Writer::new(stdout);
+    let mut writer = vcf::io::Writer::new(BufWriter::new(stdout));
+
     writer.write_header(&header)?;
 
     Ok(())

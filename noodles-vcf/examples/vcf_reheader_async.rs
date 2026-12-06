@@ -6,11 +6,10 @@
 
 use std::env;
 
-use futures::TryStreamExt;
 use noodles_vcf as vcf;
 use tokio::{
     fs::File,
-    io::{self, BufReader},
+    io::{self, BufReader, BufWriter},
 };
 
 fn add_comment(header: &mut vcf::Header) -> Result<(), Box<dyn std::error::Error>> {
@@ -36,12 +35,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut header = reader.read_header().await?;
     add_comment(&mut header)?;
 
-    let mut writer = vcf::r#async::io::Writer::new(io::stdout());
+    let stdout = io::stdout();
+    let mut writer = vcf::r#async::io::Writer::new(BufWriter::new(stdout));
+
     writer.write_header(&header).await?;
 
-    let mut records = reader.records();
+    let mut record = vcf::Record::default();
 
-    while let Some(record) = records.try_next().await? {
+    while reader.read_record(&mut record).await? != 0 {
         writer.write_record(&header, &record).await?;
     }
 

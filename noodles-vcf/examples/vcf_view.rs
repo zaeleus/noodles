@@ -24,8 +24,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     writer.write_header(&header)?;
 
-    for result in reader.records() {
-        let record = result?;
+    let mut record = vcf::Record::default();
+
+    while reader.read_record(&mut record)? != 0 {
         writer.write_record(&header, &record)?;
     }
 

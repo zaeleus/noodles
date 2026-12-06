@@ -17,7 +17,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = env::args().skip(1);
 
     let src = args.next().expect("missing src");
-    let raw_region = args.next().expect("missing region");
+    let region = args.next().map(|s| s.parse()).expect("missing region")?;
 
     let mut reader = File::open(&src)
         .map(bgzf::io::Reader::new)
@@ -26,14 +26,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let header = reader.read_header()?;
 
     let index = vcf::fs::read_associated_index(&src)?;
-    let region = raw_region.parse()?;
-    let query = reader.query(&header, &index, &region)?;
+    let mut query = reader.query(&header, &index, &region)?;
 
     let stdout = io::stdout().lock();
     let mut writer = vcf::io::Writer::new(BufWriter::new(stdout));
 
-    for result in query.records() {
-        let record = result?;
+    let mut record = vcf::Record::default();
+
+    while query.read_record(&mut record)? != 0 {
         writer.write_variant_record(&header, &record)?;
     }
 

@@ -15,10 +15,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     reader.read_header()?;
 
+    let mut record = vcf::Record::default();
     let mut n = 0;
 
-    for result in reader.records() {
-        let _ = result?;
+    while reader.read_record(&mut record)? != 0 {
         n += 1;
     }
 

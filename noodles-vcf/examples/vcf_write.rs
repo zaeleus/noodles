@@ -2,7 +2,7 @@
 //!
 //! Verify the output by piping to `bcftools view --no-version`.
 
-use std::io;
+use std::io::{self, BufWriter};
 
 use noodles_core::Position;
 use noodles_vcf::{
@@ -13,7 +13,7 @@ use noodles_vcf::{
 
 fn main() -> io::Result<()> {
     let stdout = io::stdout().lock();
-    let mut writer = vcf::io::Writer::new(stdout);
+    let mut writer = vcf::io::Writer::new(BufWriter::new(stdout));
 
     let header = vcf::Header::builder()
         .add_contig("sq0", Map::<Contig>::new())

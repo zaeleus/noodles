@@ -6,10 +6,12 @@
 
 use std::env;
 
-use futures::TryStreamExt;
 use noodles_bgzf as bgzf;
 use noodles_vcf as vcf;
-use tokio::{fs::File, io};
+use tokio::{
+    fs::File,
+    io::{self, BufWriter},
+};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -26,11 +28,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let header = reader.read_header().await?;
 
     let index = vcf::r#async::fs::read_associated_index(&src).await?;
-    let mut query = reader.query(&header, &index, &region)?.records();
+    let mut query = reader.query(&header, &index, &region)?;
 
-    let mut writer = vcf::r#async::io::Writer::new(io::stdout());
+    let stdout = io::stdout();
+    let mut writer = vcf::r#async::io::Writer::new(BufWriter::new(stdout));
 
-    while let Some(record) = query.try_next().await? {
+    let mut record = vcf::Record::default();
+
+    while query.read_record(&mut record).await? != 0 {
         writer.write_variant_record(&header, &record).await?;
     }
 

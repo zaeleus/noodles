@@ -9,11 +9,12 @@ use noodles_vcf::{
     self as vcf,
     header::record::value::{Map, map::Contig},
 };
-use tokio::io;
+use tokio::io::{self, BufWriter};
 
 #[tokio::main]
 async fn main() -> io::Result<()> {
-    let mut writer = vcf::r#async::io::Writer::new(io::stdout());
+    let stdout = io::stdout();
+    let mut writer = vcf::r#async::io::Writer::new(BufWriter::new(stdout));
 
     let header = vcf::Header::builder()
         .add_contig("sq0", Map::<Contig>::new())
