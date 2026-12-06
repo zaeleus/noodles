@@ -13,7 +13,10 @@ pub fn encode(order: Order, src: &[u8]) -> io::Result<Vec<u8>> {
     match order {
         Order::Zero => order_0::encode(src),
         Order::One if src.len() < STATE_COUNT => order_0::encode(src),
-        Order::One => order_1::encode(src),
+        Order::One => {
+            let mut tables = order_1::Tables::new();
+            order_1::encode(src, &mut tables)
+        }
     }
 }
 

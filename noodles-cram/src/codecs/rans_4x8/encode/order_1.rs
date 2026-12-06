@@ -15,17 +15,58 @@ type Alphabet = [bool; ALPHABET_SIZE];
 type RawFrequencies = Box<[[u32; ALPHABET_SIZE]; ALPHABET_SIZE]>;
 type Symbols = Box<[[Symbol; ALPHABET_SIZE]; ALPHABET_SIZE]>;
 
-pub fn encode(src: &[u8]) -> io::Result<Vec<u8>> {
+pub(super) struct Tables {
+    alphabet: Alphabet,
+    raw_frequencies: RawFrequencies,
+    symbols: Symbols,
+}
+
+impl Tables {
+    pub(super) fn new() -> Self {
+        Self {
+            alphabet: [false; ALPHABET_SIZE],
+            raw_frequencies: vec![[0; ALPHABET_SIZE]; ALPHABET_SIZE]
+                .into_boxed_slice()
+                .try_into()
+                .unwrap(),
+            symbols: vec![[Symbol::default(); ALPHABET_SIZE]; ALPHABET_SIZE]
+                .into_boxed_slice()
+                .try_into()
+                .ok()
+                .unwrap(),
+        }
+    }
+
+    fn clear(&mut self) {
+        for (a, f) in self.alphabet.iter_mut().zip(&mut self.raw_frequencies) {
+            if *a {
+                f.fill(0);
+                *a = false;
+            }
+        }
+    }
+}
+
+pub fn encode(src: &[u8], tables: &mut Tables) -> io::Result<Vec<u8>> {
     // § 2.2.1 "rANS entropy encoding: Interleaving" (2023-03-15): "We do not permit Order-1
     // encoding of data streams smaller than 4 bytes."
     if src.len() < STATE_COUNT {
         return Err(io::Error::from(io::ErrorKind::InvalidInput));
     }
 
-    let (alphabet, raw_frequencies) = build_raw_frequencies(src);
+    tables.clear();
+
+    let Tables {
+        alphabet,
+        raw_frequencies,
+        symbols,
+    } = tables;
+
+    build_raw_frequencies(src, alphabet, raw_frequencies);
 
     let mut dst = vec![0; header::SIZE];
-    let symbols = write_frequencies(&mut dst, &alphabet, &raw_frequencies)?;
+
+    write_frequencies(&mut dst, &tables.alphabet, &tables.raw_frequencies, symbols)?;
 
     let mut buf = Vec::new();
     let mut states = [LOWER_BOUND; STATE_COUNT];
@@ -96,16 +137,11 @@ fn write_frequencies<W>(
     writer: &mut W,
     alphabet: &Alphabet,
     raw_frequencies: &RawFrequencies,
-) -> io::Result<Symbols>
+    symbols: &mut Symbols,
+) -> io::Result<()>
 where
     W: Write,
 {
-    let mut symbols: Symbols = vec![[Symbol::default(); ALPHABET_SIZE]; ALPHABET_SIZE]
-        .into_boxed_slice()
-        .try_into()
-        .ok()
-        .unwrap();
-
     let mut iter = alphabet.iter().zip(raw_frequencies).enumerate();
     let mut prev_sym = None;
 
@@ -145,7 +181,7 @@ where
 
     write_u8(writer, NUL)?;
 
-    Ok(symbols)
+    Ok(())
 }
 
 fn write_context_frequencies<W>(
@@ -162,14 +198,8 @@ where
     Ok(())
 }
 
-fn build_raw_frequencies(src: &[u8]) -> (Alphabet, RawFrequencies) {
-    let mut alphabet = [false; ALPHABET_SIZE];
+fn build_raw_frequencies(src: &[u8], alphabet: &mut Alphabet, frequencies: &mut RawFrequencies) {
     alphabet[usize::from(NUL)] = true;
-
-    let mut frequencies: RawFrequencies = vec![[0; ALPHABET_SIZE]; ALPHABET_SIZE]
-        .into_boxed_slice()
-        .try_into()
-        .unwrap();
 
     // § 2.1.2 "Frequency table: Order-1 encoding": "We use the ASCII value (`\0`) as the starting
     // context for each interleaved rANS state..."
@@ -191,8 +221,6 @@ fn build_raw_frequencies(src: &[u8]) -> (Alphabet, RawFrequencies) {
             i = j;
         }
     }
-
-    (alphabet, frequencies)
 }
 
 fn split_chunks(buf: &[u8]) -> [&[u8]; 5] {
@@ -218,10 +246,17 @@ mod tests {
         // § 2.1.2 "Frequency table: Order-1 encoding" (563e8ab 2025-04-07)
         let src = b"abracadabraabracadabraabracadabraabracadabrad";
 
-        let (alphabet, raw_frequencies) = build_raw_frequencies(src);
+        let mut tables = Tables::new();
+        build_raw_frequencies(src, &mut tables.alphabet, &mut tables.raw_frequencies);
 
         let mut dst = Vec::new();
-        write_frequencies(&mut dst, &alphabet, &raw_frequencies)?;
+
+        write_frequencies(
+            &mut dst,
+            &tables.alphabet,
+            &tables.raw_frequencies,
+            &mut tables.symbols,
+        )?;
 
         let expected = [
             0x00, // symbols[0] = '\0' {
@@ -286,9 +321,12 @@ mod tests {
         expected_frequencies[usize::from(b'd')][usize::from(b'a')] = 4;
         expected_frequencies[usize::from(b'r')][usize::from(b'a')] = 8;
 
-        let (actual_alphabet, actual_frequencies) = build_raw_frequencies(src);
-        assert_eq!(actual_alphabet, expected_alphabet);
-        assert_eq!(&actual_frequencies[..], &expected_frequencies[..]);
+        let mut tables = Tables::new();
+
+        tables.clear();
+        build_raw_frequencies(src, &mut tables.alphabet, &mut tables.raw_frequencies);
+        assert_eq!(tables.alphabet, expected_alphabet);
+        assert_eq!(&tables.raw_frequencies[..], &expected_frequencies[..]);
 
         let src = b"noodles";
 
@@ -311,9 +349,10 @@ mod tests {
         expected_frequencies[usize::from(b'o')][usize::from(b'd')] = 1;
         expected_frequencies[usize::from(b'o')][usize::from(b'o')] = 1;
 
-        let (actual_alphabet, actual_frequencies) = build_raw_frequencies(src);
-        assert_eq!(actual_alphabet, expected_alphabet);
-        assert_eq!(&actual_frequencies[..], &expected_frequencies[..]);
+        tables.clear();
+        build_raw_frequencies(src, &mut tables.alphabet, &mut tables.raw_frequencies);
+        assert_eq!(tables.alphabet, expected_alphabet);
+        assert_eq!(&tables.raw_frequencies[..], &expected_frequencies[..]);
     }
 
     #[test]
