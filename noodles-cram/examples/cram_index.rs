@@ -15,7 +15,6 @@ fn main() -> io::Result<()> {
 
     let stdout = io::stdout().lock();
     let mut writer = crai::io::Writer::new(stdout);
-
     writer.write_index(&index)?;
 
     Ok(())

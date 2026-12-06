@@ -10,7 +10,7 @@ use noodles_cram as cram;
 use noodles_sam as sam;
 use tokio::{
     fs::File,
-    io::{self, AsyncWriteExt},
+    io::{self, AsyncWriteExt, BufWriter},
 };
 
 #[tokio::main]
@@ -20,7 +20,9 @@ async fn main() -> io::Result<()> {
     let mut reader = File::open(src).await.map(cram::r#async::io::Reader::new)?;
     let header = reader.read_header().await?;
 
-    let mut writer = sam::r#async::io::Writer::new(io::stdout());
+    let stdout = io::stdout();
+    let mut writer = sam::r#async::io::Writer::new(BufWriter::new(stdout));
+
     writer.write_header(&header).await?;
 
     writer.get_mut().shutdown().await?;
