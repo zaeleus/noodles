@@ -18,7 +18,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     header.add_comment("a comment added by noodles-bam");
 
-    let mut writer = bam::r#async::io::Writer::new(io::stdout());
+    let stdout = io::stdout();
+    let mut writer = bam::r#async::io::Writer::new(stdout);
+
     writer.write_header(&header).await?;
 
     io::copy(reader.get_mut(), writer.get_mut()).await?;

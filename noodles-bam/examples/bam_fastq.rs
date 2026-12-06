@@ -24,9 +24,9 @@ fn main() -> io::Result<()> {
     let stdout = io::stdout().lock();
     let mut writer = BufWriter::new(stdout);
 
-    for result in reader.records() {
-        let record = result?;
+    let mut record = bam::Record::default();
 
+    while reader.read_record(&mut record)? != 0 {
         let flags = record.flags();
 
         if flags.is_segmented() {

@@ -2,7 +2,11 @@
 //!
 //! The result is similar to the output of `samtools cat --no-PG <srcs...>`.
 
-use std::{env, fs::File, io};
+use std::{
+    env,
+    fs::File,
+    io::{self, BufWriter},
+};
 
 use noodles_bam as bam;
 
@@ -15,7 +19,7 @@ fn main() -> io::Result<()> {
         .and_then(|mut reader| reader.read_header())?;
 
     let stdout = io::stdout().lock();
-    let mut writer = bam::io::Writer::new(stdout);
+    let mut writer = bam::io::Writer::new(BufWriter::new(stdout));
 
     writer.write_header(&header)?;
 

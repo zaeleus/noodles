@@ -74,9 +74,9 @@ fn main() -> io::Result<()> {
     let mut writers = build_writers(header.read_groups())?;
     write_headers(&mut writers, &header)?;
 
-    for result in reader.records() {
-        let record = result?;
+    let mut record = bam::Record::default();
 
+    while reader.read_record(&mut record)? != 0 {
         if let Some(read_group) = get_read_group(&record.data()).transpose()? {
             let writer = writers.get_mut(read_group).ok_or_else(|| {
                 io::Error::new(

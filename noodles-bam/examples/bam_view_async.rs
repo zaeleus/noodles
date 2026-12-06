@@ -4,12 +4,11 @@
 
 use std::env;
 
-use futures::TryStreamExt;
 use noodles_bam as bam;
 use noodles_sam as sam;
 use tokio::{
     fs::File,
-    io::{self, AsyncWriteExt},
+    io::{self, AsyncWriteExt, BufWriter},
 };
 
 #[tokio::main]
@@ -19,11 +18,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut reader = File::open(src).await.map(bam::r#async::io::Reader::new)?;
     let header = reader.read_header().await?;
 
-    let mut records = reader.record_bufs(&header);
+    let stdout = io::stdout();
+    let mut writer = sam::r#async::io::Writer::new(BufWriter::new(stdout));
 
-    let mut writer = sam::r#async::io::Writer::new(io::stdout());
+    let mut record = bam::Record::default();
 
-    while let Some(record) = records.try_next().await? {
+    while reader.read_record(&mut record).await? != 0 {
         writer.write_alignment_record(&header, &record).await?;
     }
 

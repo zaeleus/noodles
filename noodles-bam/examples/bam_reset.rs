@@ -21,8 +21,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut reader = File::open(src).map(bam::io::Reader::new)?;
     let header = reader.read_header()?;
 
-    let stdout = BufWriter::new(io::stdout().lock());
-    let mut writer = sam::io::Writer::new(stdout);
+    let stdout = io::stdout().lock();
+    let mut writer = sam::io::Writer::new(BufWriter::new(stdout));
 
     let mut new_header = header.clone();
     *new_header.header_mut() = Some(Default::default());

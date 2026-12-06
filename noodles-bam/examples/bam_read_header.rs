@@ -4,7 +4,11 @@
 //!
 //! The result is similar to the output of `samtools head <src>`.
 
-use std::{env, fs::File, io};
+use std::{
+    env,
+    fs::File,
+    io::{self, BufWriter},
+};
 
 use noodles_bam as bam;
 use noodles_sam as sam;
@@ -16,7 +20,8 @@ fn main() -> io::Result<()> {
     let header = reader.read_header()?;
 
     let stdout = io::stdout().lock();
-    let mut writer = sam::io::Writer::new(stdout);
+    let mut writer = sam::io::Writer::new(BufWriter::new(stdout));
+
     writer.write_header(&header)?;
 
     Ok(())

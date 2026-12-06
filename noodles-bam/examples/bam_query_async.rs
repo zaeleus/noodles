@@ -9,7 +9,10 @@ use std::{env, pin::Pin};
 use futures::{Stream, TryStreamExt};
 use noodles_bam as bam;
 use noodles_sam as sam;
-use tokio::{fs::File, io};
+use tokio::{
+    fs::File,
+    io::{self, BufWriter},
+};
 
 const UNMAPPED: &str = "*";
 
@@ -33,7 +36,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             Box::pin(reader.query(&header, &index, &region)?.records())
         };
 
-    let mut writer = sam::r#async::io::Writer::new(io::stdout());
+    let stdout = io::stdout();
+    let mut writer = sam::r#async::io::Writer::new(BufWriter::new(stdout));
 
     while let Some(record) = records.try_next().await? {
         writer.write_alignment_record(&header, &record).await?;

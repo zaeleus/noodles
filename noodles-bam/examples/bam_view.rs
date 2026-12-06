@@ -20,8 +20,9 @@ fn main() -> io::Result<()> {
     let stdout = io::stdout().lock();
     let mut writer = sam::io::Writer::new(BufWriter::new(stdout));
 
-    for result in reader.records() {
-        let record = result?;
+    let mut record = bam::Record::default();
+
+    while reader.read_record(&mut record)? != 0 {
         writer.write_alignment_record(&header, &record)?;
     }
 

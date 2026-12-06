@@ -4,7 +4,11 @@
 //!
 //! The result matches the output of `samtools view <src> <region>`.
 
-use std::{env, fs::File, io};
+use std::{
+    env,
+    fs::File,
+    io::{self, BufWriter},
+};
 
 use noodles_bam as bam;
 use noodles_sam::{self as sam, alignment::io::Write};
@@ -30,7 +34,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     let stdout = io::stdout().lock();
-    let mut writer = sam::io::Writer::new(stdout);
+    let mut writer = sam::io::Writer::new(BufWriter::new(stdout));
 
     for result in records {
         let record = result?;

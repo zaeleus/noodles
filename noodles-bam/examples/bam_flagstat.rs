@@ -202,12 +202,12 @@ fn main() -> io::Result<()> {
     let mut reader = File::open(src).map(bam::io::Reader::new)?;
     reader.read_header()?;
 
+    let mut record = bam::Record::default();
+
     let mut qc_pass_counts = Counts::default();
     let mut qc_fail_counts = Counts::default();
 
-    for result in reader.records() {
-        let record = result?;
-
+    while reader.read_record(&mut record)? != 0 {
         if record.flags().is_qc_fail() {
             count(&mut qc_fail_counts, &record)?;
         } else {

@@ -32,9 +32,9 @@ fn main() -> io::Result<()> {
 
     writer.write_header(&header)?;
 
-    for result in reader.records() {
-        let record = result?;
+    let mut record = bam::Record::default();
 
+    while reader.read_record(&mut record)? != 0 {
         if is_unique_record(&record)? {
             writer.write_record(&header, &record)?;
         }
