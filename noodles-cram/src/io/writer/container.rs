@@ -19,11 +19,15 @@ use self::{
     slice::{Slice, build_slice},
 };
 use super::{Context, Record};
-use crate::container::{Header, ReferenceSequenceContext, block::ContentType};
+use crate::{
+    codecs::Encoders,
+    container::{Header, ReferenceSequenceContext, block::ContentType},
+};
 
 pub fn write_container<W>(
     writer: &mut W,
     ctx: &Context,
+    encoders: &mut Encoders,
     header: &sam::Header,
     record_counter: u64,
     records: &mut [Record],
@@ -35,7 +39,8 @@ where
         return Ok(());
     }
 
-    let (header, container_size, blocks) = build_container(ctx, header, record_counter, records)?;
+    let (header, container_size, blocks) =
+        build_container(ctx, encoders, header, record_counter, records)?;
 
     write_header(writer, &header, container_size)?;
 
@@ -48,6 +53,7 @@ where
 
 fn build_container(
     ctx: &Context,
+    encoders: &mut Encoders,
     header: &sam::Header,
     record_counter: u64,
     records: &mut [Record],
@@ -60,6 +66,7 @@ fn build_container(
     for chunk in records.chunks_mut(ctx.records_per_slice) {
         let slice = build_slice(
             ctx,
+            encoders,
             header,
             slice_record_counter,
             &compression_header,

@@ -18,7 +18,7 @@ use self::{
     header::{write_file_definition, write_file_header, write_header},
 };
 pub(crate) use self::{context::Context, record::Record};
-use crate::FileDefinition;
+use crate::{FileDefinition, codecs::Encoders};
 
 pub(crate) const DEFAULT_SLICES_PER_CONTAINER: usize = 1;
 
@@ -44,10 +44,10 @@ pub(crate) const DEFAULT_SLICES_PER_CONTAINER: usize = 1;
 /// writer.try_finish(&header)?;
 /// # Ok::<(), io::Error>(())
 /// ```
-#[derive(Debug)]
 pub struct Writer<W> {
     inner: W,
     context: Context,
+    encoders: Encoders,
     records: Vec<Record>,
     record_count: usize,
     record_counter: u64,
@@ -246,6 +246,7 @@ where
         write_container(
             &mut self.inner,
             &self.context,
+            &mut self.encoders,
             header,
             self.record_counter,
             &mut self.records[..self.record_count],

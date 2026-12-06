@@ -4,6 +4,7 @@ use noodles_cram as cram;
 use noodles_sam as sam;
 use tokio::io::{self, AsyncWrite, AsyncWriteExt, BufWriter};
 
+#[expect(clippy::large_enum_variant)]
 pub(super) enum Inner<W>
 where
     W: AsyncWrite,

@@ -11,7 +11,7 @@ pub use self::header::write_header;
 use self::writer::{ExternalDataWriters, Writer};
 use crate::{
     calculate_normalized_sequence_digest,
-    codecs::Encoder,
+    codecs::{Encoder, Encoders},
     container::{
         BlockContentEncoderMap, CompressionHeader, ReferenceSequenceContext,
         block::{self, CompressionMethod, ContentType},
@@ -32,6 +32,7 @@ pub struct Slice {
 
 pub(super) fn build_slice(
     ctx: &Context,
+    encoders: &mut Encoders,
     header: &sam::Header,
     record_counter: u64,
     compression_header: &CompressionHeader,
@@ -46,6 +47,7 @@ pub(super) fn build_slice(
 
     let (core_data_block, external_data_blocks) = build_blocks(
         &ctx.block_content_encoder_map,
+        encoders,
         records,
         core_data_buf,
         external_data_bufs,
@@ -320,6 +322,7 @@ fn write_records(
 
 fn build_blocks(
     block_content_encoder_map: &BlockContentEncoderMap,
+    encoders: &mut Encoders,
     records: &[Record],
     core_data_buf: Vec<u8>,
     external_data_bufs: Vec<(block::ContentId, Vec<u8>)>,
@@ -327,6 +330,7 @@ fn build_blocks(
     const CORE_DATA_BLOCK_CONTENT_ID: block::ContentId = 0;
 
     let core_data_block = Block::encode(
+        encoders,
         ContentType::CoreData,
         CORE_DATA_BLOCK_CONTENT_ID,
         block_content_encoder_map.core_data_encoder(),
@@ -346,6 +350,7 @@ fn build_blocks(
         .map(|(block_content_id, buf)| {
             encode_block(
                 block_content_encoder_map,
+                encoders,
                 records,
                 all_quality_scores_stored_as_arrays,
                 block_content_id,
@@ -359,6 +364,7 @@ fn build_blocks(
 
 fn encode_block(
     block_content_encoder_map: &BlockContentEncoderMap,
+    encoders: &mut Encoders,
     records: &[Record],
     all_quality_scores_stored_as_arrays: bool,
     block_content_id: block::ContentId,
@@ -390,6 +396,7 @@ fn encode_block(
                     })
                 } else {
                     Block::encode(
+                        encoders,
                         ContentType::ExternalData,
                         block_content_id,
                         block_content_encoder_map.default_encoder(),
@@ -397,14 +404,27 @@ fn encode_block(
                     )
                 }
             }
-            _ => Block::encode(ContentType::ExternalData, block_content_id, encoder, src),
+            _ => Block::encode(
+                encoders,
+                ContentType::ExternalData,
+                block_content_id,
+                encoder,
+                src,
+            ),
         }
     } else if let Some(encoder) =
         block_content_encoder_map.get_tag_values_encoders(block_content_id)
     {
-        Block::encode(ContentType::ExternalData, block_content_id, encoder, src)
+        Block::encode(
+            encoders,
+            ContentType::ExternalData,
+            block_content_id,
+            encoder,
+            src,
+        )
     } else {
         Block::encode(
+            encoders,
             ContentType::ExternalData,
             block_content_id,
             block_content_encoder_map.default_encoder(),

@@ -45,6 +45,7 @@ impl Block {
     }
 
     pub fn encode(
+        encoders: &mut Encoders,
         content_type: ContentType,
         content_id: ContentId,
         encoder: Option<&Encoder>,
@@ -56,7 +57,6 @@ impl Block {
 
         let (compression_method, buf) = match encoder {
             Some(encoder) => {
-                let mut encoders = Encoders::default();
                 let (compression_method, buf) = encoders.encode(encoder, src)?;
 
                 if buf.len() < src.len() {

@@ -10,7 +10,11 @@ use noodles_fasta as fasta;
 
 pub(crate) use self::preset::Preset;
 use super::{Context, DEFAULT_SLICES_PER_CONTAINER, Writer};
-use crate::{codecs::Encoder, container::BlockContentEncoderMap, file_definition::Version};
+use crate::{
+    codecs::{Encoder, Encoders},
+    container::BlockContentEncoderMap,
+    file_definition::Version,
+};
 
 // § 7 "Container header structure" (2025-04-07): "record counter: 0-based sequential index of
 // records in the file/stream."
@@ -144,6 +148,7 @@ impl Builder {
         Writer {
             inner: writer,
             context: self.context,
+            encoders: Encoders::default(),
             records: Vec::with_capacity(records_per_container),
             record_count: 0,
             record_counter: MIN_RECORD_COUNTER,

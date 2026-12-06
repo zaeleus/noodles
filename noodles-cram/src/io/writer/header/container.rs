@@ -7,7 +7,7 @@ use flate2::Compression;
 use noodles_sam as sam;
 
 use crate::{
-    codecs::Encoder,
+    codecs::{Encoder, Encoders},
     container::{Header, block::ContentType},
     io::writer::container::{Block, write_block, write_header},
 };
@@ -21,7 +21,14 @@ where
     validate_reference_sequences(header.reference_sequences())?;
 
     let buf = serialize_header(header)?;
-    let block = Block::encode(ContentType::FileHeader, 0, Some(&ENCODER), &buf)?;
+
+    let block = Block::encode(
+        &mut Encoders::default(),
+        ContentType::FileHeader,
+        0,
+        Some(&ENCODER),
+        &buf,
+    )?;
 
     let header = build_header();
     let len = block.size()?;

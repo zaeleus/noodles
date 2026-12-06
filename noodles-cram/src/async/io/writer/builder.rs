@@ -8,6 +8,7 @@ use tokio::{
 
 use super::Writer;
 use crate::{
+    codecs::Encoders,
     container::BlockContentEncoderMap,
     file_definition::Version,
     io::writer::{Context, DEFAULT_SLICES_PER_CONTAINER, builder::Preset},
@@ -149,6 +150,7 @@ impl Builder {
         Writer {
             inner: writer,
             context: self.context,
+            encoders: Encoders::default(),
             records: Vec::with_capacity(records_per_container),
             record_count: 0,
             record_counter: 0,
