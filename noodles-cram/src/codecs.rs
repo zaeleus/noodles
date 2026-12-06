@@ -2,12 +2,15 @@
 
 pub mod aac;
 pub(crate) mod bzip2;
+mod encoders;
 pub(crate) mod fqzcomp;
 pub(crate) mod gzip;
 pub(crate) mod lzma;
 pub(crate) mod name_tokenizer;
 pub mod rans_4x8;
 pub mod rans_nx16;
+
+pub(crate) use self::encoders::Encoders;
 
 /// A CRAM block content encoder.
 #[derive(Clone, Debug)]

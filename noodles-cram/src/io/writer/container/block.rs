@@ -10,7 +10,7 @@ use flate2::CrcWriter;
 
 use self::{compression_method::write_compression_method, content_type::write_content_type};
 use crate::{
-    codecs::Encoder,
+    codecs::{Encoder, Encoders},
     container::block::{CompressionMethod, ContentId, ContentType},
     io::writer::num::{write_itf8, write_u32_le},
 };
@@ -46,10 +46,11 @@ impl Block {
 
         let (compression_method, buf) = match encoder {
             Some(encoder) => {
-                let (compression_method, buf) = encode(encoder, src)?;
+                let mut encoders = Encoders::default();
+                let (compression_method, buf) = encoders.encode(encoder, src)?;
 
                 if buf.len() < src.len() {
-                    (compression_method, buf)
+                    (compression_method, buf.into_owned())
                 } else {
                     (CompressionMethod::None, src.to_vec())
                 }
@@ -132,38 +133,6 @@ pub fn itf8_size_of(n: i32) -> usize {
         4
     } else {
         5
-    }
-}
-
-fn encode(encoder: &Encoder, src: &[u8]) -> io::Result<(CompressionMethod, Vec<u8>)> {
-    use crate::codecs::{aac, bzip2, gzip, lzma, name_tokenizer, rans_4x8, rans_nx16};
-
-    match encoder {
-        Encoder::Gzip(compression_level) => Ok((
-            CompressionMethod::Gzip,
-            gzip::encode(*compression_level, src)?,
-        )),
-        Encoder::Bzip2(compression_level) => Ok((
-            CompressionMethod::Bzip2,
-            bzip2::encode(*compression_level, src)?,
-        )),
-        Encoder::Lzma(compression_level) => Ok((
-            CompressionMethod::Lzma,
-            lzma::encode(*compression_level, src)?,
-        )),
-        Encoder::Rans4x8(order) => Ok((CompressionMethod::Rans4x8, rans_4x8::encode(*order, src)?)),
-        Encoder::RansNx16(flags) => {
-            Ok((CompressionMethod::RansNx16, rans_nx16::encode(*flags, src)?))
-        }
-        Encoder::AdaptiveArithmeticCoding(flags) => Ok((
-            CompressionMethod::AdaptiveArithmeticCoding,
-            aac::encode(*flags, src)?,
-        )),
-        Encoder::NameTokenizer => Ok((
-            CompressionMethod::NameTokenizer,
-            name_tokenizer::encode(src)?,
-        )),
-        Encoder::Fqzcomp => unimplemented!(),
     }
 }
 

@@ -24,11 +24,6 @@ pub fn decode(src: &[u8], dst: &mut [u8]) -> io::Result<()> {
     decoder.read_exact(dst)
 }
 
-pub fn encode(compression_level: Compression, src: &[u8]) -> io::Result<Vec<u8>> {
-    let mut encoder = Encoder::default();
-    encoder.encode(compression_level, src).map(Vec::from)
-}
-
 #[cfg(feature = "libdeflate")]
 const COMPRESSION_LEVEL_COUNT: usize = 13;
 
