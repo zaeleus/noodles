@@ -4,7 +4,7 @@
 //!
 //! Verify the output by piping to `bcftools view --no-version`.
 
-use std::io;
+use std::io::{self, BufWriter};
 
 use noodles_bcf as bcf;
 use noodles_core::Position;
@@ -19,7 +19,7 @@ use noodles_vcf::{
 
 fn main() -> io::Result<()> {
     let stdout = io::stdout().lock();
-    let mut writer = bcf::io::Writer::new(stdout);
+    let mut writer = bcf::io::Writer::new(BufWriter::new(stdout));
 
     let header = vcf::Header::builder()
         .add_filter("PASS", Map::<Filter>::pass())

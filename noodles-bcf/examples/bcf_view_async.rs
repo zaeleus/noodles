@@ -4,10 +4,12 @@
 
 use std::env;
 
-use futures::TryStreamExt;
 use noodles_bcf as bcf;
 use noodles_vcf as vcf;
-use tokio::{fs::File, io};
+use tokio::{
+    fs::File,
+    io::{self, BufWriter},
+};
 
 #[tokio::main]
 async fn main() -> io::Result<()> {
@@ -16,12 +18,14 @@ async fn main() -> io::Result<()> {
     let mut reader = File::open(src).await.map(bcf::r#async::io::Reader::new)?;
     let header = reader.read_header().await?;
 
-    let mut records = reader.records();
+    let stdout = io::stdout();
+    let mut writer = vcf::r#async::io::Writer::new(BufWriter::new(stdout));
 
-    let mut writer = vcf::r#async::io::Writer::new(io::stdout());
     writer.write_header(&header).await?;
 
-    while let Some(record) = records.try_next().await? {
+    let mut record = bcf::Record::default();
+
+    while reader.read_record(&mut record).await? != 0 {
         writer.write_variant_record(&header, &record).await?;
     }
 

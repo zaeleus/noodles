@@ -4,7 +4,6 @@
 
 use std::env;
 
-use futures::TryStreamExt;
 use noodles_bcf as bcf;
 use tokio::{fs::File, io};
 
@@ -15,10 +14,10 @@ async fn main() -> io::Result<()> {
     let mut reader = File::open(src).await.map(bcf::r#async::io::Reader::new)?;
     reader.read_header().await?;
 
-    let mut records = reader.records();
+    let mut record = bcf::Record::default();
     let mut n = 0;
 
-    while records.try_next().await?.is_some() {
+    while reader.read_record(&mut record).await? != 0 {
         n += 1;
     }
 

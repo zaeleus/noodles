@@ -12,10 +12,10 @@ fn main() -> io::Result<()> {
     let mut reader = File::open(src).map(bcf::io::Reader::new)?;
     reader.read_header()?;
 
+    let mut record = bcf::Record::default();
     let mut n = 0;
 
-    for result in reader.records() {
-        let _ = result?;
+    while reader.read_record(&mut record)? != 0 {
         n += 1;
     }
 

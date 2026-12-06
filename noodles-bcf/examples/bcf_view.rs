@@ -22,8 +22,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     writer.write_header(&header)?;
 
-    for result in reader.records() {
-        let record = result?;
+    let mut record = bcf::Record::default();
+
+    while reader.read_record(&mut record)? != 0 {
         writer.write_variant_record(&header, &record)?;
     }
 
