@@ -5,7 +5,7 @@
 use std::{
     env,
     fs::File,
-    io::{self, BufReader},
+    io::{self, BufReader, BufWriter},
 };
 
 use noodles_sam::{self as sam, alignment::record::data::field::Tag};
@@ -33,13 +33,13 @@ fn main() -> io::Result<()> {
     let header = reader.read_header()?;
 
     let stdout = io::stdout().lock();
-    let mut writer = sam::io::Writer::new(stdout);
+    let mut writer = sam::io::Writer::new(BufWriter::new(stdout));
 
     writer.write_header(&header)?;
 
-    for result in reader.records() {
-        let record = result?;
+    let mut record = sam::Record::default();
 
+    while reader.read_record(&mut record)? != 0 {
         if is_unique_record(&record)? {
             writer.write_record(&header, &record)?;
         }

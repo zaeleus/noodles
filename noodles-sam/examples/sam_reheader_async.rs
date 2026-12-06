@@ -9,7 +9,7 @@ use std::env;
 use noodles_sam as sam;
 use tokio::{
     fs::File,
-    io::{self, AsyncWriteExt, BufReader},
+    io::{self, AsyncWriteExt, BufReader, BufWriter},
 };
 
 #[tokio::main]
@@ -24,7 +24,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut header: sam::Header = reader.read_header().await?;
     header.add_comment("a comment added by noodles-sam");
 
-    let mut writer = sam::r#async::io::Writer::new(io::stdout());
+    let stdout = io::stdout();
+    let mut writer = sam::r#async::io::Writer::new(BufWriter::new(stdout));
+
     writer.write_header(&header).await?;
 
     io::copy(reader.get_mut(), writer.get_mut()).await?;

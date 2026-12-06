@@ -19,10 +19,10 @@ fn main() -> io::Result<()> {
 
     reader.read_header()?;
 
+    let mut record = sam::Record::default();
     let mut n = 0;
 
-    for result in reader.records() {
-        let _ = result?;
+    while reader.read_record(&mut record)? != 0 {
         n += 1;
     }
 

@@ -4,7 +4,7 @@
 //!
 //! Verify the output by piping to `samtools view --no-PG --with-header`.
 
-use std::io;
+use std::io::{self, BufWriter};
 
 use noodles_sam::{
     self as sam,
@@ -14,7 +14,7 @@ use noodles_sam::{
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let stdout = io::stdout().lock();
-    let mut writer = sam::io::Writer::new(stdout);
+    let mut writer = sam::io::Writer::new(BufWriter::new(stdout));
 
     let header = sam::Header::builder()
         .set_header(Default::default())
