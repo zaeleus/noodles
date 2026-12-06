@@ -10,16 +10,18 @@ use super::{Order, STATE_COUNT};
 use crate::io::writer::num::write_u32_le;
 
 pub fn encode(order: Order, src: &[u8]) -> io::Result<Vec<u8>> {
+    let mut dst = Vec::new();
+
     match order {
-        Order::Zero => order_0::encode(src),
-        Order::One if src.len() < STATE_COUNT => order_0::encode(src),
+        Order::Zero => order_0::encode(src, &mut dst)?,
+        Order::One if src.len() < STATE_COUNT => order_0::encode(src, &mut dst)?,
         Order::One => {
             let mut tables = order_1::Tables::new();
-            let mut dst = Vec::new();
             order_1::encode(src, &mut tables, &mut dst)?;
-            Ok(dst)
         }
     }
+
+    Ok(dst)
 }
 
 fn write_states<W>(writer: &mut W, states: &[u32; STATE_COUNT]) -> io::Result<()>

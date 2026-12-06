@@ -10,7 +10,7 @@ type RawFrequencies = [u32; ALPHABET_SIZE];
 type Frequencies = [u16; ALPHABET_SIZE]; // F
 type Symbols = [Symbol; ALPHABET_SIZE];
 
-pub fn encode(src: &[u8]) -> io::Result<Vec<u8>> {
+pub fn encode(src: &[u8], dst: &mut Vec<u8>) -> io::Result<()> {
     let raw_frequencies = build_raw_frequencies(src);
     let frequencies = normalize_frequencies(&raw_frequencies);
 
@@ -43,10 +43,11 @@ pub fn encode(src: &[u8]) -> io::Result<Vec<u8>> {
         }
     }
 
-    let mut dst = vec![0; header::SIZE];
+    dst.clear();
+    dst.resize(header::SIZE, 0);
 
-    write_frequencies(&mut dst, &frequencies)?;
-    write_states(&mut dst, &states)?;
+    write_frequencies(dst, &frequencies)?;
+    write_states(dst, &states)?;
     dst.extend(buf[..len].iter().rev());
 
     let compressed_size = dst[header::SIZE..].len();
@@ -54,7 +55,7 @@ pub fn encode(src: &[u8]) -> io::Result<Vec<u8>> {
     let header_dst = dst.first_chunk_mut().unwrap();
     write_header(header_dst, Order::Zero, compressed_size, src.len())?;
 
-    Ok(dst)
+    Ok(())
 }
 
 pub fn write_frequencies<W>(writer: &mut W, frequencies: &Frequencies) -> io::Result<()>
@@ -208,7 +209,8 @@ mod tests {
     fn test_encode() -> io::Result<()> {
         // § 14.4.2 Frequency table, Order-0 encoding (2020-07-22)
         let data = b"abracadabra";
-        let actual = encode(data)?;
+        let mut actual = Vec::new();
+        encode(data, &mut actual)?;
 
         let expected = [
             // header
