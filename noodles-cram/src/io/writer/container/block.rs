@@ -34,6 +34,16 @@ impl Block {
         }
     }
 
+    pub fn raw(content_type: ContentType, content_id: ContentId, src: &[u8]) -> Self {
+        Self {
+            compression_method: CompressionMethod::None,
+            content_type,
+            content_id,
+            uncompressed_size: src.len(),
+            src: src.to_vec(),
+        }
+    }
+
     pub fn encode(
         content_type: ContentType,
         content_id: ContentId,

@@ -80,7 +80,7 @@ fn build_container(
     let mut buf = Vec::new();
 
     write_compression_header(&mut buf, &compression_header)?;
-    let compression_header_block = build_compression_header_block(&buf)?;
+    let compression_header_block = build_compression_header_block(&buf);
 
     let mut container_size = compression_header_block.size()?;
     let mut blocks = vec![compression_header_block];
@@ -95,7 +95,7 @@ fn build_container(
         buf.clear();
 
         slice::write_header(&mut buf, &slice.header)?;
-        let slice_header_block = build_slice_header_block(&buf)?;
+        let slice_header_block = build_slice_header_block(&buf);
 
         let mut slice_size = slice_header_block.size()?;
         blocks.push(slice_header_block);
@@ -181,8 +181,8 @@ fn get_container_reference_sequence_context(
     Ok(container_reference_sequence_context)
 }
 
-fn build_compression_header_block(src: &[u8]) -> io::Result<Block> {
-    Block::encode(ContentType::CompressionHeader, 0, None, src)
+fn build_compression_header_block(src: &[u8]) -> Block {
+    Block::raw(ContentType::CompressionHeader, 0, src)
 }
 
 fn calculate_base_count(records: &[Record]) -> io::Result<u64> {
@@ -190,8 +190,8 @@ fn calculate_base_count(records: &[Record]) -> io::Result<u64> {
     u64::try_from(n).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))
 }
 
-fn build_slice_header_block(src: &[u8]) -> io::Result<Block> {
-    Block::encode(ContentType::SliceHeader, 0, None, src)
+fn build_slice_header_block(src: &[u8]) -> Block {
+    Block::raw(ContentType::SliceHeader, 0, src)
 }
 
 // § 9 "End of file container" (2022-04-12)
