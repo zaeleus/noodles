@@ -18,6 +18,7 @@ type Symbols = Box<[[Symbol; ALPHABET_SIZE]; ALPHABET_SIZE]>;
 pub(super) struct Tables {
     alphabet: Alphabet,
     raw_frequencies: RawFrequencies,
+    frequencies_buf: RawFrequencies,
     symbols: Symbols,
 }
 
@@ -26,6 +27,10 @@ impl Tables {
         Self {
             alphabet: [false; ALPHABET_SIZE],
             raw_frequencies: vec![[0; ALPHABET_SIZE]; ALPHABET_SIZE]
+                .into_boxed_slice()
+                .try_into()
+                .unwrap(),
+            frequencies_buf: vec![[0; ALPHABET_SIZE]; ALPHABET_SIZE]
                 .into_boxed_slice()
                 .try_into()
                 .unwrap(),
@@ -65,9 +70,10 @@ pub fn encode(
         alphabet,
         raw_frequencies,
         symbols,
+        ..
     } = tables;
 
-    build_raw_frequencies(src, alphabet, raw_frequencies);
+    build_raw_frequencies(src, alphabet, &mut tables.frequencies_buf, raw_frequencies);
 
     dst.clear();
     dst.resize(header::SIZE, 0);
@@ -208,7 +214,14 @@ where
     Ok(())
 }
 
-fn build_raw_frequencies(src: &[u8], alphabet: &mut Alphabet, frequencies: &mut RawFrequencies) {
+fn build_raw_frequencies(
+    src: &[u8],
+    alphabet: &mut Alphabet,
+    frequencies_buf: &mut RawFrequencies,
+    frequencies: &mut RawFrequencies,
+) {
+    const STRIPE_COUNT: usize = 2;
+
     alphabet[usize::from(NUL)] = true;
 
     // § 2.1.2 "Frequency table: Order-1 encoding": "We use the ASCII value (`\0`) as the starting
@@ -223,12 +236,32 @@ fn build_raw_frequencies(src: &[u8], alphabet: &mut Alphabet, frequencies: &mut 
 
     if let Some((&b0, rest)) = src.split_first() {
         let mut i = usize::from(b0);
+        let (pairs, remainder) = rest.as_chunks::<STRIPE_COUNT>();
 
-        for &b in rest {
-            let j = usize::from(b);
+        for &[b1, b2] in pairs {
+            let (j, k) = (usize::from(b1), usize::from(b2));
+
             alphabet[i] = true;
+            alphabet[j] = true;
+
             frequencies[i][j] += 1;
-            i = j;
+            frequencies_buf[j][k] += 1;
+
+            i = k;
+        }
+
+        if let &[b] = remainder {
+            alphabet[i] = true;
+            frequencies[i][usize::from(b)] += 1;
+        }
+
+        for ((&a, f), g) in alphabet.iter().zip(frequencies).zip(frequencies_buf) {
+            if a {
+                for (d, s) in f.iter_mut().zip(g) {
+                    *d += *s;
+                    *s = 0;
+                }
+            }
         }
     }
 }
@@ -257,7 +290,13 @@ mod tests {
         let src = b"abracadabraabracadabraabracadabraabracadabrad";
 
         let mut tables = Tables::new();
-        build_raw_frequencies(src, &mut tables.alphabet, &mut tables.raw_frequencies);
+
+        build_raw_frequencies(
+            src,
+            &mut tables.alphabet,
+            &mut tables.frequencies_buf,
+            &mut tables.raw_frequencies,
+        );
 
         let mut dst = Vec::new();
 
@@ -334,7 +373,14 @@ mod tests {
         let mut tables = Tables::new();
 
         tables.clear();
-        build_raw_frequencies(src, &mut tables.alphabet, &mut tables.raw_frequencies);
+
+        build_raw_frequencies(
+            src,
+            &mut tables.alphabet,
+            &mut tables.frequencies_buf,
+            &mut tables.raw_frequencies,
+        );
+
         assert_eq!(tables.alphabet, expected_alphabet);
         assert_eq!(&tables.raw_frequencies[..], &expected_frequencies[..]);
 
@@ -360,7 +406,14 @@ mod tests {
         expected_frequencies[usize::from(b'o')][usize::from(b'o')] = 1;
 
         tables.clear();
-        build_raw_frequencies(src, &mut tables.alphabet, &mut tables.raw_frequencies);
+
+        build_raw_frequencies(
+            src,
+            &mut tables.alphabet,
+            &mut tables.frequencies_buf,
+            &mut tables.raw_frequencies,
+        );
+
         assert_eq!(tables.alphabet, expected_alphabet);
         assert_eq!(&tables.raw_frequencies[..], &expected_frequencies[..]);
     }
