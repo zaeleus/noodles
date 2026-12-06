@@ -10,14 +10,15 @@ use super::{Order, STATE_COUNT};
 use crate::io::writer::num::write_u32_le;
 
 pub fn encode(order: Order, src: &[u8]) -> io::Result<Vec<u8>> {
+    let mut buf = Vec::new();
     let mut dst = Vec::new();
 
     match order {
-        Order::Zero => order_0::encode(src, &mut dst)?,
-        Order::One if src.len() < STATE_COUNT => order_0::encode(src, &mut dst)?,
+        Order::Zero => order_0::encode(src, &mut buf, &mut dst)?,
+        Order::One if src.len() < STATE_COUNT => order_0::encode(src, &mut buf, &mut dst)?,
         Order::One => {
             let mut tables = order_1::Tables::new();
-            order_1::encode(src, &mut tables, &mut dst)?;
+            order_1::encode(src, &mut tables, &mut buf, &mut dst)?;
         }
     }
 
@@ -58,14 +59,16 @@ fn states_renormalize(
     i
 }
 
-fn state_renormalize(mut s: u32, upper_bound: u32, dst: &mut Vec<u8>) -> u32 {
+fn state_renormalize(mut s: u32, upper_bound: u32, dst: &mut [u8]) -> (u32, usize) {
+    let mut i = 0;
+
     while s >= upper_bound {
-        let b = (s & 0xff) as u8;
-        dst.push(b);
+        dst[i] = (s & 0xff) as u8;
         s >>= 8;
+        i += 1;
     }
 
-    s
+    (s, i)
 }
 
 #[cfg(test)]

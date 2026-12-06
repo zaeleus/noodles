@@ -47,7 +47,12 @@ impl Tables {
     }
 }
 
-pub fn encode(src: &[u8], tables: &mut Tables, dst: &mut Vec<u8>) -> io::Result<()> {
+pub fn encode(
+    src: &[u8],
+    tables: &mut Tables,
+    buf: &mut Vec<u8>,
+    dst: &mut Vec<u8>,
+) -> io::Result<()> {
     // § 2.2.1 "rANS entropy encoding: Interleaving" (2023-03-15): "We do not permit Order-1
     // encoding of data streams smaller than 4 bytes."
     if src.len() < STATE_COUNT {
@@ -69,18 +74,25 @@ pub fn encode(src: &[u8], tables: &mut Tables, dst: &mut Vec<u8>) -> io::Result<
 
     write_frequencies(dst, &tables.alphabet, &tables.raw_frequencies, symbols)?;
 
-    let mut buf = Vec::new();
-    let mut states = [LOWER_BOUND; STATE_COUNT];
-
     let [chunk_0, chunk_1, chunk_2, chunk_3, chunk_4] = split_chunks(src);
+
+    let max_len = (chunk_0.len() + 1) * 8;
+
+    if buf.len() < max_len {
+        buf.resize(max_len, 0);
+    }
+
+    let mut len = 0;
+    let mut states = [LOWER_BOUND; STATE_COUNT];
 
     // § 2.2.1 "rANS entropy encoding: Interleaving" (2023-03-15): "Any remainder, when the input
     // buffer is not divisible by 4, is processed ... by the 4th rANS state."
     for syms in chunk_4.windows(CONTEXT_SIZE).rev() {
         let (i, j) = (usize::from(syms[0]), usize::from(syms[1]));
         let symbol = &symbols[i][j];
-        states[3] = state_renormalize(states[3], symbol.upper_bound(), &mut buf);
-        states[3] = symbol.step(states[3]);
+        let (state, n) = state_renormalize(states[3], symbol.upper_bound(), &mut buf[len..]);
+        states[3] = symbol.step(state);
+        len += n;
     }
 
     let chunks = [chunk_0, chunk_1, chunk_2, chunk_3];
@@ -88,9 +100,6 @@ pub fn encode(src: &[u8], tables: &mut Tables, dst: &mut Vec<u8>) -> io::Result<
     // SAFETY: Each chunk is nonempty because `src.len() >= STATE_COUNT`.
     let n = chunk_0.len() - 1;
     let mut next_syms = chunks.map(|chunk| usize::from(chunk[n]));
-
-    let mut len = buf.len();
-    buf.resize(len + chunk_0.len() * 8, 0);
 
     for i in (0..n).rev() {
         let curr_syms = chunks.map(|chunk| usize::from(chunk[i]));

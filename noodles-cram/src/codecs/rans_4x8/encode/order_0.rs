@@ -10,26 +10,30 @@ type RawFrequencies = [u32; ALPHABET_SIZE];
 type Frequencies = [u16; ALPHABET_SIZE]; // F
 type Symbols = [Symbol; ALPHABET_SIZE];
 
-pub fn encode(src: &[u8], dst: &mut Vec<u8>) -> io::Result<()> {
+pub fn encode(src: &[u8], buf: &mut Vec<u8>, dst: &mut Vec<u8>) -> io::Result<()> {
     let raw_frequencies = build_raw_frequencies(src);
     let frequencies = normalize_frequencies(&raw_frequencies);
 
     let mut symbols = [Symbol::default(); ALPHABET_SIZE];
     build_symbols(&frequencies, &mut symbols);
 
-    let mut buf = Vec::new();
-    let mut states = [LOWER_BOUND; STATE_COUNT];
-
     let (chunks, remainder) = src.as_chunks::<STATE_COUNT>();
+
+    let max_len = (chunks.len() + 1) * 8;
+
+    if buf.len() < max_len {
+        buf.resize(max_len, 0);
+    }
+
+    let mut len = 0;
+    let mut states = [LOWER_BOUND; STATE_COUNT];
 
     for (state, &sym) in states.iter_mut().zip(remainder).rev() {
         let symbol = &symbols[usize::from(sym)];
-        *state = state_renormalize(*state, symbol.upper_bound(), &mut buf);
-        *state = symbol.step(*state);
+        let (s, n) = state_renormalize(*state, symbol.upper_bound(), &mut buf[len..]);
+        *state = symbol.step(s);
+        len += n;
     }
-
-    let mut len = buf.len();
-    buf.resize(len + chunks.len() * 8, 0);
 
     for chunk in chunks.iter().rev() {
         let syms = chunk.map(|sym| &symbols[usize::from(sym)]);
@@ -209,8 +213,9 @@ mod tests {
     fn test_encode() -> io::Result<()> {
         // § 14.4.2 Frequency table, Order-0 encoding (2020-07-22)
         let data = b"abracadabra";
+        let mut buf = Vec::new();
         let mut actual = Vec::new();
-        encode(data, &mut actual)?;
+        encode(data, &mut buf, &mut actual)?;
 
         let expected = [
             // header
