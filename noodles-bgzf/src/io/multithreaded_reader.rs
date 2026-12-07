@@ -11,36 +11,44 @@ use super::{
     Block, ReorderReceiver,
     reader::frame::{MAX_FRAME_SIZE, block_initialize},
 };
-use crate::{VirtualPosition, deflate::Decoder, gzi};
+use crate::{BGZF_HEADER_SIZE, VirtualPosition, deflate::Decoder, gz, gzi};
 
-type InflateTx = Sender<(usize, Buffer, usize)>;
-type InflateRx = Receiver<(usize, Buffer, usize)>;
-type DoneTx = Sender<(usize, io::Result<Buffer>)>;
-type RecycleTx = Sender<Buffer>;
-type RecycleRx = Receiver<Buffer>;
+type InflateTx = Sender<(usize, Batch)>;
+type InflateRx = Receiver<(usize, Batch)>;
+type DoneTx = Sender<(usize, io::Result<Batch>)>;
+type RecycleTx = Sender<Batch>;
+type RecycleRx = Receiver<Batch>;
 
+const MIN_FRAME_SIZE: usize = BGZF_HEADER_SIZE + gz::TRAILER_SIZE;
+const BATCH_BUF_SIZE: usize = 128 * 1024;
 const NON_WORKER_COUNT: usize = 2;
 
 enum State<R> {
     Paused(R),
     Running {
         reader_handle: JoinHandle<R>,
-        reorder_rx: ReorderReceiver<Buffer>,
+        reorder_rx: ReorderReceiver<Batch>,
         recycle_tx: RecycleTx,
     },
     Done,
 }
 
-struct Buffer {
-    buf: Box<[u8; MAX_FRAME_SIZE]>,
-    block: Block,
+struct Batch {
+    buf: Box<[u8; BATCH_BUF_SIZE]>,
+    frames: Vec<(usize, usize)>,
+    blocks: Vec<Block>,
+    len: usize,
+    i: usize,
 }
 
-impl Default for Buffer {
+impl Default for Batch {
     fn default() -> Self {
         Self {
-            buf: Box::new([0; MAX_FRAME_SIZE]),
-            block: Block::default(),
+            buf: Box::new([0; BATCH_BUF_SIZE]),
+            frames: Vec::new(),
+            blocks: Vec::new(),
+            len: 0,
+            i: 0,
         }
     }
 }
@@ -54,7 +62,8 @@ pub struct MultithreadedReader<R> {
     state: State<R>,
     worker_count: NonZero<usize>,
     position: u64,
-    buffer: Buffer,
+    batch: Batch,
+    block: Block,
 }
 
 impl<R> MultithreadedReader<R> {
@@ -83,7 +92,7 @@ impl<R> MultithreadedReader<R> {
     /// assert_eq!(reader.virtual_position(), bgzf::VirtualPosition::MIN);
     /// ```
     pub fn virtual_position(&self) -> VirtualPosition {
-        self.buffer.block.virtual_position()
+        self.block.virtual_position()
     }
 
     /// Shuts down the reader.
@@ -164,7 +173,8 @@ where
             state: State::Paused(inner),
             worker_count,
             position: 0,
-            buffer: Buffer::default(),
+            batch: Batch::default(),
+            block: Block::default(),
         }
     }
 
@@ -198,23 +208,26 @@ where
             panic!("invalid state");
         };
 
-        let buffer_count = self.worker_count.get() + NON_WORKER_COUNT;
+        let batch_count = self.worker_count.get() + NON_WORKER_COUNT;
 
-        let (inflate_tx, inflate_rx) = crossbeam_channel::bounded(buffer_count);
-        let (done_tx, done_rx) = crossbeam_channel::bounded(buffer_count);
-        let (recycle_tx, recycle_rx) = crossbeam_channel::bounded(buffer_count);
+        let (inflate_tx, inflate_rx) = crossbeam_channel::bounded(batch_count);
+        let (done_tx, done_rx) = crossbeam_channel::bounded(batch_count);
+        let (recycle_tx, recycle_rx) = crossbeam_channel::bounded(batch_count);
 
-        for _ in 0..buffer_count {
-            recycle_tx.send(Buffer::default()).unwrap();
+        for _ in 0..batch_count {
+            recycle_tx.send(Batch::default()).unwrap();
         }
 
         spawn_inflaters(&self.pool, self.worker_count, inflate_rx, done_tx.clone());
 
         let reader_handle = spawn_reader(inner, inflate_tx, done_tx, recycle_rx);
 
+        self.batch.len = 0;
+        self.batch.i = 0;
+
         self.state = State::Running {
             reader_handle,
-            reorder_rx: ReorderReceiver::new(done_rx, buffer_count),
+            reorder_rx: ReorderReceiver::new(done_rx, batch_count),
             recycle_tx,
         };
     }
@@ -242,6 +255,9 @@ where
 
         let inner = reader_handle.join().unwrap();
 
+        self.batch.len = 0;
+        self.batch.i = 0;
+
         self.state = State::Paused(inner);
     }
 
@@ -258,19 +274,28 @@ where
         };
 
         loop {
-            if let Some(mut buffer) = reorder_rx.recv()? {
-                buffer.block.set_position(self.position);
-                self.position += buffer.block.size();
+            if self.batch.i < self.batch.len {
+                let i = self.batch.i;
+                self.batch.i += 1;
 
-                let prev_buffer = mem::replace(&mut self.buffer, buffer);
-                recycle_tx.send(prev_buffer).ok();
+                mem::swap(&mut self.block, &mut self.batch.blocks[i]);
+                self.block.set_position(self.position);
 
-                if self.buffer.block.data().len() > 0 {
+                self.position += self.block.size();
+
+                if self.block.data().len() > 0 {
                     break;
                 }
+
+                continue;
+            }
+
+            if let Some(batch) = reorder_rx.recv()? {
+                let prev_batch = mem::replace(&mut self.batch, batch);
+                recycle_tx.send(prev_batch).ok();
             } else {
-                block_initialize(&mut self.buffer.block, 0, 0);
-                self.buffer.block.set_position(self.position);
+                block_initialize(&mut self.block, 0, 0);
+                self.block.set_position(self.position);
                 break;
             }
         }
@@ -301,7 +326,7 @@ where
     fn read_exact(&mut self, buf: &mut [u8]) -> io::Result<()> {
         use super::reader::default_read_exact;
 
-        if let Some(src) = self.buffer.block.data().as_ref().get(..buf.len()) {
+        if let Some(src) = self.block.data().as_ref().get(..buf.len()) {
             buf.copy_from_slice(src);
             self.consume(src.len());
             Ok(())
@@ -316,15 +341,15 @@ where
     R: Read + Send + 'static,
 {
     fn fill_buf(&mut self) -> io::Result<&[u8]> {
-        if !self.buffer.block.data().has_remaining() {
+        if !self.block.data().has_remaining() {
             self.read_block()?;
         }
 
-        Ok(self.buffer.block.data().as_ref())
+        Ok(self.block.data().as_ref())
     }
 
     fn consume(&mut self, amt: usize) {
-        self.buffer.block.data_mut().consume(amt);
+        self.block.data_mut().consume(amt);
     }
 }
 
@@ -333,7 +358,7 @@ where
     R: Read + Send + 'static,
 {
     fn virtual_position(&self) -> VirtualPosition {
-        self.buffer.block.virtual_position()
+        self.block.virtual_position()
     }
 }
 
@@ -350,12 +375,12 @@ where
         self.position = cpos;
 
         if let Err(e) = self.read_block() {
-            block_initialize(&mut self.buffer.block, 0, 0);
-            self.buffer.block.set_position(cpos);
+            block_initialize(&mut self.block, 0, 0);
+            self.block.set_position(cpos);
             return Err(e);
         }
 
-        let data = self.buffer.block.data_mut();
+        let data = self.block.data_mut();
 
         if usize::from(upos) <= data.len() {
             data.set_position(usize::from(upos));
@@ -386,22 +411,22 @@ fn spawn_reader<R>(
 where
     R: Read + Send + 'static,
 {
-    use super::reader::frame::read_frame_into;
-
     thread::spawn(move || {
         let mut id = 0;
+        let mut rest = Vec::with_capacity(MAX_FRAME_SIZE);
+        let mut is_eof = false;
 
-        while let Ok(mut buffer) = recycle_rx.recv() {
-            let len = match read_frame_into(&mut reader, &mut buffer.buf) {
-                Ok(Some(len)) => len,
-                Ok(None) => break,
+        while let Ok(mut batch) = recycle_rx.recv() {
+            match read_batch(&mut reader, &mut rest, &mut is_eof, &mut batch) {
+                Ok(true) => {}
+                Ok(false) => break,
                 Err(e) => {
                     let _ = done_tx.send((id, Err(e)));
                     break;
                 }
-            };
+            }
 
-            if inflate_tx.send((id, buffer, len)).is_err() {
+            if inflate_tx.send((id, batch)).is_err() {
                 break;
             }
 
@@ -410,6 +435,79 @@ where
 
         reader
     })
+}
+
+fn read_batch<R>(
+    reader: &mut R,
+    rest: &mut Vec<u8>,
+    is_eof: &mut bool,
+    batch: &mut Batch,
+) -> io::Result<bool>
+where
+    R: Read,
+{
+    batch.frames.clear();
+
+    let mut buf_len = rest.len();
+
+    if buf_len > 0 {
+        batch.buf[..buf_len].copy_from_slice(rest);
+        rest.clear();
+    }
+
+    let mut pos = 0;
+
+    while !*is_eof && buf_len < BATCH_BUF_SIZE {
+        match reader.read(&mut batch.buf[buf_len..]) {
+            Ok(0) => *is_eof = true,
+            Ok(n) => buf_len += n,
+            Err(ref e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+
+    while buf_len - pos >= BGZF_HEADER_SIZE {
+        let header_buf = &batch.buf[pos..pos + BGZF_HEADER_SIZE];
+
+        let bsize = header_buf
+            .last_chunk()
+            .map(|buf| u16::from_le_bytes(*buf))
+            .unwrap();
+
+        let block_size = usize::from(bsize) + 1;
+
+        if block_size < MIN_FRAME_SIZE {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "invalid frame size",
+            ));
+        }
+
+        if pos + block_size > buf_len {
+            break;
+        }
+
+        batch.frames.push((pos, pos + block_size));
+
+        pos += block_size;
+    }
+
+    let remainder = &batch.buf[pos..buf_len];
+
+    if batch.frames.is_empty() {
+        if remainder.len() >= BGZF_HEADER_SIZE {
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "failed to fill whole buffer",
+            ));
+        }
+
+        return Ok(false);
+    }
+
+    rest.extend(remainder);
+
+    Ok(true)
 }
 
 fn spawn_inflaters(
@@ -427,11 +525,28 @@ fn spawn_inflaters(
         pool.spawn(move || {
             let mut decoder = Decoder::new();
 
-            while let Ok((id, mut buffer, len)) = inflate_rx.recv() {
-                let result = parse_block(&mut decoder, &buffer.buf[..len], &mut buffer.block)
-                    .map(|_| buffer);
+            while let Ok((id, mut batch)) = inflate_rx.recv() {
+                let frame_count = batch.frames.len();
 
-                if done_tx.send((id, result)).is_err() {
+                if batch.blocks.len() < frame_count {
+                    batch.blocks.resize_with(frame_count, Block::default);
+                }
+
+                let mut result = Ok(());
+
+                for (i, &(start, end)) in batch.frames.iter().enumerate() {
+                    if let Err(e) =
+                        parse_block(&mut decoder, &batch.buf[start..end], &mut batch.blocks[i])
+                    {
+                        result = Err(e);
+                        break;
+                    }
+                }
+
+                batch.len = frame_count;
+                batch.i = 0;
+
+                if done_tx.send((id, result.map(|_| batch))).is_err() {
                     break;
                 }
             }
