@@ -38,18 +38,36 @@ impl<T> ReorderReceiver<T> {
         Ok(None)
     }
 
-    pub(super) fn drain(mut self) -> Option<io::Error> {
+    pub(super) fn drain<F>(mut self, mut f: F) -> Option<io::Error>
+    where
+        F: FnMut(T) -> Option<io::Error>,
+    {
         let mut err = None;
 
         for result in &mut self.results {
-            if let Some(Err(e)) = result.take() {
-                err.get_or_insert(e);
+            match result.take() {
+                Some(Ok(v)) => {
+                    if let Some(e) = f(v) {
+                        err.get_or_insert(e);
+                    }
+                }
+                Some(Err(e)) => {
+                    err.get_or_insert(e);
+                }
+                None => {}
             }
         }
 
         while let Ok((_, result)) = self.rx.recv() {
-            if let Err(e) = result {
-                err.get_or_insert(e);
+            match result {
+                Ok(v) => {
+                    if let Some(e) = f(v) {
+                        err.get_or_insert(e);
+                    }
+                }
+                Err(e) => {
+                    err.get_or_insert(e);
+                }
             }
         }
 

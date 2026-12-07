@@ -38,6 +38,7 @@ struct Batch {
     blocks: Vec<Block>,
     len: usize,
     i: usize,
+    err: Option<io::Error>,
 }
 
 impl Default for Batch {
@@ -48,6 +49,7 @@ impl Default for Batch {
             blocks: Vec::new(),
             len: 0,
             i: 0,
+            err: None,
         }
     }
 }
@@ -121,7 +123,9 @@ impl<R> MultithreadedReader<R> {
             } => {
                 drop(recycle_tx);
 
-                let err = reorder_rx.drain();
+                let drain_err = reorder_rx.drain(|batch| batch.err);
+                let err = self.batch.err.take().or(drain_err);
+
                 let inner = reader_handle.join().unwrap();
 
                 if let Some(e) = err { Err(e) } else { Ok(inner) }
@@ -223,6 +227,7 @@ where
 
         self.batch.len = 0;
         self.batch.i = 0;
+        self.batch.err = None;
 
         self.state = State::Running {
             reader_handle,
@@ -250,12 +255,13 @@ where
         drop(recycle_tx);
 
         // Discard read errors.
-        let _ = reorder_rx.drain();
+        let _ = reorder_rx.drain(|_| None);
 
         let inner = reader_handle.join().unwrap();
 
         self.batch.len = 0;
         self.batch.i = 0;
+        self.batch.err = None;
 
         self.state = State::Paused(inner);
     }
@@ -287,6 +293,10 @@ where
                 }
 
                 continue;
+            }
+
+            if let Some(e) = self.batch.err.take() {
+                return Err(e);
             }
 
             if let Some(batch) = reorder_rx.recv()? {
@@ -425,7 +435,9 @@ where
                 }
             }
 
-            if inflate_tx.send((id, batch)).is_err() {
+            let has_err = batch.err.is_some();
+
+            if inflate_tx.send((id, batch)).is_err() || has_err {
                 break;
             }
 
@@ -446,6 +458,7 @@ where
     R: Read,
 {
     batch.frames.clear();
+    batch.err = None;
 
     let mut buf_len = rest.len();
 
@@ -461,7 +474,10 @@ where
             Ok(0) => *is_eof = true,
             Ok(n) => buf_len += n,
             Err(ref e) if e.kind() == io::ErrorKind::Interrupted => {}
-            Err(e) => return Err(e),
+            Err(e) => {
+                batch.err = Some(e);
+                break;
+            }
         }
     }
 
@@ -476,10 +492,15 @@ where
         let block_size = usize::from(bsize) + 1;
 
         if block_size < MIN_FRAME_SIZE {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "invalid frame size",
-            ));
+            let err = io::Error::new(io::ErrorKind::InvalidData, "invalid frame size");
+
+            if batch.frames.is_empty() {
+                return Err(err);
+            }
+
+            batch.err = Some(err);
+
+            break;
         }
 
         if pos + block_size > buf_len {
@@ -494,6 +515,10 @@ where
     let remainder = &batch.buf[pos..buf_len];
 
     if batch.frames.is_empty() {
+        if let Some(e) = batch.err.take() {
+            return Err(e);
+        }
+
         if remainder.len() >= BGZF_HEADER_SIZE {
             return Err(io::Error::new(
                 io::ErrorKind::UnexpectedEof,
@@ -504,7 +529,9 @@ where
         return Ok(false);
     }
 
-    rest.extend(remainder);
+    if batch.err.is_none() {
+        rest.extend(remainder);
+    }
 
     Ok(true)
 }
@@ -531,21 +558,29 @@ fn spawn_inflaters(
                     batch.blocks.resize_with(frame_count, Block::default);
                 }
 
-                let mut result = Ok(());
+                let mut len = 0;
 
                 for (i, &(start, end)) in batch.frames.iter().enumerate() {
-                    if let Err(e) =
-                        parse_block(&mut decoder, &batch.buf[start..end], &mut batch.blocks[i])
-                    {
-                        result = Err(e);
-                        break;
+                    match parse_block(&mut decoder, &batch.buf[start..end], &mut batch.blocks[i]) {
+                        Ok(()) => len += 1,
+                        Err(e) => {
+                            batch.err = Some(e);
+                            break;
+                        }
                     }
                 }
 
-                batch.len = frame_count;
-                batch.i = 0;
+                let result = if len == 0
+                    && let Some(e) = batch.err.take()
+                {
+                    Err(e)
+                } else {
+                    batch.len = len;
+                    batch.i = 0;
+                    Ok(batch)
+                };
 
-                if done_tx.send((id, result.map(|_| batch))).is_err() {
+                if done_tx.send((id, result)).is_err() {
                     break;
                 }
             }
