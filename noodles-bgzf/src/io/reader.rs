@@ -3,13 +3,14 @@
 mod builder;
 pub(crate) mod frame;
 
-pub use self::builder::Builder;
-
 use std::io::{self, BufRead, Read, Seek, SeekFrom};
 
-use self::frame::{MAX_FRAME_SIZE, block_initialize};
+pub use self::builder::Builder;
+use self::frame::{block_initialize, read_frame};
 use super::Block;
 use crate::{VirtualPosition, deflate::Decoder, gzi};
+
+const BUF_SIZE: usize = 128 * 1024;
 
 /// A BGZF reader.
 ///
@@ -31,7 +32,9 @@ use crate::{VirtualPosition, deflate::Decoder, gzi};
 pub struct Reader<R> {
     inner: R,
     decoder: Decoder,
-    buf: Box<[u8; MAX_FRAME_SIZE]>,
+    buf: Box<[u8; BUF_SIZE]>,
+    buf_pos: usize,
+    buf_len: usize,
     position: u64,
     block: Block,
 }
@@ -129,11 +132,14 @@ where
     where
         F: FnMut(&mut Decoder, &[u8], &mut Block) -> io::Result<()>,
     {
-        use self::frame::read_frame_into;
-
         loop {
-            if let Some(len) = read_frame_into(&mut self.inner, &mut self.buf)? {
-                f(&mut self.decoder, &self.buf[..len], &mut self.block)?;
+            if let Some((start, end)) = read_frame(
+                &mut self.inner,
+                &mut self.buf,
+                &mut self.buf_pos,
+                &mut self.buf_len,
+            )? {
+                f(&mut self.decoder, &self.buf[start..end], &mut self.block)?;
 
                 self.block.set_position(self.position);
                 self.position += self.block.size();
@@ -196,6 +202,8 @@ where
         let (cpos, upos) = pos.into();
 
         self.inner.seek(SeekFrom::Start(cpos))?;
+        self.buf_pos = 0;
+        self.buf_len = 0;
         self.position = cpos;
 
         if let Err(e) = self.read_block() {

@@ -7,7 +7,7 @@ use std::{
 use super::Reader;
 use crate::{
     deflate::Decoder,
-    io::{Block, reader::MAX_FRAME_SIZE},
+    io::{Block, reader::BUF_SIZE},
 };
 
 /// A BGZF reader builder.
@@ -49,7 +49,9 @@ impl Builder {
         Reader {
             inner: reader,
             decoder: Decoder::new(),
-            buf: Box::new([0; MAX_FRAME_SIZE]),
+            buf: Box::new([0; BUF_SIZE]),
+            buf_pos: 0,
+            buf_len: 0,
             position: 0,
             block: Block::default(),
         }

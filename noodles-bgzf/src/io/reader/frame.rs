@@ -1,5 +1,6 @@
 use std::io::{self, Read};
 
+use super::BUF_SIZE;
 use crate::{BGZF_HEADER_SIZE, BGZF_MAX_ISIZE, deflate::Decoder, gz, io::Block};
 
 const MIN_FRAME_SIZE: usize = BGZF_HEADER_SIZE + gz::TRAILER_SIZE;
@@ -8,22 +9,21 @@ pub(crate) const MAX_FRAME_SIZE: usize = 1 << 16;
 type HeaderBuf = [u8; BGZF_HEADER_SIZE];
 type TrailerBuf = [u8; gz::TRAILER_SIZE];
 
-pub(crate) fn read_frame_into<R>(
+pub(super) fn read_frame<R>(
     reader: &mut R,
-    buf: &mut [u8; MAX_FRAME_SIZE],
-) -> io::Result<Option<usize>>
+    dst: &mut [u8; BUF_SIZE],
+    pos: &mut usize,
+    len: &mut usize,
+) -> io::Result<Option<(usize, usize)>>
 where
     R: Read,
 {
-    let header_buf = &mut buf[..BGZF_HEADER_SIZE];
-
-    match reader.read_exact(header_buf) {
-        Ok(()) => {}
-        Err(ref e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
-        Err(e) => return Err(e),
+    if !fill_buf(reader, BGZF_HEADER_SIZE, dst, pos, len)? {
+        return Ok(None);
     }
 
-    // SAFETY: `header_buf.len() >= mem::size_of::<u16>()`.
+    let header_buf = &dst[*pos..*pos + BGZF_HEADER_SIZE];
+
     let bsize = header_buf
         .last_chunk()
         .map(|b| u16::from_le_bytes(*b))
@@ -38,9 +38,52 @@ where
         ));
     }
 
-    reader.read_exact(&mut buf[BGZF_HEADER_SIZE..block_size])?;
+    if !fill_buf(reader, block_size, dst, pos, len)? {
+        return Err(io::Error::new(
+            io::ErrorKind::UnexpectedEof,
+            "failed to fill whole buffer",
+        ));
+    }
 
-    Ok(Some(block_size))
+    let start = *pos;
+    *pos += block_size;
+
+    Ok(Some((start, start + block_size)))
+}
+
+fn fill_buf<R>(
+    reader: &mut R,
+    min_len: usize,
+    dst: &mut [u8; BUF_SIZE],
+    pos: &mut usize,
+    len: &mut usize,
+) -> io::Result<bool>
+where
+    R: Read,
+{
+    let filled = *len - *pos;
+
+    if filled >= min_len {
+        return Ok(true);
+    }
+
+    if filled > 0 && *pos > 0 {
+        dst.copy_within(*pos..*len, 0);
+    }
+
+    *pos = 0;
+    *len = filled;
+
+    while *len < min_len {
+        match reader.read(&mut dst[*len..]) {
+            Ok(0) => return Ok(false),
+            Ok(n) => *len += n,
+            Err(ref e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+
+    Ok(true)
 }
 
 fn split_frame(buf: &[u8]) -> io::Result<(&HeaderBuf, &[u8], &TrailerBuf)> {
@@ -227,17 +270,23 @@ mod tests {
     }
 
     #[test]
-    fn test_read_frame_into() -> Result<(), Box<dyn std::error::Error>> {
-        let mut src = &BGZF_EOF[..];
-        let mut buf = [0; MAX_FRAME_SIZE];
-        let len = read_frame_into(&mut src, &mut buf)?.ok_or("invalid frame")?;
-        assert_eq!(&buf[..len], BGZF_EOF);
+    fn test_read_frame() -> io::Result<()> {
+        let mut dst = [0; BUF_SIZE];
+        let mut pos = 0;
+        let mut len = 0;
+
+        let (start, end) = read_frame(&mut &BGZF_EOF[..], &mut dst, &mut pos, &mut len)?.unwrap();
+
+        assert_eq!(&dst[start..end], BGZF_EOF);
+        assert_eq!(pos, 28);
+        assert_eq!(len, 28);
+
         Ok(())
     }
 
     #[test]
-    fn test_read_frame_into_with_invalid_block_size() {
-        let data = {
+    fn test_read_frame_with_invalid_block_size() {
+        let src = {
             let mut eof = BGZF_EOF.to_vec();
             // BSIZE = 0
             eof[16] = 0x00;
@@ -245,8 +294,13 @@ mod tests {
             eof
         };
 
-        let mut reader = &data[..];
-        let mut buf = [0; MAX_FRAME_SIZE];
-        assert!(read_frame_into(&mut reader, &mut buf).is_err());
+        let mut dst = [0; BUF_SIZE];
+        let mut pos = 0;
+        let mut len = 0;
+
+        assert!(matches!(
+            read_frame(&mut &src[..], &mut dst, &mut pos, &mut len),
+            Err(e) if e.kind() == io::ErrorKind::InvalidData
+        ));
     }
 }
