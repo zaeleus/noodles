@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+  * bgzf/io/reorder_receiver: Drain results in order.
+
 ## 0.54.0 - 2026-12-03
 
 ### Changed

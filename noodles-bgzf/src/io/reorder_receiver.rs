@@ -42,36 +42,21 @@ impl<T> ReorderReceiver<T> {
     where
         F: FnMut(T) -> Option<io::Error>,
     {
-        let mut err = None;
-
-        for result in &mut self.results {
-            match result.take() {
-                Some(Ok(v)) => {
-                    if let Some(e) = f(v) {
-                        err.get_or_insert(e);
-                    }
-                }
-                Some(Err(e)) => {
-                    err.get_or_insert(e);
-                }
-                None => {}
-            }
+        while let Ok((id, result)) = self.rx.recv() {
+            let i = id % self.results.len();
+            self.results[i] = Some(result);
         }
 
-        while let Ok((_, result)) = self.rx.recv() {
-            match result {
-                Ok(v) => {
-                    if let Some(e) = f(v) {
-                        err.get_or_insert(e);
-                    }
-                }
-                Err(e) => {
-                    err.get_or_insert(e);
-                }
-            }
-        }
+        let len = self.results.len();
+        self.results.rotate_left(self.next_id % len);
 
-        err
+        self.results
+            .into_iter()
+            .flatten()
+            .find_map(|result| match result {
+                Ok(v) => f(v),
+                Err(e) => Some(e),
+            })
     }
 }
 
