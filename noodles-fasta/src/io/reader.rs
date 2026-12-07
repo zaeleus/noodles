@@ -298,7 +298,10 @@ where
         let line_base_count = usize::try_from(record.line_base_count().get()).ok();
         let line_width = usize::try_from(record.line_width().get()).ok();
 
-        if let (Some(lbc), Some(lw)) = (line_base_count, line_width) {
+        if let (Some(lbc), Some(lw)) = (line_base_count, line_width)
+            && lbc <= lw
+            && lw <= sequence::MAX_BUF_SIZE
+        {
             read_sequence_strided(
                 &mut self.inner,
                 &mut self.buf,

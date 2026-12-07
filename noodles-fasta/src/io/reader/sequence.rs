@@ -257,7 +257,7 @@ fn read_sequence_limit_inner(
     (src.len(), false)
 }
 
-const MAX_BUF_SIZE: usize = 256 * 1024;
+pub(super) const MAX_BUF_SIZE: usize = 256 * 1024;
 
 pub(super) fn read_sequence_strided<R>(
     reader: &mut R,
@@ -282,7 +282,11 @@ where
 
     let newline_count = (offset + len - 1) / line_base_count;
     let newline_len = line_width - line_base_count;
-    let mut remaining = len + newline_count * newline_len;
+
+    let mut remaining = newline_count
+        .checked_mul(newline_len)
+        .and_then(|n| n.checked_add(len))
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "invalid line width"))?;
 
     while remaining > 0 {
         let n = remaining.min(buf_size - offset);
@@ -405,6 +409,19 @@ mod tests {
         t(&mut buf, b"ACGT\nACGT\nAC\n", 3, 6, 4, 5, b"TACGTA")?;
 
         t(&mut buf, b"ACGT\r\nACGT\r\nAC\r\n", 3, 6, 4, 6, b"TACGTA")?;
+
+        assert!(matches!(
+            read_sequence_strided(
+                &mut io::empty(),
+                &mut Vec::new(),
+                0,
+                usize::MAX,
+                1,
+                MAX_BUF_SIZE,
+                &mut Vec::new(),
+            ),
+            Err(e) if e.kind() == io::ErrorKind::InvalidData
+        ));
 
         Ok(())
     }
