@@ -21,7 +21,6 @@ type RecycleRx = Receiver<Batch>;
 
 const MIN_FRAME_SIZE: usize = BGZF_HEADER_SIZE + gz::TRAILER_SIZE;
 const BATCH_BUF_SIZE: usize = 128 * 1024;
-const NON_WORKER_COUNT: usize = 2;
 
 enum State<R> {
     Paused(R),
@@ -208,7 +207,7 @@ where
             panic!("invalid state");
         };
 
-        let batch_count = self.worker_count.get() + NON_WORKER_COUNT;
+        let batch_count = self.worker_count.get() * 2;
 
         let (inflate_tx, inflate_rx) = crossbeam_channel::bounded(batch_count);
         let (done_tx, done_rx) = crossbeam_channel::bounded(batch_count);
