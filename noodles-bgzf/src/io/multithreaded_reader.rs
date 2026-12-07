@@ -13,8 +13,8 @@ use super::{
 };
 use crate::{BGZF_HEADER_SIZE, VirtualPosition, deflate::Decoder, gz, gzi};
 
-type InflateTx = Sender<(usize, Batch)>;
-type InflateRx = Receiver<(usize, Batch)>;
+type InflateTx = Sender<(usize, Batch, DoneTx)>;
+type InflateRx = Receiver<(usize, Batch, DoneTx)>;
 type DoneTx = Sender<(usize, io::Result<Batch>)>;
 type RecycleTx = Sender<Batch>;
 type RecycleRx = Receiver<Batch>;
@@ -59,9 +59,9 @@ impl Default for Batch {
 /// This is a multithreaded BGZF reader that uses a thread pool to decompress block data. It places
 /// the inner reader on its own thread to read raw frames asynchronously.
 pub struct MultithreadedReader<R> {
-    pool: rayon::ThreadPool,
+    inflate_tx: Option<InflateTx>,
+    inflater_handles: Vec<JoinHandle<()>>,
     state: State<R>,
-    worker_count: NonZero<usize>,
     position: u64,
     batch: Batch,
     block: Block,
@@ -114,7 +114,7 @@ impl<R> MultithreadedReader<R> {
     fn shutdown(&mut self) -> io::Result<R> {
         let state = mem::replace(&mut self.state, State::Done);
 
-        match state {
+        let result = match state {
             State::Paused(inner) => Ok(inner),
             State::Running {
                 reader_handle,
@@ -131,7 +131,15 @@ impl<R> MultithreadedReader<R> {
                 if let Some(e) = err { Err(e) } else { Ok(inner) }
             }
             State::Done => panic!("invalid state"),
+        };
+
+        self.inflate_tx.take();
+
+        for handle in self.inflater_handles.drain(..) {
+            handle.join().unwrap();
         }
+
+        result
     }
 }
 
@@ -166,15 +174,14 @@ where
     /// );
     /// ```
     pub fn with_worker_count(worker_count: NonZero<usize>, inner: R) -> Self {
-        let pool = rayon::ThreadPoolBuilder::new()
-            .num_threads(worker_count.get())
-            .build()
-            .unwrap();
+        let batch_count = worker_count.get() * 2;
+        let (inflate_tx, inflate_rx) = crossbeam_channel::bounded(batch_count);
+        let inflater_handles = spawn_inflaters(worker_count, inflate_rx);
 
         Self {
-            pool,
+            inflate_tx: Some(inflate_tx),
+            inflater_handles,
             state: State::Paused(inner),
-            worker_count,
             position: 0,
             batch: Batch::default(),
             block: Block::default(),
@@ -211,17 +218,16 @@ where
             panic!("invalid state");
         };
 
-        let batch_count = self.worker_count.get() * 2;
+        let worker_count = self.inflater_handles.len();
+        let batch_count = worker_count * 2;
 
-        let (inflate_tx, inflate_rx) = crossbeam_channel::bounded(batch_count);
+        let inflate_tx = self.inflate_tx.as_ref().expect("invalid state").clone();
         let (done_tx, done_rx) = crossbeam_channel::bounded(batch_count);
         let (recycle_tx, recycle_rx) = crossbeam_channel::bounded(batch_count);
 
         for _ in 0..batch_count {
             recycle_tx.send(Batch::default()).unwrap();
         }
-
-        spawn_inflaters(&self.pool, self.worker_count, inflate_rx, done_tx.clone());
 
         let reader_handle = spawn_reader(inner, inflate_tx, done_tx, recycle_rx);
 
@@ -437,7 +443,7 @@ where
 
             let has_err = batch.err.is_some();
 
-            if inflate_tx.send((id, batch)).is_err() || has_err {
+            if inflate_tx.send((id, batch, done_tx.clone())).is_err() || has_err {
                 break;
             }
 
@@ -536,56 +542,57 @@ where
     Ok(true)
 }
 
-fn spawn_inflaters(
-    pool: &rayon::ThreadPool,
-    worker_count: NonZero<usize>,
-    inflate_rx: InflateRx,
-    done_tx: DoneTx,
-) {
+fn spawn_inflaters(worker_count: NonZero<usize>, inflate_rx: InflateRx) -> Vec<JoinHandle<()>> {
     use super::reader::frame::parse_block;
 
-    for _ in 0..worker_count.get() {
-        let inflate_rx = inflate_rx.clone();
-        let done_tx = done_tx.clone();
+    (0..worker_count.get())
+        .map(|_| {
+            let inflate_rx = inflate_rx.clone();
+            let inflate_rx = inflate_rx.clone();
 
-        pool.spawn(move || {
-            let mut decoder = Decoder::new();
+            thread::spawn(move || {
+                let mut decoder = Decoder::new();
 
-            while let Ok((id, mut batch)) = inflate_rx.recv() {
-                let frame_count = batch.frames.len();
+                while let Ok((id, mut batch, done_tx)) = inflate_rx.recv() {
+                    let frame_count = batch.frames.len();
 
-                if batch.blocks.len() < frame_count {
-                    batch.blocks.resize_with(frame_count, Block::default);
-                }
+                    if batch.blocks.len() < frame_count {
+                        batch.blocks.resize_with(frame_count, Block::default);
+                    }
 
-                let mut len = 0;
+                    let mut len = 0;
 
-                for (i, &(start, end)) in batch.frames.iter().enumerate() {
-                    match parse_block(&mut decoder, &batch.buf[start..end], &mut batch.blocks[i]) {
-                        Ok(()) => len += 1,
-                        Err(e) => {
-                            batch.err = Some(e);
-                            break;
+                    for (i, &(start, end)) in batch.frames.iter().enumerate() {
+                        match parse_block(
+                            &mut decoder,
+                            &batch.buf[start..end],
+                            &mut batch.blocks[i],
+                        ) {
+                            Ok(()) => len += 1,
+                            Err(e) => {
+                                batch.err = Some(e);
+                                break;
+                            }
                         }
                     }
-                }
 
-                let result = if len == 0
-                    && let Some(e) = batch.err.take()
-                {
-                    Err(e)
-                } else {
-                    batch.len = len;
-                    batch.i = 0;
-                    Ok(batch)
-                };
+                    let result = if len == 0
+                        && let Some(e) = batch.err.take()
+                    {
+                        Err(e)
+                    } else {
+                        batch.len = len;
+                        batch.i = 0;
+                        Ok(batch)
+                    };
 
-                if done_tx.send((id, result)).is_err() {
-                    break;
+                    if done_tx.send((id, result)).is_err() {
+                        break;
+                    }
                 }
-            }
+            })
         })
-    }
+        .collect()
 }
 
 #[cfg(test)]
