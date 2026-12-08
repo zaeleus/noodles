@@ -107,18 +107,52 @@ fn state_cumulative_frequency(s: u32, bits: u32) -> u32 {
     s & ((1 << bits) - 1)
 }
 
-fn cumulative_frequencies_symbol(cumulative_frequencies: &[u32], frequency: u32) -> u8 {
+/// Fills the decoding table of one frequency distribution.
+///
+/// `symbols` and `steps` are indexed by cumulative frequency slot (`0..1 << bits`). `symbols[f]` is
+/// the symbol whose cumulative frequency range holds `f`, the last symbol whose cumulative
+/// frequency is not above `f`. `steps[f]` packs that symbol's frequency and `f`'s offset in its
+/// range as `frequency << 16 | offset`, the two values a state step needs. One lookup per decoded
+/// symbol then replaces a scan over the cumulative frequencies.
+///
+/// This follows the decoding tables of pasta (https://github.com/DylanCosto/pasta), which derives
+/// from noodles.
+fn build_symbol_table(
+    frequencies: &[u32; ALPHABET_SIZE],
+    cumulative_frequencies: &[u32; ALPHABET_SIZE],
+    bits: u32,
+    symbols: &mut [u8],
+    steps: &mut [u32],
+) -> io::Result<()> {
     let mut sym = 0;
 
-    while sym < 255 && frequency >= cumulative_frequencies[usize::from(sym + 1)] {
-        sym += 1;
+    for ((f, s), t) in (0..).zip(symbols).zip(steps) {
+        while sym < 255 && f >= cumulative_frequencies[usize::from(sym + 1)] {
+            sym += 1;
+        }
+
+        let i = usize::from(sym);
+
+        let frequency = u16::try_from(frequencies[i]).map_err(|_| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                "invalid rANS Nx16 symbol frequency",
+            )
+        })?;
+
+        let offset = f.wrapping_sub(cumulative_frequencies[i]) & 0xffff;
+
+        *s = sym;
+        *t = (u32::from(frequency) << 16) | offset;
     }
 
-    sym
+    debug_assert!(bits <= 16);
+
+    Ok(())
 }
 
-fn state_step(s: u32, f: u32, g: u32, bits: u32) -> u32 {
-    f * (s >> bits) + (s & ((1 << bits) - 1)) - g
+fn state_step(s: u32, step: u32, bits: u32) -> u32 {
+    (step >> 16) * (s >> bits) + (step & 0xffff)
 }
 
 fn state_renormalize(mut s: u32, src: &mut &[u8]) -> io::Result<u32> {
