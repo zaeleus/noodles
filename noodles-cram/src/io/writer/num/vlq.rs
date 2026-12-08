@@ -16,6 +16,11 @@ pub fn write_uint7<W>(writer: &mut W, mut n: u32) -> io::Result<()>
 where
     W: Write,
 {
+    // Most values fit in one byte. Adapted from pasta (https://github.com/DylanCosto/pasta).
+    if n < 0x80 {
+        return writer.write_all(&[n as u8]);
+    }
+
     let mut buf = [0; 5];
 
     let mut i = buf.len() - 1;
@@ -61,6 +66,8 @@ mod tests {
         t(&mut buf, 2097152, &[0x81, 0x80, 0x80, 0x00])?;
         t(&mut buf, 134217728, &[0xc0, 0x80, 0x80, 0x00])?;
         t(&mut buf, 268435455, &[0xff, 0xff, 0xff, 0x7f])?;
+
+        t(&mut buf, u32::MAX, &[0x8f, 0xff, 0xff, 0xff, 0x7f])?;
 
         Ok(())
     }
