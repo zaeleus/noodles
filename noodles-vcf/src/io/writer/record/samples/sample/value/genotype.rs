@@ -17,8 +17,30 @@ pub(super) fn write_genotype<W>(
 where
     W: Write,
 {
-    let alleles: Vec<_> = genotype.iter().collect::<io::Result<_>>()?;
-    write_alleles(writer, header.file_format(), &alleles)
+    let file_format = header.file_format();
+    let mut iter = genotype.iter();
+
+    // Haploid and diploid genotypes, nearly all of them, are written without collecting the
+    // alleles in a `Vec`, as in pasta (https://github.com/DylanCosto/pasta).
+    let Some(a) = iter.next().transpose()? else {
+        return write_alleles(writer, file_format, &[]);
+    };
+
+    let Some(b) = iter.next().transpose()? else {
+        return write_alleles(writer, file_format, &[a]);
+    };
+
+    let Some(c) = iter.next().transpose()? else {
+        return write_alleles(writer, file_format, &[a, b]);
+    };
+
+    let alleles: Vec<_> = [a, b, c]
+        .into_iter()
+        .map(Ok)
+        .chain(iter)
+        .collect::<io::Result<_>>()?;
+
+    write_alleles(writer, file_format, &alleles)
 }
 
 fn write_alleles<W>(
