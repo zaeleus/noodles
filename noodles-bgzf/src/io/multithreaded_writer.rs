@@ -24,8 +24,6 @@ type DoneTx = Sender<(usize, io::Result<Buffer>)>;
 type RecycleTx = Sender<Buffer>;
 type RecycleRx = Receiver<Buffer>;
 
-const NON_WORKER_COUNT: usize = 2;
-
 enum State<W> {
     Paused(W),
     Running {
@@ -213,7 +211,7 @@ where
             unreachable!();
         };
 
-        let buffer_count = self.worker_count.get() + NON_WORKER_COUNT;
+        let buffer_count = self.worker_count.get() * 2;
 
         let (deflate_tx, deflate_rx) = crossbeam_channel::bounded(buffer_count);
         let (done_tx, done_rx) = crossbeam_channel::bounded(buffer_count);
