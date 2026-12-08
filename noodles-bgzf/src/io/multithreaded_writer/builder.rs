@@ -3,10 +3,15 @@ use std::{io::Write, num::NonZero};
 use super::{Buffer, MultithreadedWriter};
 use crate::io::{ThreadPool, writer::CompressionLevel};
 
+enum Pool {
+    WorkerCount(NonZero<usize>),
+    ThreadPool(ThreadPool),
+}
+
 /// A multithreaded BGZF writer builder.
 pub struct Builder {
+    pool: Pool,
     compression_level: CompressionLevel,
-    worker_count: NonZero<usize>,
 }
 
 impl Builder {
@@ -37,7 +42,24 @@ impl Builder {
     ///     .set_worker_count(NonZero::<usize>::MIN);
     /// ```
     pub fn set_worker_count(mut self, worker_count: NonZero<usize>) -> Self {
-        self.worker_count = worker_count;
+        self.pool = Pool::WorkerCount(worker_count);
+        self
+    }
+
+    /// Sets a thread pool.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::num::NonZero;
+    /// use noodles_bgzf::{self as bgzf, io::ThreadPool};
+    ///
+    /// let pool = ThreadPool::new(NonZero::<usize>::MIN);
+    /// let builder = bgzf::io::multithreaded_writer::Builder::default()
+    ///     .set_thread_pool(pool);
+    /// ```
+    pub fn set_thread_pool(mut self, pool: ThreadPool) -> Self {
+        self.pool = Pool::ThreadPool(pool);
         self
     }
 
@@ -58,8 +80,13 @@ impl Builder {
     {
         use super::State;
 
+        let pool = match self.pool {
+            Pool::WorkerCount(worker_count) => ThreadPool::new(worker_count),
+            Pool::ThreadPool(pool) => pool,
+        };
+
         MultithreadedWriter {
-            pool: ThreadPool::new(self.worker_count),
+            pool,
             state: State::Paused(writer),
             buffer: Buffer::default(),
             compression_level: self.compression_level.into(),
@@ -70,8 +97,8 @@ impl Builder {
 impl Default for Builder {
     fn default() -> Self {
         Self {
+            pool: Pool::WorkerCount(NonZero::<usize>::MIN),
             compression_level: CompressionLevel::default(),
-            worker_count: NonZero::<usize>::MIN,
         }
     }
 }

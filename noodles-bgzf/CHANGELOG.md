@@ -6,6 +6,8 @@
 
   * bgzf/io: Add thread pool (`ThreadPool`).
 
+    A thread pool can now be shared among multithreader writers.
+
 ### Fixed
 
   * bgzf/io/reorder_receiver: Drain results in order.
