@@ -13,14 +13,13 @@ use crossbeam_channel::{Receiver, Sender};
 
 pub use self::builder::Builder;
 use super::{
-    ReorderReceiver,
+    ReorderReceiver, ThreadPool,
+    thread_pool::Job,
     writer::{BGZF_EOF, CompressionLevelImpl, MAX_BUF_SIZE},
 };
 use crate::deflate::Encoder;
 
-type DeflateTx = Sender<(usize, Buffer)>;
-type DeflateRx = Receiver<(usize, Buffer)>;
-type DoneTx = Sender<(usize, io::Result<Buffer>)>;
+pub(super) type DoneTx = Sender<(usize, io::Result<Buffer>)>;
 type RecycleTx = Sender<Buffer>;
 type RecycleRx = Receiver<Buffer>;
 
@@ -28,8 +27,7 @@ enum State<W> {
     Paused(W),
     Running {
         writer_handle: JoinHandle<(W, io::Result<()>)>,
-        deflater_handles: Vec<JoinHandle<()>>,
-        deflate_tx: DeflateTx,
+        done_tx: DoneTx,
         recycle_rx: RecycleRx,
         next_id: usize,
     },
@@ -38,7 +36,7 @@ enum State<W> {
     Done,
 }
 
-struct Buffer {
+pub(super) struct Buffer {
     src: Vec<u8>,
     dst: Vec<u8>,
     crc32: u32,
@@ -61,8 +59,8 @@ pub struct MultithreadedWriter<W>
 where
     W: Write + Send + 'static,
 {
+    pool: ThreadPool,
     state: State<W>,
-    worker_count: NonZero<usize>,
     buffer: Buffer,
     compression_level: CompressionLevelImpl,
 }
@@ -124,19 +122,14 @@ where
             State::Paused(inner) | State::Finished(inner) | State::Errored(inner) => inner,
             State::Running {
                 writer_handle,
-                deflater_handles,
-                deflate_tx,
+                done_tx,
                 recycle_rx,
                 ..
             } => {
-                drop(deflate_tx);
+                drop(done_tx);
                 drop(recycle_rx);
 
                 let (inner, _) = writer_handle.join().unwrap();
-
-                for handle in deflater_handles {
-                    handle.join().unwrap();
-                }
 
                 inner
             }
@@ -211,9 +204,9 @@ where
             unreachable!();
         };
 
-        let buffer_count = self.worker_count.get() * 2;
+        let worker_count = self.pool.worker_count().get();
+        let buffer_count = worker_count * 2;
 
-        let (deflate_tx, deflate_rx) = crossbeam_channel::bounded(buffer_count);
         let (done_tx, done_rx) = crossbeam_channel::bounded(buffer_count);
         let (recycle_tx, recycle_rx) = crossbeam_channel::bounded(buffer_count);
 
@@ -224,17 +217,9 @@ where
         let reorder_rx = ReorderReceiver::new(done_rx, buffer_count);
         let writer_handle = spawn_writer(inner, reorder_rx, recycle_tx);
 
-        let deflater_handles = spawn_deflaters(
-            self.worker_count,
-            self.compression_level,
-            deflate_rx,
-            done_tx,
-        );
-
         self.state = State::Running {
             writer_handle,
-            deflater_handles,
-            deflate_tx,
+            done_tx,
             recycle_rx,
             next_id: 0,
         };
@@ -249,8 +234,7 @@ where
 
         let State::Running {
             writer_handle,
-            deflater_handles,
-            deflate_tx,
+            done_tx,
             recycle_rx,
             ..
         } = state
@@ -258,14 +242,10 @@ where
             unreachable!();
         };
 
-        drop(deflate_tx);
+        drop(done_tx);
         drop(recycle_rx);
 
         let (inner, result) = writer_handle.join().unwrap();
-
-        for handle in deflater_handles {
-            handle.join().unwrap();
-        }
 
         match result {
             Ok(()) => {
@@ -291,7 +271,7 @@ where
         self.resume();
 
         let State::Running {
-            deflate_tx,
+            done_tx,
             recycle_rx,
             next_id,
             ..
@@ -311,9 +291,12 @@ where
 
         let buffer = mem::replace(&mut self.buffer, next_buffer);
 
-        if deflate_tx.send((id, buffer)).is_err() {
-            return self.pause();
-        }
+        self.pool.submit(Job::Deflate {
+            id,
+            buffer,
+            compression_level: self.compression_level,
+            done_tx: done_tx.clone(),
+        });
 
         Ok(())
     }
@@ -400,33 +383,9 @@ where
     Ok(())
 }
 
-fn spawn_deflaters(
-    worker_count: NonZero<usize>,
-    compression_level: CompressionLevelImpl,
-    deflate_rx: DeflateRx,
-    done_tx: DoneTx,
-) -> Vec<JoinHandle<()>> {
-    (0..worker_count.get())
-        .map(|_| {
-            let deflate_rx = deflate_rx.clone();
-            let done_tx = done_tx.clone();
-
-            thread::spawn(move || {
-                let mut encoder = Encoder::new(compression_level);
-
-                while let Ok((id, mut buffer)) = deflate_rx.recv() {
-                    let result = encoder.encode(&buffer.src, &mut buffer.dst).map(|crc32| {
-                        buffer.crc32 = crc32;
-                        buffer
-                    });
-
-                    if done_tx.send((id, result)).is_err() {
-                        break;
-                    }
-                }
-            })
-        })
-        .collect()
+pub(super) fn deflate(encoder: &mut Encoder, mut buffer: Buffer) -> io::Result<Buffer> {
+    buffer.crc32 = encoder.encode(&buffer.src, &mut buffer.dst)?;
+    Ok(buffer)
 }
 
 fn writer_finished() -> io::Error {

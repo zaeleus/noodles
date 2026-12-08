@@ -1,7 +1,7 @@
 use std::{io::Write, num::NonZero};
 
 use super::{Buffer, MultithreadedWriter};
-use crate::io::writer::CompressionLevel;
+use crate::io::{ThreadPool, writer::CompressionLevel};
 
 /// A multithreaded BGZF writer builder.
 pub struct Builder {
@@ -59,8 +59,8 @@ impl Builder {
         use super::State;
 
         MultithreadedWriter {
+            pool: ThreadPool::new(self.worker_count),
             state: State::Paused(writer),
-            worker_count: self.worker_count,
             buffer: Buffer::default(),
             compression_level: self.compression_level.into(),
         }

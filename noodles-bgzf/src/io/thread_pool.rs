@@ -6,15 +6,20 @@ use std::{
 
 use crossbeam_channel::{Receiver, Sender};
 
-use crate::deflate::Decoder;
-
-use super::multithreaded_reader;
+use super::{multithreaded_reader, multithreaded_writer, writer::CompressionLevelImpl};
+use crate::deflate::{Decoder, Encoder};
 
 pub(super) enum Job {
     Inflate {
         id: usize,
         batch: multithreaded_reader::Batch,
         done_tx: multithreaded_reader::DoneTx,
+    },
+    Deflate {
+        id: usize,
+        buffer: multithreaded_writer::Buffer,
+        compression_level: CompressionLevelImpl,
+        done_tx: multithreaded_writer::DoneTx,
     },
 }
 
@@ -65,12 +70,24 @@ fn spawn_workers(worker_count: NonZero<usize>, rx: Receiver<Job>) -> Vec<JoinHan
 
             thread::spawn(move || {
                 let mut decoder = None;
+                let mut encoder = None;
 
                 while let Ok(job) = rx.recv() {
                     match job {
                         Job::Inflate { id, batch, done_tx } => {
                             let decoder = decoder.get_or_insert_with(Decoder::new);
                             let result = multithreaded_reader::inflate(decoder, batch);
+                            let _ = done_tx.send((id, result));
+                        }
+                        Job::Deflate {
+                            id,
+                            buffer,
+                            compression_level,
+                            done_tx,
+                        } => {
+                            let encoder =
+                                encoder.get_or_insert_with(|| Encoder::new(compression_level));
+                            let result = multithreaded_writer::deflate(encoder, buffer);
                             let _ = done_tx.send((id, result));
                         }
                     }
