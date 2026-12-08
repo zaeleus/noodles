@@ -3,7 +3,7 @@
 mod block;
 mod buf_read;
 pub mod indexed_reader;
-mod multithreaded_reader;
+pub mod multithreaded_reader;
 pub mod multithreaded_writer;
 mod read;
 pub mod reader;

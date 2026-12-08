@@ -1,3 +1,7 @@
+//! Multithreaded BGZF reader.
+
+mod builder;
+
 use std::{
     io::{self, BufRead, Read, Seek, SeekFrom},
     mem,
@@ -7,6 +11,7 @@ use std::{
 
 use crossbeam_channel::{Receiver, Sender};
 
+pub use self::builder::Builder;
 use super::{
     Block, ReorderReceiver, ThreadPool,
     reader::frame::{MAX_FRAME_SIZE, block_initialize},
@@ -164,13 +169,9 @@ where
     /// );
     /// ```
     pub fn with_worker_count(worker_count: NonZero<usize>, inner: R) -> Self {
-        Self {
-            pool: ThreadPool::new(worker_count),
-            state: State::Paused(inner),
-            position: 0,
-            batch: Batch::default(),
-            block: Block::default(),
-        }
+        Builder::default()
+            .set_worker_count(worker_count)
+            .build_from_reader(inner)
     }
 
     /// Returns a mutable reference to the underlying reader.

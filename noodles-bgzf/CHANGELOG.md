@@ -6,7 +6,10 @@
 
   * bgzf/io: Add thread pool (`ThreadPool`).
 
-    A thread pool can now be shared among multithreader writers.
+    A thread pool can now be shared among multithreader reader and writers via
+    their builders (`Builder::set_thread_pool`).
+
+  * bgzf/io/multithreaded_reader: Add `Builder`.
 
 ### Fixed
 
