@@ -23,11 +23,21 @@ pub(super) enum Job {
     },
 }
 
+/// A thread pool for multithreaded BGZF readers and writers.
 #[derive(Clone)]
-pub(super) struct ThreadPool(Arc<Inner>);
+pub struct ThreadPool(Arc<Inner>);
 
 impl ThreadPool {
-    pub(super) fn new(worker_count: NonZero<usize>) -> Self {
+    /// Creates a thread pool with the given number of workers.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::num::NonZero;
+    /// use noodles_bgzf::io::ThreadPool;
+    /// let pool = ThreadPool::new(NonZero::<usize>::MIN);
+    /// ```
+    pub fn new(worker_count: NonZero<usize>) -> Self {
         let (tx, rx) = crossbeam_channel::unbounded();
         let handles = spawn_workers(worker_count, rx);
 
@@ -38,7 +48,17 @@ impl ThreadPool {
         }))
     }
 
-    pub(super) fn worker_count(&self) -> NonZero<usize> {
+    /// Returns the number of workers in the pool.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::num::NonZero;
+    /// use noodles_bgzf::io::ThreadPool;
+    /// let pool = ThreadPool::new(NonZero::<usize>::MIN);
+    /// assert_eq!(pool.worker_count(), NonZero::<usize>::MIN);
+    /// ```
+    pub fn worker_count(&self) -> NonZero<usize> {
         self.0.worker_count
     }
 

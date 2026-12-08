@@ -13,12 +13,12 @@ mod thread_pool;
 pub mod writer;
 
 pub(crate) use self::block::Block;
+use self::reorder_receiver::ReorderReceiver;
 pub use self::{
     buf_read::BufRead, indexed_reader::IndexedReader, multithreaded_reader::MultithreadedReader,
     multithreaded_writer::MultithreadedWriter, read::Read, reader::Reader, seek::Seek,
-    writer::Writer,
+    thread_pool::ThreadPool, writer::Writer,
 };
-use self::{reorder_receiver::ReorderReceiver, thread_pool::ThreadPool};
 
 #[cfg(test)]
 mod tests {

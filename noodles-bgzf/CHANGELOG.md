@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+  * bgzf/io: Add thread pool (`ThreadPool`).
+
 ### Fixed
 
   * bgzf/io/reorder_receiver: Drain results in order.
