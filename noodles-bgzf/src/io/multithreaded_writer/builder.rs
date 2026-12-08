@@ -58,16 +58,9 @@ impl Builder {
     {
         use super::State;
 
-        let worker_count = self.worker_count.get();
-
-        let pool = rayon::ThreadPoolBuilder::new()
-            .num_threads(worker_count)
-            .build()
-            .unwrap();
-
         MultithreadedWriter {
-            pool,
             state: State::Paused(writer),
+            worker_count: self.worker_count,
             buffer: Buffer::default(),
             compression_level: self.compression_level.into(),
         }

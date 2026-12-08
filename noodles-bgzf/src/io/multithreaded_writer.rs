@@ -30,6 +30,7 @@ enum State<W> {
     Paused(W),
     Running {
         writer_handle: JoinHandle<(W, io::Result<()>)>,
+        deflater_handles: Vec<JoinHandle<()>>,
         deflate_tx: DeflateTx,
         recycle_rx: RecycleRx,
         next_id: usize,
@@ -62,8 +63,8 @@ pub struct MultithreadedWriter<W>
 where
     W: Write + Send + 'static,
 {
-    pool: rayon::ThreadPool,
     state: State<W>,
+    worker_count: NonZero<usize>,
     buffer: Buffer,
     compression_level: CompressionLevelImpl,
 }
@@ -125,13 +126,20 @@ where
             State::Paused(inner) | State::Finished(inner) | State::Errored(inner) => inner,
             State::Running {
                 writer_handle,
+                deflater_handles,
                 deflate_tx,
                 recycle_rx,
                 ..
             } => {
                 drop(deflate_tx);
                 drop(recycle_rx);
+
                 let (inner, _) = writer_handle.join().unwrap();
+
+                for handle in deflater_handles {
+                    handle.join().unwrap();
+                }
+
                 inner
             }
             State::Done => unreachable!(),
@@ -205,8 +213,7 @@ where
             unreachable!();
         };
 
-        let worker_count = self.pool.current_num_threads();
-        let buffer_count = worker_count + NON_WORKER_COUNT;
+        let buffer_count = self.worker_count.get() + NON_WORKER_COUNT;
 
         let (deflate_tx, deflate_rx) = crossbeam_channel::bounded(buffer_count);
         let (done_tx, done_rx) = crossbeam_channel::bounded(buffer_count);
@@ -219,9 +226,8 @@ where
         let reorder_rx = ReorderReceiver::new(done_rx, buffer_count);
         let writer_handle = spawn_writer(inner, reorder_rx, recycle_tx);
 
-        spawn_deflaters(
-            &self.pool,
-            worker_count,
+        let deflater_handles = spawn_deflaters(
+            self.worker_count,
             self.compression_level,
             deflate_rx,
             done_tx,
@@ -229,6 +235,7 @@ where
 
         self.state = State::Running {
             writer_handle,
+            deflater_handles,
             deflate_tx,
             recycle_rx,
             next_id: 0,
@@ -244,6 +251,7 @@ where
 
         let State::Running {
             writer_handle,
+            deflater_handles,
             deflate_tx,
             recycle_rx,
             ..
@@ -256,6 +264,10 @@ where
         drop(recycle_rx);
 
         let (inner, result) = writer_handle.join().unwrap();
+
+        for handle in deflater_handles {
+            handle.join().unwrap();
+        }
 
         match result {
             Ok(()) => {
@@ -391,31 +403,32 @@ where
 }
 
 fn spawn_deflaters(
-    pool: &rayon::ThreadPool,
-    worker_count: usize,
+    worker_count: NonZero<usize>,
     compression_level: CompressionLevelImpl,
     deflate_rx: DeflateRx,
     done_tx: DoneTx,
-) {
-    for _ in 0..worker_count {
-        let deflate_rx = deflate_rx.clone();
-        let done_tx = done_tx.clone();
+) -> Vec<JoinHandle<()>> {
+    (0..worker_count.get())
+        .map(|_| {
+            let deflate_rx = deflate_rx.clone();
+            let done_tx = done_tx.clone();
 
-        pool.spawn(move || {
-            let mut encoder = Encoder::new(compression_level);
+            thread::spawn(move || {
+                let mut encoder = Encoder::new(compression_level);
 
-            while let Ok((id, mut buffer)) = deflate_rx.recv() {
-                let result = encoder.encode(&buffer.src, &mut buffer.dst).map(|crc32| {
-                    buffer.crc32 = crc32;
-                    buffer
-                });
+                while let Ok((id, mut buffer)) = deflate_rx.recv() {
+                    let result = encoder.encode(&buffer.src, &mut buffer.dst).map(|crc32| {
+                        buffer.crc32 = crc32;
+                        buffer
+                    });
 
-                if done_tx.send((id, result)).is_err() {
-                    break;
+                    if done_tx.send((id, result)).is_err() {
+                        break;
+                    }
                 }
-            }
-        });
-    }
+            })
+        })
+        .collect()
 }
 
 fn writer_finished() -> io::Error {
