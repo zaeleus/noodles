@@ -34,8 +34,13 @@ pub(super) fn write_key<W>(writer: &mut W, key: &str) -> Result<(), WriteError>
 where
     W: Write,
 {
+    validate_key(key)?;
+    writer.write_all(key.as_bytes()).map_err(WriteError::Io)
+}
+
+pub(super) fn validate_key(key: &str) -> Result<(), WriteError> {
     if is_valid(key) {
-        writer.write_all(key.as_bytes()).map_err(WriteError::Io)
+        Ok(())
     } else {
         Err(WriteError::Invalid(key.into()))
     }
