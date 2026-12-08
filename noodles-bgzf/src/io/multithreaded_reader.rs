@@ -21,6 +21,9 @@ type RecycleRx = Receiver<Buffer>;
 
 const NON_WORKER_COUNT: usize = 2;
 
+// Blocks in flight per worker. Adapted from pasta (https://github.com/DylanCosto/pasta).
+const BLOCKS_PER_WORKER: usize = 4;
+
 enum State<R> {
     Paused(R),
     Running {
@@ -198,7 +201,7 @@ where
             panic!("invalid state");
         };
 
-        let buffer_count = self.worker_count.get() + NON_WORKER_COUNT;
+        let buffer_count = self.worker_count.get() * BLOCKS_PER_WORKER + NON_WORKER_COUNT;
 
         let (inflate_tx, inflate_rx) = crossbeam_channel::bounded(buffer_count);
         let (done_tx, done_rx) = crossbeam_channel::bounded(buffer_count);
