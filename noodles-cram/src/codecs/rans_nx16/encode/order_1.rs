@@ -56,20 +56,17 @@ pub fn encode(src: &[u8], ctx: &Context, state_count: usize, dst: &mut Vec<u8>) 
         }
     }
 
-    for (state, chunk) in states.iter_mut().rev().zip(chunks.iter().rev()) {
-        for syms in chunk.windows(CONTEXT_SIZE).rev() {
-            let (i, j) = (usize::from(syms[0]), usize::from(syms[1]));
+    // The decoder interleaves the states, so encode in reverse interleaved order.
+    let chunk_size = chunks.first().map_or(0, |chunk| chunk.len());
+
+    for k in (0..chunk_size).rev() {
+        for (state, chunk) in states.iter_mut().zip(&chunks).rev() {
+            let prev_sym = if k == 0 { NUL } else { chunk[k - 1] };
+            let (i, j) = (usize::from(prev_sym), usize::from(chunk[k]));
             let (f, g) = (frequencies[i][j], cumulative_frequencies[i][j]);
             *state = state_renormalize(*state, f, NORMALIZATION_BITS, &mut buf);
             *state = state_step(*state, f, g, NORMALIZATION_BITS);
         }
-    }
-
-    for (state, chunk) in states.iter_mut().rev().zip(chunks.iter().rev()) {
-        let (i, j) = (usize::from(NUL), usize::from(chunk[0]));
-        let (f, g) = (frequencies[i][j], cumulative_frequencies[i][j]);
-        *state = state_renormalize(*state, f, NORMALIZATION_BITS, &mut buf);
-        *state = state_step(*state, f, g, NORMALIZATION_BITS);
     }
 
     write_states(dst, &states)?;

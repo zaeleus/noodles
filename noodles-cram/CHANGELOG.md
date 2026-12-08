@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+  * cram/codecs/rans_nx16/encode/order_1: Encode states in interleaved order
+    ([#452]).
+
+    Data that required renormalization in more than one state did not decode
+    back to the input.
+
+[#452]: https://github.com/zaeleus/noodles/issues/452
+
 ## 0.104.0 - 2026-12-03
 
 ### Added
