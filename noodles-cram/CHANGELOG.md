@@ -4,9 +4,13 @@
 
 ### Fixed
 
+  * cram/codecs/rans_nx16/encode/order_1: Fix interleaving states ([#452]).
+
   * cram/io: Return error on missing reference sequence.
 
     This previously panicked.
+
+[#452]: https://github.com/zaeleus/noodles/issues/452
 
 ## 0.104.0 - 2026-12-03
 

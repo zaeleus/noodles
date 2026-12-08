@@ -17,7 +17,7 @@ mod tests {
 
     #[test]
     fn test_self() -> io::Result<()> {
-        let src = b"noodles";
+        let src = b"noodles".repeat(33);
 
         let options = [
             Flags::empty(),
@@ -30,7 +30,7 @@ mod tests {
         ];
 
         for flags in options {
-            let compressed_data = encode(flags, src)?;
+            let compressed_data = encode(flags, &src)?;
             let uncompressed_data = decode(&compressed_data, src.len())?;
             assert_eq!(uncompressed_data, src);
         }

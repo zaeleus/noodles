@@ -56,10 +56,12 @@ pub fn encode(src: &[u8], ctx: &Context, state_count: usize, dst: &mut Vec<u8>) 
         }
     }
 
-    for (state, chunk) in states.iter_mut().rev().zip(chunks.iter().rev()) {
-        for syms in chunk.windows(CONTEXT_SIZE).rev() {
-            let (i, j) = (usize::from(syms[0]), usize::from(syms[1]));
-            let (f, g) = (frequencies[i][j], cumulative_frequencies[i][j]);
+    let chunk_size = src.len() / state_count;
+
+    for i in (1..chunk_size).rev() {
+        for (state, chunk) in states.iter_mut().rev().zip(chunks.iter().rev()) {
+            let (j, k) = (usize::from(chunk[i - 1]), usize::from(chunk[i]));
+            let (f, g) = (frequencies[j][k], cumulative_frequencies[j][k]);
             *state = state_renormalize(*state, f, NORMALIZATION_BITS, &mut buf);
             *state = state_step(*state, f, g, NORMALIZATION_BITS);
         }
