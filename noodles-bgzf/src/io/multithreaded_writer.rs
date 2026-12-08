@@ -26,6 +26,9 @@ type RecycleRx = Receiver<Buffer>;
 
 const NON_WORKER_COUNT: usize = 2;
 
+// Blocks in flight per worker, as in the multithreaded reader.
+const BLOCKS_PER_WORKER: usize = 4;
+
 enum State<W> {
     Paused(W),
     Running {
@@ -206,7 +209,7 @@ where
         };
 
         let worker_count = self.pool.current_num_threads();
-        let buffer_count = worker_count + NON_WORKER_COUNT;
+        let buffer_count = worker_count * BLOCKS_PER_WORKER + NON_WORKER_COUNT;
 
         let (deflate_tx, deflate_rx) = crossbeam_channel::bounded(buffer_count);
         let (done_tx, done_rx) = crossbeam_channel::bounded(buffer_count);

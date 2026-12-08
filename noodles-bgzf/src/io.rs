@@ -3,25 +3,32 @@
 mod block;
 mod buf_read;
 pub mod indexed_reader;
+#[cfg(feature = "multithreaded")]
 mod multithreaded_reader;
+#[cfg(feature = "multithreaded")]
 pub mod multithreaded_writer;
 mod read;
 pub mod reader;
+#[cfg(feature = "multithreaded")]
 mod reorder_receiver;
 mod seek;
 pub mod writer;
 
 pub(crate) use self::block::Block;
+#[cfg(feature = "multithreaded")]
 use self::reorder_receiver::ReorderReceiver;
 pub use self::{
-    buf_read::BufRead, indexed_reader::IndexedReader, multithreaded_reader::MultithreadedReader,
-    multithreaded_writer::MultithreadedWriter, read::Read, reader::Reader, seek::Seek,
+    buf_read::BufRead, indexed_reader::IndexedReader, read::Read, reader::Reader, seek::Seek,
     writer::Writer,
+};
+#[cfg(feature = "multithreaded")]
+pub use self::{
+    multithreaded_reader::MultithreadedReader, multithreaded_writer::MultithreadedWriter,
 };
 
 #[cfg(test)]
 mod tests {
-    use std::io::{self, BufRead, Cursor, Read, Write};
+    use std::io::{self, BufRead, Read, Write};
 
     use super::*;
     use crate::VirtualPosition;
@@ -88,6 +95,7 @@ mod tests {
         Ok(())
     }
 
+    #[cfg(feature = "multithreaded")]
     #[test]
     fn test_self_multithreaded() -> io::Result<()> {
         let mut writer = MultithreadedWriter::new(Vec::new());
@@ -98,7 +106,7 @@ mod tests {
         writer.flush()?;
         writer.write_all(b"bgzf")?;
 
-        let data = writer.finish().map(Cursor::new)?;
+        let data = writer.finish().map(io::Cursor::new)?;
         let mut reader = MultithreadedReader::new(data);
 
         let mut buf = Vec::new();

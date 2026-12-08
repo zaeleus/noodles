@@ -40,9 +40,9 @@ pub(crate) const BGZF_EOF: [u8; 28] = [
     0x00, 0x00, 0x00, 0x00, // ISIZE = 0
 ];
 
-#[cfg(feature = "libdeflate")]
+#[cfg(all(feature = "multithreaded", feature = "libdeflate"))]
 pub(crate) type CompressionLevelImpl = libdeflater::CompressionLvl;
-#[cfg(not(feature = "libdeflate"))]
+#[cfg(all(feature = "multithreaded", not(feature = "libdeflate")))]
 pub(crate) type CompressionLevelImpl = i32;
 
 /// A BZGF writer.
