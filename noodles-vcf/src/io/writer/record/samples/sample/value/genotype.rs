@@ -3,6 +3,7 @@ use std::io::{self, Write};
 use crate::{
     Header,
     header::FileFormat,
+    io::writer::num,
     variant::record::samples::series::value::{Genotype, genotype::Phasing},
 };
 
@@ -83,7 +84,7 @@ where
     const MISSING: u8 = b'.';
 
     if let Some(n) = position {
-        write!(writer, "{n}")
+        num::write_usize(writer, n)
     } else {
         writer.write_all(&[MISSING])
     }
