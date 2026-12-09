@@ -1,8 +1,8 @@
 use std::io;
 
 use super::{
-    cumulative_frequencies_symbol, order_0, read_alphabet, read_states, split_off,
-    state_cumulative_frequency, state_renormalize, state_step,
+    cumulative_frequencies_symbol, invalid_state_count, order_0, read_alphabet, read_states,
+    split_off, state_cumulative_frequency, state_renormalize, state_step,
 };
 use crate::{
     codecs::rans_nx16::ALPHABET_SIZE,
@@ -17,50 +17,63 @@ pub fn decode(src: &mut &[u8], dst: &mut [u8], state_count: usize) -> io::Result
     let bits = read_frequencies(src, &mut frequencies)?;
     let cumulative_frequencies = build_cumulative_frequencies(&frequencies);
 
-    let mut states = read_states(src, state_count)?;
-    let mut prev_syms = vec![0; state_count];
+    match state_count {
+        4 => decode_with_states::<4>(src, dst, &frequencies, &cumulative_frequencies, bits),
+        32 => decode_with_states::<32>(src, dst, &frequencies, &cumulative_frequencies, bits),
+        _ => Err(invalid_state_count(state_count)),
+    }
+}
 
-    let chunk_size = dst.len() / state_count;
+/// Decodes with `N` states.
+///
+/// The state count is a constant, as in pasta (https://github.com/DylanCosto/pasta), so that the
+/// states are an array and each round of `N` symbols is unrolled.
+fn decode_with_states<const N: usize>(
+    src: &mut &[u8],
+    dst: &mut [u8],
+    frequencies: &Frequencies,
+    cumulative_frequencies: &CumulativeFrequencies,
+    bits: u32,
+) -> io::Result<()> {
+    let decode_symbol = |state: &mut u32, prev_sym: u8| {
+        let k = usize::from(prev_sym);
+
+        let f = state_cumulative_frequency(*state, bits);
+        let sym = cumulative_frequencies_symbol(&cumulative_frequencies[k], f);
+
+        let l = usize::from(sym);
+
+        *state = state_step(
+            *state,
+            frequencies[k][l],
+            cumulative_frequencies[k][l],
+            bits,
+        );
+
+        sym
+    };
+
+    let mut states = read_states::<N>(src)?;
+    let mut prev_syms = [0; N];
+
+    let chunk_size = dst.len() / N;
 
     for i in 0..chunk_size {
         for (j, (state, prev_sym)) in states.iter_mut().zip(&mut prev_syms).enumerate() {
-            let k = usize::from(*prev_sym);
-
-            let f = state_cumulative_frequency(*state, bits);
-            let sym = cumulative_frequencies_symbol(&cumulative_frequencies[k], f);
-
+            let sym = decode_symbol(state, *prev_sym);
             dst[j * chunk_size + i] = sym;
-
-            let l = usize::from(sym);
-
-            *state = state_step(
-                *state,
-                frequencies[k][l],
-                cumulative_frequencies[k][l],
-                bits,
-            );
-
             *state = state_renormalize(*state, src)?;
-
             *prev_sym = sym;
         }
     }
 
-    let last_chunk = &mut dst[chunk_size * state_count..];
-    let mut state = *states.last().unwrap();
-    let mut prev_sym = *prev_syms.last().unwrap();
+    let last_chunk = &mut dst[chunk_size * N..];
+    let (mut state, mut prev_sym) = (states[N - 1], prev_syms[N - 1]);
 
     for d in last_chunk {
-        let k = usize::from(prev_sym);
-        let f = state_cumulative_frequency(state, bits);
-        let sym = cumulative_frequencies_symbol(&cumulative_frequencies[k], f);
-
+        let sym = decode_symbol(&mut state, prev_sym);
         *d = sym;
-
-        let l = usize::from(sym);
-        state = state_step(state, frequencies[k][l], cumulative_frequencies[k][l], bits);
         state = state_renormalize(state, src)?;
-
         prev_sym = sym;
     }
 

@@ -113,8 +113,21 @@ fn read_alphabet(src: &mut &[u8]) -> io::Result<[bool; ALPHABET_SIZE]> {
     Ok(alphabet)
 }
 
-fn read_states(src: &mut &[u8], state_count: usize) -> io::Result<Vec<u32>> {
-    (0..state_count).map(|_| read_u32_le(src)).collect()
+fn read_states<const N: usize>(src: &mut &[u8]) -> io::Result<[u32; N]> {
+    let mut states = [0; N];
+
+    for state in &mut states {
+        *state = read_u32_le(src)?;
+    }
+
+    Ok(states)
+}
+
+fn invalid_state_count(state_count: usize) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidInput,
+        format!("invalid state count: expected 4 or 32, got {state_count}"),
+    )
 }
 
 fn state_cumulative_frequency(s: u32, bits: u32) -> u32 {
