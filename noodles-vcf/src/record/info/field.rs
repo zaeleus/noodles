@@ -2,26 +2,44 @@ mod value;
 
 use std::io;
 
-use crate::{Header, header::record::value::map::info::Type, variant::record::info::field::Value};
+use crate::{
+    Header,
+    header::record::value::map::info::{Number, Type},
+    variant::record::info::field::Value,
+};
 
 const DELIMITER: u8 = b';';
 const SEPARATOR: u8 = b'=';
 
-pub(super) fn parse_value<'a>(
+/// Parses a raw info value, looking up the key's (Number, Type) in the header, else among the
+/// reserved definitions.
+#[doc(hidden)]
+pub fn parse_value<'a>(
     header: &Header,
     key: &str,
     raw_value: Option<&'a str>,
 ) -> io::Result<Option<Value<'a>>> {
     use crate::header::record::value::map::info::definition::definition;
 
-    const MISSING: &str = ".";
-    const EMPTY: &str = "";
-
     let definition = header
         .infos()
         .get(key)
         .map(|info| (info.number(), info.ty()))
         .or_else(|| definition(header.file_format(), key).map(|(n, t, _)| (n, t)));
+
+    parse_value_as(raw_value, definition)
+}
+
+/// Parses a raw info value given the key's (Number, Type), `None` when the key has no definition.
+///
+/// A key without a definition or a value is a flag; `.` is a missing value (`Ok(None)`).
+#[doc(hidden)]
+pub fn parse_value_as(
+    raw_value: Option<&str>,
+    definition: Option<(Number, Type)>,
+) -> io::Result<Option<Value<'_>>> {
+    const MISSING: &str = ".";
+    const EMPTY: &str = "";
 
     if definition.is_none() && raw_value.is_none() {
         return Ok(Some(Value::Flag));
@@ -38,7 +56,9 @@ pub(super) fn parse_value<'a>(
     }
 }
 
-pub(super) fn next<'a>(src: &mut &'a str) -> Option<io::Result<(&'a str, Option<&'a str>)>> {
+/// Splits the next `key[=value]` field off a raw `;`-separated info list.
+#[doc(hidden)]
+pub fn next<'a>(src: &mut &'a str) -> Option<io::Result<(&'a str, Option<&'a str>)>> {
     if src.is_empty() {
         return None;
     }

@@ -4,7 +4,8 @@ mod alternate_bases;
 pub(crate) mod fields;
 mod filters;
 mod ids;
-mod info;
+#[doc(hidden)]
+pub mod info;
 pub mod samples;
 
 use std::{fmt, io};

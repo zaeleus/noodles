@@ -1,4 +1,5 @@
-mod field;
+#[doc(hidden)]
+pub mod field;
 
 use std::{io, iter};
 
