@@ -1,6 +1,7 @@
 //! Multithreaded BGZF writer.
 
 mod builder;
+mod logical_position;
 
 use std::{
     io::{self, Write},
@@ -11,7 +12,7 @@ use std::{
 
 use crossbeam_channel::{Receiver, Sender};
 
-pub use self::builder::Builder;
+pub use self::{builder::Builder, logical_position::LogicalPosition};
 use super::{
     ReorderReceiver, ThreadPool,
     thread_pool::Job,
@@ -136,6 +137,22 @@ where
             }
             State::Done => unreachable!(),
         }
+    }
+
+    /// Returns the current logical position of the stream.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use std::io;
+    /// use noodles_bgzf::{self as bgzf, io::multithreaded_writer::LogicalPosition};
+    /// let writer = bgzf::io::MultithreadedWriter::new(io::sink());
+    /// let position = writer.logical_position();
+    /// ```
+    pub fn logical_position(&self) -> LogicalPosition {
+        // SAFETY: `self.buffer.src.len() <= MAX_BUF_SIZE <= u16::MAX`.
+        let uncompressed_position = self.buffer.src.len() as u16;
+        LogicalPosition::new(self.next_id, uncompressed_position)
     }
 
     /// Attempts to finish the output stream by flushing any remaining buffers.
