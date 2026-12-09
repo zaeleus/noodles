@@ -22,6 +22,17 @@ impl<'r> Info<'r> {
     ) -> Option<io::Result<Option<Value<'r>>>> {
         let mut src = self.0;
 
+        // A key absent from the text cannot match; the loop would then only report an error, which
+        // needs an empty key (a field starting with `;` or `=`) or a trailing `;`.
+        if !src.contains(key)
+            && !src.starts_with([';', '='])
+            && !src.ends_with(';')
+            && !src.contains(";;")
+            && !src.contains(";=")
+        {
+            return None;
+        }
+
         while let Some(result) = field::next(&mut src) {
             let (k, v) = match result {
                 Ok(srcs) => srcs,
@@ -132,6 +143,19 @@ mod tests {
         ));
 
         assert!(info.get(&header, key::END_POSITION).is_none());
+
+        // An absent key still reports the errors met before the end of the text.
+        for src in [";NS=2", "=2", "NS=2;", "NS;", "NS=2;;DP=1", "NS=2;=1"] {
+            let info = Info::new(src);
+
+            assert!(
+                matches!(
+                    info.get(&header, key::END_POSITION),
+                    Some(Err(e)) if e.kind() == io::ErrorKind::InvalidData
+                ),
+                "{src:?}"
+            );
+        }
     }
 
     #[test]
