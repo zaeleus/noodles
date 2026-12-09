@@ -1,7 +1,7 @@
 mod key;
 mod values;
 
-use std::io::{self, Write};
+use std::io;
 
 use noodles_vcf::{self as vcf, header::StringMaps, variant::record::Samples};
 
@@ -10,14 +10,13 @@ use self::{
     values::{write_genotype_values, write_values},
 };
 
-pub fn write_samples<W, S>(
-    writer: &mut W,
+pub fn write_samples<S>(
+    writer: &mut Vec<u8>,
     header: &vcf::Header,
     string_maps: &StringMaps,
     samples: S,
 ) -> io::Result<()>
 where
-    W: Write,
     S: Samples,
 {
     use noodles_vcf::variant::record::samples::keys::key;
