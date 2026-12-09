@@ -1,6 +1,6 @@
 use std::{io::Write, num::NonZero};
 
-use super::{Buffer, MultithreadedWriter};
+use super::{Buffer, MultithreadedWriter, State};
 use crate::io::{ThreadPool, writer::CompressionLevel};
 
 enum Pool {
@@ -78,8 +78,6 @@ impl Builder {
     where
         W: Write + Send + 'static,
     {
-        use super::State;
-
         let pool = match self.pool {
             Pool::WorkerCount(worker_count) => ThreadPool::new(worker_count),
             Pool::ThreadPool(pool) => pool,
@@ -90,6 +88,7 @@ impl Builder {
             state: State::Paused(writer),
             buffer: Buffer::default(),
             next_id: 0,
+            block_size_tx: None,
             compression_level: self.compression_level.into(),
         }
     }

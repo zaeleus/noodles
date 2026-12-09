@@ -22,6 +22,7 @@ use crate::deflate::Encoder;
 pub(super) type DoneTx = Sender<(usize, io::Result<Buffer>)>;
 type RecycleTx = Sender<Buffer>;
 type RecycleRx = Receiver<Buffer>;
+type BlockSizeTx = Sender<usize>;
 
 enum State<W> {
     Paused(W),
@@ -62,6 +63,7 @@ where
     state: State<W>,
     buffer: Buffer,
     next_id: usize,
+    block_size_tx: Option<BlockSizeTx>,
     compression_level: CompressionLevelImpl,
 }
 
@@ -166,10 +168,17 @@ where
 
         match inner.write_all(&BGZF_EOF) {
             Ok(()) => {
+                if let Some(tx) = self.block_size_tx.take() {
+                    let _ = tx.send(BGZF_EOF.len());
+                }
+
+                self.next_id += 1;
                 self.state = State::Finished(inner);
+
                 Ok(())
             }
             Err(e) => {
+                self.block_size_tx.take();
                 self.state = State::Errored(inner);
                 Err(e)
             }
@@ -214,7 +223,7 @@ where
         }
 
         let reorder_rx = ReorderReceiver::new(done_rx, buffer_count);
-        let writer_handle = spawn_writer(inner, reorder_rx, recycle_tx);
+        let writer_handle = spawn_writer(inner, reorder_rx, recycle_tx, self.block_size_tx.clone());
 
         self.state = State::Running {
             writer_handle,
@@ -351,12 +360,13 @@ fn spawn_writer<W>(
     mut writer: W,
     reorder_rx: ReorderReceiver<Buffer>,
     recycle_tx: RecycleTx,
+    block_size_tx: Option<BlockSizeTx>,
 ) -> JoinHandle<(W, io::Result<()>)>
 where
     W: Write + Send + 'static,
 {
     thread::spawn(move || {
-        let result = write_frames(&mut writer, reorder_rx, recycle_tx);
+        let result = write_frames(&mut writer, reorder_rx, recycle_tx, block_size_tx);
         (writer, result)
     })
 }
@@ -365,6 +375,7 @@ fn write_frames<W>(
     writer: &mut W,
     mut reorder_rx: ReorderReceiver<Buffer>,
     recycle_tx: RecycleTx,
+    mut block_size_tx: Option<BlockSizeTx>,
 ) -> io::Result<()>
 where
     W: Write,
@@ -372,7 +383,14 @@ where
     use super::writer::write_frame;
 
     while let Some(buffer) = reorder_rx.recv()? {
-        write_frame(writer, &buffer.dst, buffer.crc32, buffer.src.len())?;
+        let block_size = write_frame(writer, &buffer.dst, buffer.crc32, buffer.src.len())?;
+
+        if let Some(tx) = block_size_tx.as_ref()
+            && tx.send(block_size).is_err()
+        {
+            block_size_tx = None;
+        }
+
         let _ = recycle_tx.send(buffer);
     }
 
