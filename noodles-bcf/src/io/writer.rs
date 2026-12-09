@@ -22,6 +22,7 @@ pub(crate) const MINOR: u8 = 2;
 pub struct Writer<W> {
     inner: W,
     string_maps: StringMaps,
+    buf: Vec<u8>,
 }
 
 impl<W> Writer<W> {
@@ -126,7 +127,9 @@ where
     /// # Ok::<_, Box<dyn std::error::Error>>(())
     /// ```
     pub fn write_record(&mut self, header: &vcf::Header, record: &Record) -> io::Result<()> {
-        write_record(&mut self.inner, header, &self.string_maps, record)
+        self.buf.clear();
+        write_record(&mut self.buf, header, &self.string_maps, record)?;
+        self.inner.write_all(&self.buf)
     }
 }
 
@@ -173,6 +176,7 @@ impl<W> From<W> for Writer<W> {
         Self {
             inner,
             string_maps: StringMaps::default(),
+            buf: Vec::new(),
         }
     }
 }
@@ -190,7 +194,9 @@ where
         header: &vcf::Header,
         record: &dyn vcf::variant::Record,
     ) -> io::Result<()> {
-        write_record(&mut self.inner, header, &self.string_maps, record)
+        self.buf.clear();
+        write_record(&mut self.buf, header, &self.string_maps, record)?;
+        self.inner.write_all(&self.buf)
     }
 }
 
