@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Changed
+
+  * cram/io/writer/builder/preset: Update medium preset.
+
+    All data series in the default (medium) preset were previously compressed
+    with gzip. Selected data series now use rANS 4x8 instead.
+
 ### Fixed
 
   * cram/codecs/rans_nx16/encode/order_1: Fix interleaving states ([#452]).
