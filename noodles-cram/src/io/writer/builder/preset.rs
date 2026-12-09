@@ -30,16 +30,7 @@ impl Preset {
 
     pub fn block_content_encoder_map(&self) -> BlockContentEncoderMap {
         match self {
-            Self::Fast => {
-                let encoder = Some(Encoder::Gzip(flate2::Compression::fast()));
-
-                BlockContentEncoderMap {
-                    core_data_encoder: encoder.clone(),
-                    data_series_encoders: array::from_fn(|_| encoder.clone()),
-                    tag_values_encoders: Default::default(),
-                    default_encoder: encoder,
-                }
-            }
+            Self::Fast => build_fast_block_content_encoder_map(),
             Self::Medium => build_medium_block_content_encoder_map(),
             Self::Slow => {
                 let encoder = Some(Encoder::Bzip2(Default::default()));
@@ -52,6 +43,54 @@ impl Preset {
                 }
             }
         }
+    }
+}
+
+fn build_fast_block_content_encoder_map() -> BlockContentEncoderMap {
+    let gzip_fast = Some(Encoder::Gzip(flate2::Compression::fast()));
+    let rans4x8_0 = Some(Encoder::Rans4x8(rans_4x8::Order::Zero));
+    let rans4x8_1 = Some(Encoder::Rans4x8(rans_4x8::Order::One));
+
+    let data_series_encoders = STANDARD_DATA_SERIES.map(|data_series| match data_series {
+        DataSeries::BamFlags
+        | DataSeries::ReferenceSequenceIds
+        | DataSeries::MateReferenceSequenceIds
+        | DataSeries::TagSetIds
+        | DataSeries::FeatureCodes
+        | DataSeries::StretchesOfQualityScores
+        | DataSeries::BaseSubstitutionCodes
+        | DataSeries::MappingQualities
+        | DataSeries::Bases
+        | DataSeries::QualityScores => rans4x8_1.clone(),
+
+        DataSeries::CramFlags
+        | DataSeries::ReadGroupIds
+        | DataSeries::MateFlags
+        | DataSeries::FeatureCounts
+        | DataSeries::DeletionLengths
+        | DataSeries::PaddingLengths
+        | DataSeries::HardClipLengths => rans4x8_0.clone(),
+
+        DataSeries::AlignmentStarts | DataSeries::FeaturePositionDeltas => rans4x8_0.clone(),
+
+        DataSeries::MateDistances | DataSeries::ReferenceSkipLengths => gzip_fast.clone(),
+
+        DataSeries::ReadLengths
+        | DataSeries::MateAlignmentStarts
+        | DataSeries::StretchesOfBases
+        | DataSeries::InsertionBases
+        | DataSeries::SoftClipBases => gzip_fast.clone(),
+
+        DataSeries::Names | DataSeries::TemplateLengths => gzip_fast.clone(),
+
+        DataSeries::ReservedTc | DataSeries::ReservedTn => unreachable!(),
+    });
+
+    BlockContentEncoderMap {
+        core_data_encoder: None,
+        data_series_encoders,
+        tag_values_encoders: Default::default(),
+        default_encoder: gzip_fast,
     }
 }
 
