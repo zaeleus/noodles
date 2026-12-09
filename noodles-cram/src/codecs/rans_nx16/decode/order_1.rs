@@ -9,14 +9,8 @@ use crate::{
     io::reader::num::{read_u8, read_uint7, read_uint7_as},
 };
 
-type Frequencies = [[u32; ALPHABET_SIZE]; ALPHABET_SIZE];
-type CumulativeFrequencies = Frequencies;
-
 pub fn decode(src: &mut &[u8], dst: &mut [u8], state_count: usize) -> io::Result<()> {
-    let mut frequencies = [[0; ALPHABET_SIZE]; ALPHABET_SIZE];
-    let bits = read_frequencies(src, &mut frequencies)?;
-    let cumulative_frequencies = build_cumulative_frequencies(&frequencies);
-    let tables = SymbolTables::new(&frequencies, &cumulative_frequencies, bits)?;
+    let (bits, tables) = read_frequencies(src)?;
 
     let mut states = read_states(src, state_count)?;
     let mut prev_syms = vec![0; state_count];
@@ -56,7 +50,7 @@ pub fn decode(src: &mut &[u8], dst: &mut [u8], state_count: usize) -> io::Result
     Ok(())
 }
 
-fn read_frequencies(src: &mut &[u8], frequencies: &mut Frequencies) -> io::Result<u32> {
+fn read_frequencies(src: &mut &[u8]) -> io::Result<(u32, SymbolTables)> {
     const STATE_COUNT: usize = 4;
 
     let n = read_u8(src)?;
@@ -69,22 +63,19 @@ fn read_frequencies(src: &mut &[u8], frequencies: &mut Frequencies) -> io::Resul
         let mut compressed_data = split_off(src, compressed_size)?;
         let mut dst = vec![0; uncompressed_size];
         order_0::decode(&mut compressed_data, &mut dst, STATE_COUNT)?;
-        read_frequencies_inner(&mut &dst[..], frequencies, bits)?;
+        read_frequencies_inner(&mut &dst[..], bits).map(|tables| (bits, tables))
     } else {
-        read_frequencies_inner(src, frequencies, bits)?;
+        read_frequencies_inner(src, bits).map(|tables| (bits, tables))
     }
-
-    Ok(bits)
 }
 
-fn read_frequencies_inner(
-    src: &mut &[u8],
-    frequencies: &mut Frequencies,
-    bits: u32,
-) -> io::Result<()> {
+fn read_frequencies_inner(src: &mut &[u8], bits: u32) -> io::Result<SymbolTables> {
     let alphabet = read_alphabet(src)?;
+    let context_count = alphabet.iter().filter(|&&a| a).count();
+    let mut tables = SymbolTables::new(bits, context_count)?;
 
-    for (_, fs) in alphabet.iter().zip(frequencies).filter(|(a, _)| **a) {
+    for (k, _) in alphabet.iter().enumerate().filter(|(_, a)| **a) {
+        let mut fs = [0; ALPHABET_SIZE];
         let mut iter = alphabet.iter().zip(fs.iter_mut()).filter(|(b, _)| **b);
 
         while let Some((_, f)) = iter.next() {
@@ -96,80 +87,72 @@ fn read_frequencies_inner(
             }
         }
 
-        order_0::normalize_frequencies(fs, bits);
+        order_0::normalize_frequencies(&mut fs, bits);
+        tables.push(k, &fs)?;
     }
 
-    Ok(())
+    Ok(tables)
 }
 
 /// The decoding tables of every context, stored one after the other.
 ///
-/// Only contexts with a nonzero frequency get a table of their own. The others share the table at
-/// offset 0, built from all-zero frequencies, which decodes as the cumulative frequency scan did.
+/// Each table has `1 << bits` slots. Only contexts with a nonzero frequency get a table of their
+/// own; the others share the table at offset 0, built from all-zero frequencies, which decodes as
+/// the cumulative frequency scan did.
 struct SymbolTables {
+    bits: u32,
     symbols: Vec<u8>,
     steps: Vec<u32>,
     offsets: [usize; ALPHABET_SIZE],
 }
 
 impl SymbolTables {
-    fn new(
-        frequencies: &Frequencies,
-        cumulative_frequencies: &CumulativeFrequencies,
-        bits: u32,
-    ) -> io::Result<Self> {
-        const EMPTY: [u32; ALPHABET_SIZE] = [0; ALPHABET_SIZE];
+    fn new(bits: u32, context_count: usize) -> io::Result<Self> {
+        // The shared table plus at most one table per context in the alphabet.
+        let capacity = (context_count + 1) << bits;
 
-        let size = 1 << bits;
-        let is_used = |fs: &[u32; ALPHABET_SIZE]| fs.iter().any(|&f| f > 0);
-        let len = size * (1 + frequencies.iter().filter(|fs| is_used(fs)).count());
-
-        let mut symbols = vec![0; len];
-        let mut steps = vec![0; len];
-        let mut offsets = [0; ALPHABET_SIZE];
-
-        let contexts = frequencies
-            .iter()
-            .zip(cumulative_frequencies)
-            .zip(&mut offsets)
-            .filter(|((fs, _), _)| is_used(fs));
-
-        build_symbol_table(
-            &EMPTY,
-            &EMPTY,
+        let mut tables = Self {
             bits,
-            &mut symbols[..size],
-            &mut steps[..size],
-        )?;
+            symbols: Vec::with_capacity(capacity),
+            steps: Vec::with_capacity(capacity),
+            offsets: [0; ALPHABET_SIZE],
+        };
 
-        let mut offset = size;
+        tables.push_table(&[0; ALPHABET_SIZE])?;
 
-        for ((fs, gs), o) in contexts {
-            let range = offset..offset + size;
-            build_symbol_table(fs, gs, bits, &mut symbols[range.clone()], &mut steps[range])?;
-            *o = offset;
-            offset += size;
+        Ok(tables)
+    }
+
+    fn push(&mut self, prev_sym: usize, frequencies: &[u32; ALPHABET_SIZE]) -> io::Result<()> {
+        if frequencies.iter().any(|&f| f > 0) {
+            self.offsets[prev_sym] = self.symbols.len();
+            self.push_table(frequencies)?;
         }
 
-        Ok(Self {
-            symbols,
-            steps,
-            offsets,
-        })
+        Ok(())
+    }
+
+    /// Appends the table of one frequency distribution, as built by [`build_symbol_table`].
+    fn push_table(&mut self, frequencies: &[u32; ALPHABET_SIZE]) -> io::Result<()> {
+        let start = self.symbols.len();
+        let end = start + (1 << self.bits);
+
+        self.symbols.resize(end, 0);
+        self.steps.resize(end, 0);
+
+        let cumulative_frequencies = order_0::build_cumulative_frequencies(frequencies);
+
+        build_symbol_table(
+            frequencies,
+            &cumulative_frequencies,
+            self.bits,
+            &mut self.symbols[start..],
+            &mut self.steps[start..],
+        )
     }
 
     fn get(&self, prev_sym: u8, f: u32) -> (u8, u32) {
         let i = self.offsets[usize::from(prev_sym)] + f as usize;
         (self.symbols[i], self.steps[i])
     }
-}
-
-fn build_cumulative_frequencies(frequencies: &Frequencies) -> CumulativeFrequencies {
-    let mut cumulative_frequencies = [[0; ALPHABET_SIZE]; ALPHABET_SIZE];
-
-    for (f, g) in frequencies.iter().zip(&mut cumulative_frequencies) {
-        *g = order_0::build_cumulative_frequencies(f);
-    }
-
-    cumulative_frequencies
 }
