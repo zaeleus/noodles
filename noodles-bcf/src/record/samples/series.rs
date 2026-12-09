@@ -164,6 +164,45 @@ impl vcf::variant::record::samples::Series for Series<'_> {
     }
 }
 
+/// The string map index, type, and position in the samples buffer of a series.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Layout {
+    id: usize,
+    ty: Type,
+    start: usize,
+    end: usize,
+}
+
+impl Layout {
+    pub(super) fn series<'r>(&self, src: &'r [u8], sample_count: usize) -> Series<'r> {
+        Series {
+            id: self.id,
+            ty: self.ty,
+            sample_count,
+            src: &src[self.start..self.end],
+        }
+    }
+}
+
+pub(super) fn read_layout(src: &[u8], sample_count: usize) -> io::Result<Vec<Layout>> {
+    let mut layout = Vec::new();
+    let mut rest = src;
+
+    while !rest.is_empty() {
+        let series = read_series(&mut rest, sample_count)?;
+        let end = src.len() - rest.len();
+
+        layout.push(Layout {
+            id: series.id,
+            ty: series.ty,
+            start: end - series.src.len(),
+            end,
+        });
+    }
+
+    Ok(layout)
+}
+
 pub(super) fn read_series<'a>(src: &mut &'a [u8], sample_count: usize) -> io::Result<Series<'a>> {
     fn size_of(ty: Type) -> usize {
         match ty {

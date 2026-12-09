@@ -3,19 +3,20 @@
 mod sample;
 pub mod series;
 
-use std::{io, iter};
+use std::{io, iter, sync::OnceLock};
 
 use noodles_vcf as vcf;
 
-use self::series::read_series;
+use self::series::{Layout, read_layout, read_series};
 pub use self::{sample::Sample, series::Series};
 
 /// BCF record samples.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default)]
 pub struct Samples<'r> {
     src: &'r [u8],
     sample_count: usize,
     format_count: usize,
+    layout: OnceLock<Vec<Layout>>,
 }
 
 impl<'r> Samples<'r> {
@@ -24,7 +25,27 @@ impl<'r> Samples<'r> {
             src,
             sample_count,
             format_count,
+            layout: OnceLock::new(),
         }
+    }
+
+    /// Returns the series, reading their headers only on the first call.
+    ///
+    /// This is `None` if a series header is invalid.
+    fn cached_series(&'r self) -> Option<impl Iterator<Item = Series<'r>> + 'r> {
+        let layout = match self.layout.get() {
+            Some(layout) => layout,
+            None => {
+                let layout = read_layout(self.src, self.sample_count).ok()?;
+                self.layout.get_or_init(|| layout)
+            }
+        };
+
+        Some(
+            layout
+                .iter()
+                .map(|layout| layout.series(self.src, self.sample_count)),
+        )
     }
 
     /// Returns the number of fields per sample.
@@ -97,6 +118,17 @@ impl<'r> Samples<'r> {
         (0..self.sample_count).map(|i| Sample::new(self, i))
     }
 }
+
+// The series layout is a cache and does not take part in equality.
+impl PartialEq for Samples<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.src == other.src
+            && self.sample_count == other.sample_count
+            && self.format_count == other.format_count
+    }
+}
+
+impl Eq for Samples<'_> {}
 
 impl AsRef<[u8]> for Samples<'_> {
     fn as_ref(&self) -> &[u8] {
