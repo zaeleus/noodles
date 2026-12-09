@@ -74,11 +74,26 @@ fn build_alphabet(frequencies: &Frequencies) -> [bool; ALPHABET_SIZE] {
 }
 
 fn build_frequencies(src: &[u8]) -> Frequencies {
-    let mut frequencies = [0; ALPHABET_SIZE];
+    // Counting into one table, a run of a symbol makes each increment wait for the last. This
+    // counts alternate positions into four tables and adds them up, as pasta
+    // (https://github.com/DylanCosto/pasta) and htscodecs do.
+    let mut tables = [[0; ALPHABET_SIZE]; 4];
+    let (chunks, remainder) = src.as_chunks::<4>();
 
-    for &b in src {
-        let i = usize::from(b);
-        frequencies[i] += 1;
+    for chunk in chunks {
+        for (table, &b) in tables.iter_mut().zip(chunk) {
+            table[usize::from(b)] += 1;
+        }
+    }
+
+    for &b in remainder {
+        tables[0][usize::from(b)] += 1;
+    }
+
+    let [mut frequencies, t1, t2, t3] = tables;
+
+    for (((f, a), b), c) in frequencies.iter_mut().zip(t1).zip(t2).zip(t3) {
+        *f += a + b + c;
     }
 
     frequencies

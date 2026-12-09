@@ -142,7 +142,7 @@ fn build_alphabet(src: &[u8]) -> [bool; ALPHABET_SIZE] {
     alphabet
 }
 
-fn build_frequencies(src: &[u8], state_count: usize) -> [[u32; ALPHABET_SIZE]; ALPHABET_SIZE] {
+fn build_frequencies(src: &[u8], state_count: usize) -> Frequencies {
     let mut frequencies = [[0; ALPHABET_SIZE]; ALPHABET_SIZE];
 
     let chunk_size = src.len() / state_count;
@@ -152,12 +152,61 @@ fn build_frequencies(src: &[u8], state_count: usize) -> [[u32; ALPHABET_SIZE]; A
         frequencies[i][j] += 1;
     }
 
-    for syms in src.windows(CONTEXT_SIZE) {
-        let (i, j) = (usize::from(syms[0]), usize::from(syms[1]));
-        frequencies[i][j] += 1;
-    }
+    add_pair_frequencies(src, &mut frequencies);
 
     frequencies
+}
+
+/// Adds the count of each pair of adjacent symbols in `src`.
+///
+/// As in order 0, long inputs are counted into four tables in turn and added up. Below
+/// `MIN_SPLIT_LEN`, the other tables cost more than they save. This is taken from pasta
+/// (https://github.com/DylanCosto/pasta).
+fn add_pair_frequencies(src: &[u8], frequencies: &mut Frequencies) {
+    const MIN_SPLIT_LEN: usize = 500_000;
+
+    let Some((&first, rest)) = src.split_first() else {
+        return;
+    };
+
+    let mut prev_sym = first;
+
+    if src.len() < MIN_SPLIT_LEN {
+        for &sym in rest {
+            frequencies[usize::from(prev_sym)][usize::from(sym)] += 1;
+            prev_sym = sym;
+        }
+
+        return;
+    }
+
+    let mut tables = vec![[[0; ALPHABET_SIZE]; ALPHABET_SIZE]; 3];
+    let [t1, t2, t3] = &mut tables[..] else {
+        unreachable!();
+    };
+
+    let (chunks, remainder) = rest.as_chunks::<4>();
+
+    for &[a, b, c, d] in chunks {
+        frequencies[usize::from(prev_sym)][usize::from(a)] += 1;
+        t1[usize::from(a)][usize::from(b)] += 1;
+        t2[usize::from(b)][usize::from(c)] += 1;
+        t3[usize::from(c)][usize::from(d)] += 1;
+        prev_sym = d;
+    }
+
+    for &sym in remainder {
+        frequencies[usize::from(prev_sym)][usize::from(sym)] += 1;
+        prev_sym = sym;
+    }
+
+    for table in &tables {
+        for (row, other_row) in frequencies.iter_mut().zip(table) {
+            for (f, g) in row.iter_mut().zip(other_row) {
+                *f += g;
+            }
+        }
+    }
 }
 
 /// Returns the contexts that can occur: the symbols in `alphabet`, which includes NUL.
@@ -280,6 +329,27 @@ mod tests {
         expected[usize::from(b'r')][usize::from(b'a')] = 2;
 
         assert_eq!(build_frequencies(src, 4), expected);
+    }
+
+    #[test]
+    fn test_add_pair_frequencies() {
+        // Lengths around the split threshold and its remainder.
+        for len in [
+            0, 1, 2, 3, 499_999, 500_000, 500_001, 500_002, 500_003, 500_004,
+        ] {
+            let src: Vec<u8> = (0..len).map(|i| b"FFFF:FF,F"[(i * 7 / 3) % 9]).collect();
+
+            let mut expected = vec![[0; ALPHABET_SIZE]; ALPHABET_SIZE];
+
+            for syms in src.windows(CONTEXT_SIZE) {
+                expected[usize::from(syms[0])][usize::from(syms[1])] += 1;
+            }
+
+            let mut actual = Box::new([[0; ALPHABET_SIZE]; ALPHABET_SIZE]);
+            add_pair_frequencies(&src, &mut actual);
+
+            assert!(actual[..] == expected[..], "len = {len}");
+        }
     }
 
     #[test]
