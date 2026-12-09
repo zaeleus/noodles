@@ -1,3 +1,5 @@
+//! A CRAM writer builder.
+
 mod preset;
 
 use std::{
@@ -8,7 +10,7 @@ use std::{
 
 use noodles_fasta as fasta;
 
-pub(crate) use self::preset::Preset;
+pub use self::preset::Preset;
 use super::{Context, DEFAULT_SLICES_PER_CONTAINER, Writer};
 use crate::{
     codecs::{Encoder, Encoders},
@@ -156,7 +158,7 @@ impl Builder {
     }
 }
 
-pub fn uses_cram_3_1_codecs(block_content_encoder_map: &BlockContentEncoderMap) -> bool {
+pub(crate) fn uses_cram_3_1_codecs(block_content_encoder_map: &BlockContentEncoderMap) -> bool {
     fn is_cram_3_1_codec(encoder: &Encoder) -> bool {
         matches!(
             encoder,

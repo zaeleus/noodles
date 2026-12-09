@@ -1,6 +1,6 @@
 //! CRAM writer.
 
-pub(crate) mod builder;
+pub mod builder;
 mod collections;
 pub(crate) mod container;
 mod context;

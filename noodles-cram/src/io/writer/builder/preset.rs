@@ -8,25 +8,36 @@ use crate::{
     },
 };
 
+/// A CRAM compression preset.
 #[derive(Default)]
 pub enum Preset {
-    #[expect(dead_code)]
+    /// A fast preset tuned for speed.
+    ///
+    /// Each slice includes up to 10240 recorsd. Encoders include gzip (compression level 1), rANS
+    /// 4x8 (order 0), and rANS 4x8 (order 1).
     Fast,
+    /// A balanced medium preset.
+    ///
+    /// Each slice includes up to 10240 records. Encoders include gzip (compression level 6), rANS
+    /// 4x8 (order 0), and rANS 4x8 (order 1).
     #[default]
     Medium,
-    #[expect(dead_code)]
+    /// A slow preset tuned for compression rate.
+    ///
+    /// Each slice includes up to 25600 records. Encoders include gzip (compression level 6), rANS
+    /// 4x8 (order 0), rANS 4x8 (order 1), and bzip2 (compression level 9).
     Slow,
 }
 
 impl Preset {
-    pub fn records_per_slice(&self) -> usize {
+    pub(crate) fn records_per_slice(&self) -> usize {
         match self {
             Self::Fast | Self::Medium => 10240,
             Self::Slow => 25600,
         }
     }
 
-    pub fn block_content_encoder_map(&self) -> BlockContentEncoderMap {
+    pub(crate) fn block_content_encoder_map(&self) -> BlockContentEncoderMap {
         match self {
             Self::Fast => build_fast_block_content_encoder_map(),
             Self::Medium => build_medium_block_content_encoder_map(),

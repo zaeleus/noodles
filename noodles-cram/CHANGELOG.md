@@ -4,6 +4,11 @@
 
 ### Changed
 
+  * cram/io/writer/builder: Add compression presets.
+
+    Presets are static preconfigurations for the number of records per slice
+    and a block content-encoder map.
+
   * cram/io/writer/builder/preset: Update medium preset.
 
     All data series in the default (medium) preset were previously compressed
