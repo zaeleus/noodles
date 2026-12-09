@@ -27,15 +27,7 @@ impl fmt::Display for BuildContextError {
 }
 
 pub fn build_context(src: &[u8]) -> Result<Context, BuildContextError> {
-    let mut alphabet = [Saturating::default(); ALPHABET_SIZE];
-
-    for window in src.windows(2) {
-        let (prev_sym, sym) = (window[0], window[1]);
-        let delta = if sym == prev_sym { 1 } else { -1 };
-        alphabet[usize::from(sym)] += delta;
-    }
-
-    let alphabet = alphabet.map(|n| n.0 > 0);
+    let alphabet = count_savings(src).map(|n| n.0 > 0);
 
     let n = alphabet.iter().filter(|&&a| a).count();
     let symbol_count = NonZero::new(n).ok_or(BuildContextError::EmptyAlphabet)?;
@@ -44,6 +36,56 @@ pub fn build_context(src: &[u8]) -> Result<Context, BuildContextError> {
     write_alphabet(&mut dst, &alphabet, symbol_count);
 
     Ok(Context { alphabet, dst })
+}
+
+/// Counts, for each symbol, how many more times it repeats the symbol before it than it does not.
+///
+/// Counting into one table, each repeat in a run would wait for the last to be stored. This
+/// counts alternate positions into four tables and adds them up, as pasta
+/// (https://github.com/DylanCosto/pasta) and htscodecs do.
+fn count_savings(src: &[u8]) -> [Saturating<i32>; ALPHABET_SIZE] {
+    fn delta(prev_sym: u8, sym: u8) -> Saturating<i32> {
+        Saturating(if sym == prev_sym { 1 } else { -1 })
+    }
+
+    let mut tables = [[Saturating(0); ALPHABET_SIZE]; 4];
+
+    // A count only saturates past `i32::MAX` pairs, where the order of the sums would matter.
+    if src.len() > i32::MAX as usize {
+        for window in src.windows(2) {
+            tables[0][usize::from(window[1])] += delta(window[0], window[1]);
+        }
+
+        return tables[0];
+    }
+
+    let Some((&first, rest)) = src.split_first() else {
+        return tables[0];
+    };
+
+    let mut prev_sym = first;
+    let (chunks, remainder) = rest.as_chunks::<4>();
+
+    for &[a, b, c, d] in chunks {
+        tables[0][usize::from(a)] += delta(prev_sym, a);
+        tables[1][usize::from(b)] += delta(a, b);
+        tables[2][usize::from(c)] += delta(b, c);
+        tables[3][usize::from(d)] += delta(c, d);
+        prev_sym = d;
+    }
+
+    for &sym in remainder {
+        tables[0][usize::from(sym)] += delta(prev_sym, sym);
+        prev_sym = sym;
+    }
+
+    let [mut savings, t1, t2, t3] = tables;
+
+    for (((n, a), b), c) in savings.iter_mut().zip(t1).zip(t2).zip(t3) {
+        *n += a + b + c;
+    }
+
+    savings
 }
 
 fn write_alphabet(
@@ -107,6 +149,22 @@ mod tests {
         );
 
         Ok(())
+    }
+
+    #[test]
+    fn test_count_savings() {
+        for len in [0, 1, 2, 4, 5, 6, 1001] {
+            let src: Vec<u8> = (0..len).map(|i| b"FFFF:FF,F"[(i * 7 / 3) % 9]).collect();
+
+            let mut expected = [Saturating(0); ALPHABET_SIZE];
+
+            for window in src.windows(2) {
+                let delta = if window[1] == window[0] { 1 } else { -1 };
+                expected[usize::from(window[1])] += delta;
+            }
+
+            assert_eq!(count_savings(&src), expected, "len = {len}");
+        }
     }
 
     #[test]

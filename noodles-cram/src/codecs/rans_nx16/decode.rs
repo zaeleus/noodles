@@ -9,6 +9,20 @@ use std::io;
 use super::{ALPHABET_SIZE, Flags};
 use crate::io::reader::num::{read_u8, read_u32_le, read_uint7_as};
 
+/// Decodes a rANS Nx16 stream.
+///
+/// `uncompressed_size` is only used when the stream does not store one itself, i.e., when
+/// `Flags::NO_SIZE` is set.
+///
+/// # Examples
+///
+/// ```
+/// use noodles_cram::codecs::rans_nx16::{Flags, decode, encode};
+///
+/// let src = encode(Flags::empty(), b"noodles")?;
+/// assert_eq!(decode(&src, 7)?, b"noodles");
+/// # Ok::<_, std::io::Error>(())
+/// ```
 pub fn decode(mut src: &[u8], mut uncompressed_size: usize) -> io::Result<Vec<u8>> {
     let flags = read_flags(&mut src)?;
 
@@ -99,8 +113,21 @@ fn read_alphabet(src: &mut &[u8]) -> io::Result<[bool; ALPHABET_SIZE]> {
     Ok(alphabet)
 }
 
-fn read_states(src: &mut &[u8], state_count: usize) -> io::Result<Vec<u32>> {
-    (0..state_count).map(|_| read_u32_le(src)).collect()
+fn read_states<const N: usize>(src: &mut &[u8]) -> io::Result<[u32; N]> {
+    let mut states = [0; N];
+
+    for state in &mut states {
+        *state = read_u32_le(src)?;
+    }
+
+    Ok(states)
+}
+
+fn invalid_state_count(state_count: usize) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidInput,
+        format!("invalid state count: expected 4 or 32, got {state_count}"),
+    )
 }
 
 fn state_cumulative_frequency(s: u32, bits: u32) -> u32 {

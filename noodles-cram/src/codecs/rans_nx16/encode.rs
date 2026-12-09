@@ -6,7 +6,9 @@ mod stripe;
 
 use std::{
     borrow::Cow,
+    cell::Cell,
     io::{self, Write},
+    mem,
 };
 
 use super::{ALPHABET_SIZE, Flags};
@@ -15,6 +17,17 @@ use crate::io::writer::num::{write_u8, write_u32_le, write_uint7};
 // § 3 "rANS Nx16" (2023-03-15): "The lower-bound and initial encoder state _L_ is [...] 0x8000."
 const LOWER_BOUND: u32 = 0x8000;
 
+/// Encodes a buffer as a rANS Nx16 stream.
+///
+/// # Examples
+///
+/// ```
+/// use noodles_cram::codecs::rans_nx16::{Flags, decode, encode};
+///
+/// let src = encode(Flags::empty(), b"noodles")?;
+/// assert_eq!(decode(&src, 7)?, b"noodles");
+/// # Ok::<_, std::io::Error>(())
+/// ```
 pub fn encode(mut flags: Flags, src: &[u8]) -> io::Result<Vec<u8>> {
     let mut src = Cow::from(src);
     let mut dst = Vec::new();
@@ -135,23 +148,113 @@ fn write_alphabet(dst: &mut Vec<u8>, alphabet: &[bool; ALPHABET_SIZE]) -> io::Re
     Ok(())
 }
 
-fn state_step(s: u32, f: u32, g: u32, bits: u32) -> u32 {
-    let (q, r) = (s / f, s % f);
-    (q << bits) + r + g
+/// A symbol's encoding step with a precomputed reciprocal of its frequency, so that encoding
+/// multiplies instead of divides.
+///
+/// This is taken from pasta (<https://github.com/DylanCosto/pasta>), which follows ryg_rans'
+/// `RansEncSymbol`. It gives the same states as dividing by the frequency.
+#[derive(Clone, Copy, Debug, Default)]
+struct EncodingSymbol {
+    x_max: u32,
+    rcp_freq: u32,
+    bias: u32,
+    cmpl_freq: u16,
+    rcp_shift: u16,
 }
 
-fn state_renormalize(mut s: u32, f: u32, bits: u32, dst: &mut Vec<u8>) -> u32 {
-    while s >= (1 << (31 - bits)) * f {
-        write_u16_be(dst, (s & 0xffff) as u16);
-        s >>= 16;
+impl EncodingSymbol {
+    /// Creates the step of a symbol with frequency `f` (> 0) and cumulative frequency `g`, where
+    /// the frequencies sum to `1 << bits` (<= 2^12).
+    fn new(f: u32, g: u32, bits: u32) -> Self {
+        let x_max = (1 << (31 - bits)) * f;
+        let cmpl_freq = ((1 << bits) - f) as u16;
+
+        if f < 2 {
+            Self {
+                x_max,
+                rcp_freq: u32::MAX,
+                bias: g + (1 << bits) - 1,
+                cmpl_freq,
+                rcp_shift: 0,
+            }
+        } else {
+            let shift = 32 - (f - 1).leading_zeros();
+            let rcp_freq = (1u64 << (shift + 31)).div_ceil(u64::from(f));
+
+            Self {
+                x_max,
+                rcp_freq: rcp_freq as u32,
+                bias: g,
+                cmpl_freq,
+                rcp_shift: (shift - 1) as u16,
+            }
+        }
     }
 
-    s
+    /// Renormalizes the state `x`, writing to `dst`, and encodes the symbol.
+    ///
+    /// A state is < 2^31 and `x_max` >= 2^19, so renormalization shifts out at most one word.
+    /// Whether it does is hard to predict, so this does not branch on it.
+    fn put(&self, x: u32, dst: &mut ReverseWriter) -> u32 {
+        let is_renormalized = x >= self.x_max;
+        dst.push_if(is_renormalized, x as u16);
+        let x = if is_renormalized { x >> 16 } else { x };
+
+        let q = ((u64::from(x) * u64::from(self.rcp_freq)) >> 32) as u32 >> self.rcp_shift;
+        x + self.bias + q * u32::from(self.cmpl_freq)
+    }
 }
 
-fn write_u16_be(dst: &mut Vec<u8>, n: u16) {
-    let buf = n.to_be_bytes();
-    dst.extend(buf);
+thread_local! {
+    /// The buffer of the last [`ReverseWriter`] on this thread, so that the next one does not
+    /// allocate and zero a new one for each block.
+    static SCRATCH: Cell<Vec<u8>> = const { Cell::new(Vec::new()) };
+}
+
+/// A writer of 16-bit little-endian words from the end of a buffer toward its start.
+///
+/// Encoders emit words last first, so writing them backward puts them in order without
+/// reversing them. This is taken from pasta (<https://github.com/DylanCosto/pasta>).
+struct ReverseWriter {
+    buf: Vec<u8>,
+    end: usize,
+    pos: usize,
+}
+
+impl ReverseWriter {
+    /// Creates a writer for the words of encoding `len` symbols.
+    ///
+    /// Each symbol writes at most one word, and one word of slack lets [`Self::push_if`] always
+    /// store before the last word.
+    fn for_symbols(len: usize) -> Self {
+        let end = 2 * (len + 1);
+        let mut buf = SCRATCH.take();
+
+        if buf.len() < end {
+            buf.resize(end, 0);
+        }
+
+        Self { buf, end, pos: end }
+    }
+
+    /// Writes `n` if `is_written`.
+    ///
+    /// The word is stored either way but only kept if `is_written`, which avoids a branch that
+    /// is hard to predict.
+    fn push_if(&mut self, is_written: bool, n: u16) {
+        self.buf[self.pos - 2..self.pos].copy_from_slice(&n.to_le_bytes());
+        self.pos -= 2 * usize::from(is_written);
+    }
+
+    fn as_slice(&self) -> &[u8] {
+        &self.buf[self.pos..self.end]
+    }
+}
+
+impl Drop for ReverseWriter {
+    fn drop(&mut self) {
+        SCRATCH.set(mem::take(&mut self.buf));
+    }
 }
 
 #[cfg(test)]
@@ -258,6 +361,50 @@ mod tests {
         assert_eq!(actual, expected);
 
         Ok(())
+    }
+
+    #[test]
+    fn test_encoding_symbol_put() {
+        fn state_step(s: u32, f: u32, g: u32, bits: u32) -> u32 {
+            let (q, r) = (s / f, s % f);
+            (q << bits) + r + g
+        }
+
+        fn state_renormalize(mut s: u32, f: u32, bits: u32, dst: &mut Vec<u8>) -> u32 {
+            while s >= (1 << (31 - bits)) * f {
+                dst.extend((s as u16).to_le_bytes());
+                s >>= 16;
+            }
+
+            s
+        }
+
+        for bits in [10, 12] {
+            let total = 1 << bits;
+
+            for f in [1, 2, 3, 7, 100, 1000, total / 2, total - 1, total] {
+                let g = (total - f) / 2;
+                let symbol = EncodingSymbol::new(f, g, bits);
+
+                // The lower bound, the largest state, and the states at and around `x_max`.
+                let x_max = (1 << (31 - bits)) * f;
+                let states = [LOWER_BOUND, 0x12345, (1 << 31) - 1, x_max - 1, x_max];
+
+                for x in states.into_iter().filter(|&x| x < 1 << 31) {
+                    let mut expected_dst = Vec::new();
+                    let mut actual_dst = ReverseWriter::for_symbols(1);
+                    let s = state_renormalize(x, f, bits, &mut expected_dst);
+                    let expected = state_step(s, f, g, bits);
+
+                    assert_eq!(
+                        symbol.put(x, &mut actual_dst),
+                        expected,
+                        "f = {f}, x = {x:#x}"
+                    );
+                    assert_eq!(actual_dst.as_slice(), expected_dst);
+                }
+            }
+        }
     }
 
     #[test]

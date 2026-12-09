@@ -10,6 +10,20 @@ use crate::io::reader::num::read_u32_le;
 
 type Symbols = [u8; 4096];
 
+/// Decodes a rANS 4x8 stream.
+///
+/// The order and uncompressed size are read from the stream header.
+///
+/// # Examples
+///
+/// ```
+/// use noodles_cram::codecs::rans_4x8::{Encoder, Order, decode};
+///
+/// let mut encoder = Encoder::default();
+/// let src = encoder.encode(Order::Zero, b"noodles")?;
+/// assert_eq!(decode(src)?, b"noodles");
+/// # Ok::<_, std::io::Error>(())
+/// ```
 pub fn decode(mut src: &[u8]) -> io::Result<Vec<u8>> {
     let (order, _, uncompressed_size) = read_header(&mut src)?;
 

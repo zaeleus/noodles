@@ -1,6 +1,6 @@
 use std::io;
 
-use super::{LOWER_BOUND, state_renormalize, state_step, write_alphabet, write_states};
+use super::{EncodingSymbol, LOWER_BOUND, ReverseWriter, write_alphabet, write_states};
 use crate::{codecs::rans_nx16::ALPHABET_SIZE, io::writer::num::write_uint7};
 
 const NORMALIZATION_BITS: u32 = 12;
@@ -33,19 +33,28 @@ pub fn encode(src: &[u8], ctx: &Context, state_count: usize, dst: &mut Vec<u8>) 
     let frequencies = &ctx.frequencies;
     let cumulative_frequencies = build_cumulative_frequencies(frequencies);
 
-    let mut buf = Vec::new();
+    let mut symbols = [EncodingSymbol::default(); ALPHABET_SIZE];
+
+    for ((symbol, &f), &g) in symbols
+        .iter_mut()
+        .zip(frequencies)
+        .zip(&cumulative_frequencies)
+    {
+        if f > 0 {
+            *symbol = EncodingSymbol::new(f, g, NORMALIZATION_BITS);
+        }
+    }
+
+    let mut buf = ReverseWriter::for_symbols(src.len());
     let mut states = vec![LOWER_BOUND; state_count];
 
     for (i, &sym) in src.iter().enumerate().rev() {
         let state = &mut states[i % state_count];
-        let j = usize::from(sym);
-        let (f, g) = (frequencies[j], cumulative_frequencies[j]);
-        *state = state_renormalize(*state, f, NORMALIZATION_BITS, &mut buf);
-        *state = state_step(*state, f, g, NORMALIZATION_BITS);
+        *state = symbols[usize::from(sym)].put(*state, &mut buf);
     }
 
     write_states(dst, &states)?;
-    dst.extend(buf.iter().rev());
+    dst.extend(buf.as_slice());
 
     Ok(())
 }
@@ -65,11 +74,26 @@ fn build_alphabet(frequencies: &Frequencies) -> [bool; ALPHABET_SIZE] {
 }
 
 fn build_frequencies(src: &[u8]) -> Frequencies {
-    let mut frequencies = [0; ALPHABET_SIZE];
+    // Counting into one table, a run of a symbol makes each increment wait for the last. This
+    // counts alternate positions into four tables and adds them up, as pasta
+    // (https://github.com/DylanCosto/pasta) and htscodecs do.
+    let mut tables = [[0; ALPHABET_SIZE]; 4];
+    let (chunks, remainder) = src.as_chunks::<4>();
 
-    for &b in src {
-        let i = usize::from(b);
-        frequencies[i] += 1;
+    for chunk in chunks {
+        for (table, &b) in tables.iter_mut().zip(chunk) {
+            table[usize::from(b)] += 1;
+        }
+    }
+
+    for &b in remainder {
+        tables[0][usize::from(b)] += 1;
+    }
+
+    let [mut frequencies, t1, t2, t3] = tables;
+
+    for (((f, a), b), c) in frequencies.iter_mut().zip(t1).zip(t2).zip(t3) {
+        *f += a + b + c;
     }
 
     frequencies

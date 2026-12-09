@@ -4,8 +4,7 @@ mod decode;
 mod encode;
 mod order;
 
-pub use self::order::Order;
-pub(crate) use self::{decode::decode, encode::Encoder};
+pub use self::{decode::decode, encode::Encoder, order::Order};
 
 // § 2.2 "rANS entropy encoding" (2025-04-07)
 const ALPHABET_SIZE: usize = 256; // b

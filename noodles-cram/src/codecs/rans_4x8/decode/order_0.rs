@@ -1,8 +1,10 @@
 use std::io;
 
-use super::{Symbols, read_states, state_cumulative_frequency, state_renormalize, state_step};
+use super::{
+    Symbols, order_1, read_states, state_cumulative_frequency, state_renormalize, state_step,
+};
 use crate::{
-    codecs::rans_4x8::{LOWER_BOUND, STATE_COUNT},
+    codecs::rans_4x8::{ALPHABET_SIZE, LOWER_BOUND, STATE_COUNT},
     io::reader::num::{read_itf8_as, read_u8},
 };
 
@@ -14,7 +16,16 @@ struct Entry {
 
 type Entries = [Entry; 4096];
 
+// Outputs shorter than this are decoded with a table of entries by symbol, as order 1 does,
+// instead of by cumulative frequency. Filling the larger table costs more than it saves for them.
+// This is adapted from pasta (<https://github.com/DylanCosto/pasta>).
+const MIN_ENTRIES_BY_FREQUENCY_LEN: usize = 2048;
+
 pub fn decode(mut src: &[u8], dst: &mut [u8]) -> io::Result<()> {
+    if dst.len() < MIN_ENTRIES_BY_FREQUENCY_LEN {
+        return decode_with_entries_by_symbol(src, dst);
+    }
+
     let mut symbols = [0; 4096];
     let mut entries = [Entry::default(); 4096];
 
@@ -62,6 +73,52 @@ pub fn decode(mut src: &[u8], dst: &mut [u8]) -> io::Result<()> {
     }
 
     Ok(())
+}
+
+fn decode_with_entries_by_symbol(mut src: &[u8], dst: &mut [u8]) -> io::Result<()> {
+    let mut symbols = [0; 4096];
+    let mut entries = [order_1::Entry::default(); ALPHABET_SIZE];
+
+    order_1::read_tables(&mut src, &mut symbols, &mut entries)?;
+
+    let mut states = read_states(&mut src)?;
+    let (chunks, remainder) = dst.as_chunks_mut::<STATE_COUNT>();
+
+    let mut iter = chunks.iter_mut();
+
+    while let Some(buf) = src.first_chunk::<8>() {
+        let Some(chunk) = iter.next() else {
+            break;
+        };
+
+        for (d, state) in chunk.iter_mut().zip(&mut states) {
+            *d = decode_symbol(&symbols, &entries, state);
+        }
+
+        let n = states_renormalize(&mut states, buf);
+        src = &src[n..];
+    }
+
+    for chunk in iter.map(|chunk| chunk.as_mut_slice()).chain([remainder]) {
+        for (d, state) in chunk.iter_mut().zip(&mut states) {
+            *d = decode_symbol(&symbols, &entries, state);
+            *state = state_renormalize(*state, &mut src)?;
+        }
+    }
+
+    Ok(())
+}
+
+fn decode_symbol(symbols: &Symbols, entries: &order_1::Entries, state: &mut u32) -> u8 {
+    let c = state_cumulative_frequency(*state);
+    let sym = symbols[usize::from(c)];
+
+    let entry = entries[usize::from(sym)];
+    // A malformed table can list a symbol twice, leaving `c` below the symbol's last entry.
+    let offset = c.wrapping_sub(entry.cumulative_frequency);
+    *state = state_step(*state, entry.frequency, offset);
+
+    sym
 }
 
 fn read_tables(src: &mut &[u8], symbols: &mut Symbols, entries: &mut Entries) -> io::Result<()> {
@@ -164,4 +221,108 @@ pub(super) fn states_renormalize(states: &mut [u32; STATE_COUNT], buf: &[u8; 8])
     }
 
     i
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::codecs::rans_4x8::{self, Order};
+
+    fn build_src(len: usize) -> Vec<u8> {
+        let mut x = 0x9e3779b9_u32;
+
+        (0..len)
+            .map(|_| {
+                x ^= x << 13;
+                x ^= x >> 17;
+                x ^= x << 5;
+                33 + (x % 41) as u8
+            })
+            .collect()
+    }
+
+    #[test]
+    fn test_decode_with_either_table() -> io::Result<()> {
+        const HEADER_SIZE: usize = 9;
+
+        let data = build_src(4099);
+        let mut encoder = rans_4x8::Encoder::default();
+
+        for len in [
+            1,
+            3,
+            4,
+            5,
+            MIN_ENTRIES_BY_FREQUENCY_LEN - 1,
+            MIN_ENTRIES_BY_FREQUENCY_LEN,
+            MIN_ENTRIES_BY_FREQUENCY_LEN + 1,
+            data.len(),
+        ] {
+            let src = &data[..len];
+            let encoded = encoder.encode(Order::Zero, src)?;
+
+            assert_eq!(rans_4x8::decode(encoded)?, src, "len = {len}");
+
+            let mut actual = vec![0; len];
+            decode_with_entries_by_symbol(&encoded[HEADER_SIZE..], &mut actual)?;
+            assert_eq!(actual, src, "len = {len}");
+        }
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_decode_with_either_table_and_a_total_frequency_of_4095() -> io::Result<()> {
+        // frequencies['a'] = 4000, frequencies['c'] = 95; and states whose cumulative frequency
+        // is the last one, 4095.
+        let mut src = vec![b'a', 0x8f, 0xa0, b'c', 0x5f, 0x00];
+
+        for _ in 0..STATE_COUNT {
+            src.extend((LOWER_BOUND | 0x0fff).to_le_bytes());
+        }
+
+        src.extend(build_src(2 * MIN_ENTRIES_BY_FREQUENCY_LEN));
+
+        for len in [7, MIN_ENTRIES_BY_FREQUENCY_LEN] {
+            let mut expected = vec![0; len];
+            decode(&src, &mut expected)?;
+
+            let mut actual = vec![0; len];
+            decode_with_entries_by_symbol(&src, &mut actual)?;
+
+            assert_eq!(actual[..STATE_COUNT], *b"cccc");
+            assert_eq!(actual, expected, "len = {len}");
+        }
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_decode_with_a_repeated_symbol() {
+        // frequencies['a'] = 2000, then frequencies['a'] = 2095.
+        let mut src = vec![b'a', 0x87, 0xd0, b'a', 0x88, 0x2f, 0x00];
+
+        for _ in 0..STATE_COUNT {
+            src.extend(LOWER_BOUND.to_le_bytes());
+        }
+
+        src.extend([0; 16]);
+
+        let mut dst = [0; STATE_COUNT];
+        decode(&src, &mut dst).unwrap();
+        assert_eq!(dst, *b"aaaa");
+    }
+
+    #[test]
+    fn test_decode_with_truncated_input() -> io::Result<()> {
+        let src = build_src(100);
+        let mut encoder = rans_4x8::Encoder::default();
+        let encoded = encoder.encode(Order::Zero, &src)?;
+
+        for n in 0..encoded.len() {
+            assert!(rans_4x8::decode(&encoded[..n]).is_err(), "n = {n}");
+        }
+
+        Ok(())
+    }
 }
