@@ -63,6 +63,24 @@ where
 {
     write_keys(writer, samples.column_names(header)).map_err(WriteError::InvalidKeys)?;
 
+    // The samples values of a parsed record are already the output.
+    if let Some(src) = samples.as_text() {
+        let actual_sample_count = if src.is_empty() {
+            0
+        } else {
+            src.bytes().filter(|&b| b == b'\t').count() + 1
+        };
+
+        validate_sample_count(header, actual_sample_count)?;
+
+        if !src.is_empty() {
+            write_separator(writer)?;
+            writer.write_all(src.as_bytes()).map_err(WriteError::Io)?;
+        }
+
+        return Ok(());
+    }
+
     let mut actual_sample_count = 0;
 
     for sample in samples.iter() {
@@ -71,16 +89,20 @@ where
         actual_sample_count += 1;
     }
 
+    validate_sample_count(header, actual_sample_count)
+}
+
+fn validate_sample_count(header: &Header, actual_sample_count: usize) -> Result<(), WriteError> {
     let expected_sample_count = header.sample_names().len();
 
-    if actual_sample_count != expected_sample_count {
-        return Err(WriteError::SampleCountMismatch {
+    if actual_sample_count == expected_sample_count {
+        Ok(())
+    } else {
+        Err(WriteError::SampleCountMismatch {
             actual: actual_sample_count,
             expected: expected_sample_count,
-        });
+        })
     }
-
-    Ok(())
 }
 
 fn write_separator<W>(writer: &mut W) -> Result<(), WriteError>
@@ -160,6 +182,34 @@ mod tests {
             Err(WriteError::SampleCountMismatch {
                 actual: 1,
                 expected: 0
+            })
+        ));
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_write_samples_with_record_samples() -> Result<(), Box<dyn std::error::Error>> {
+        let record =
+            crate::Record::try_from(&b"sq0\t1\t.\tA\t.\t.\t.\t.\tGT:GQ\t0|0:13\t0/1:8"[..])?;
+
+        let header = Header::builder()
+            .add_sample_name("sample0")
+            .add_sample_name("sample1")
+            .build();
+
+        let mut buf = Vec::new();
+        write_samples(&mut buf, &header, record.samples())?;
+        assert_eq!(buf, b"GT:GQ\t0|0:13\t0/1:8");
+
+        let header = Header::builder().add_sample_name("sample0").build();
+
+        buf.clear();
+        assert!(matches!(
+            write_samples(&mut buf, &header, record.samples()),
+            Err(WriteError::SampleCountMismatch {
+                actual: 2,
+                expected: 1
             })
         ));
 

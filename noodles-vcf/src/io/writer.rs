@@ -2,6 +2,7 @@
 
 mod builder;
 mod header;
+mod num;
 mod record;
 
 use std::io::{self, Write};
