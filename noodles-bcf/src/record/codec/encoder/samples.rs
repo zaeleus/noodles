@@ -377,11 +377,11 @@ mod tests {
             assert_eq!(fast, generic, "{format} {samples:?}");
         }
 
-        // The benchmark's shape takes the raw path rather than falling back.
+        // A common shape takes the text path rather than falling back.
         let record =
             vcf::Record::try_from(&b"sq0\t1\t.\tA\tC\t.\t.\t.\tGT:AD:DP\t0/1:1,2:3\n"[..])?;
         let samples = Record::samples(&record)?;
-        let src = samples.as_text().ok_or("no raw values")?;
+        let src = samples.as_text().ok_or("no text")?;
         assert!(write_raw_samples(
             &mut Vec::new(),
             &mut SampleBufs::default(),
@@ -390,6 +390,83 @@ mod tests {
             &samples,
             src
         )?);
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_write_samples_with_empty_sample_falls_back() -> Result<(), Box<dyn std::error::Error>> {
+        use vcf::variant::record::samples::{Sample, Series};
+
+        // The samples of a record, but with the given text.
+        struct TextSamples<'r>(vcf::record::Samples<'r>, &'r str);
+
+        impl Samples for TextSamples<'_> {
+            fn is_empty(&self) -> bool {
+                Samples::is_empty(&self.0)
+            }
+
+            fn len(&self) -> usize {
+                Samples::len(&self.0)
+            }
+
+            fn column_names<'a, 'h: 'a>(
+                &'a self,
+                header: &'h vcf::Header,
+            ) -> Box<dyn Iterator<Item = io::Result<&'a str>> + 'a> {
+                Samples::column_names(&self.0, header)
+            }
+
+            fn select<'a, 'h: 'a>(
+                &'a self,
+                header: &'h vcf::Header,
+                column_name: &str,
+            ) -> Option<io::Result<Box<dyn Series + 'a>>> {
+                Samples::select(&self.0, header, column_name)
+            }
+
+            fn series(&self) -> Box<dyn Iterator<Item = io::Result<Box<dyn Series + '_>>> + '_> {
+                Samples::series(&self.0)
+            }
+
+            fn iter(&self) -> Box<dyn Iterator<Item = Box<dyn Sample + '_>> + '_> {
+                Samples::iter(&self.0)
+            }
+
+            fn as_text(&self) -> Option<&str> {
+                Some(self.1)
+            }
+        }
+
+        let header: vcf::Header = "\
+##fileformat=VCFv4.5
+##FORMAT=<ID=GT,Number=1,Type=String,Description=\"\">
+##FORMAT=<ID=DP,Number=1,Type=Integer,Description=\"\">
+#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\ts0\ts1
+"
+        .parse()?;
+
+        let string_maps = StringMaps::try_from(&header)?;
+
+        let record =
+            vcf::Record::try_from(&b"sq0\t1\t.\tA\tC\t.\t.\t.\tGT:DP\t0/1:3\t1/1:5\n"[..])?;
+
+        let mut expected = Vec::new();
+        write_series(&mut expected, &header, &string_maps, record.samples())?;
+
+        // An empty sample, which the text path leaves to the generic path, here the record's.
+        for text in ["", "\t1/1:5", "0/1:3\t", "0/1:3\t\t1/1:5"] {
+            let mut actual = Vec::new();
+            write_samples(
+                &mut actual,
+                &mut SampleBufs::default(),
+                &header,
+                &string_maps,
+                TextSamples(record.samples(), text),
+            )?;
+
+            assert_eq!(actual, expected, "{text:?}");
+        }
 
         Ok(())
     }
