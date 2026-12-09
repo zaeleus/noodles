@@ -94,7 +94,10 @@ pub(super) fn normalize_frequencies(frequencies: &Frequencies) -> Frequencies {
             continue;
         }
 
-        *g = (f * SCALING_FACTOR / sum).max(1);
+        // `f * SCALING_FACTOR` overflows a `u32` past 2^20 occurrences.
+        let n = u64::from(f) * u64::from(SCALING_FACTOR) / u64::from(sum);
+        // SAFETY: `n <= SCALING_FACTOR`.
+        *g = (n as u32).max(1);
 
         normalized_sum += *g;
     }
@@ -201,6 +204,19 @@ mod tests {
         expected[usize::from(b'c')] = 372;
         expected[usize::from(b'd')] = 372;
         expected[usize::from(b'r')] = 744;
+
+        assert_eq!(normalize_frequencies(&frequencies), expected);
+    }
+
+    #[test]
+    fn test_normalize_frequencies_with_large_counts() {
+        let mut frequencies = [0; ALPHABET_SIZE];
+        frequencies[10] = 1_100_000;
+        frequencies[20] = 1_100_000;
+
+        let mut expected = [0; ALPHABET_SIZE];
+        expected[10] = 2048;
+        expected[20] = 2048;
 
         assert_eq!(normalize_frequencies(&frequencies), expected);
     }
