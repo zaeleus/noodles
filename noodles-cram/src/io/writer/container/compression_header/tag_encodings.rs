@@ -37,7 +37,12 @@ where
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
     write_itf8(writer, len)?;
 
-    for (&block_content_id, encoding) in tag_encodings.iter() {
+    // `TagEncodings` is a `HashMap`; sort its entries so the output does not depend on the hasher
+    // seed.
+    let mut entries: Vec<_> = tag_encodings.iter().collect();
+    entries.sort_unstable_by_key(|(block_content_id, _)| **block_content_id);
+
+    for (&block_content_id, encoding) in entries {
         write_itf8(writer, block_content_id)?;
         write_byte_array_encoding(writer, encoding)?;
     }
@@ -175,5 +180,22 @@ mod tests {
         .collect();
 
         assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn test_encode_is_independent_of_insertion_order() -> io::Result<()> {
+        let keys: Vec<_> = (b'a'..=b'z')
+            .map(|c| Key::new(Tag::new(b'x', c), Type::Int8))
+            .collect();
+
+        let forward = build_tag_encodings(&vec![keys.clone()]);
+
+        let mut reversed_keys = keys;
+        reversed_keys.reverse();
+        let reversed = build_tag_encodings(&vec![reversed_keys]);
+
+        assert_eq!(encode(&forward)?, encode(&reversed)?);
+
+        Ok(())
     }
 }
