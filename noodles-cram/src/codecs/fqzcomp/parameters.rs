@@ -102,6 +102,10 @@ fn read_selector_table(src: &mut &[u8]) -> io::Result<Vec<u8>> {
     read_array(src, SELECTOR_TABLE_SIZE)
 }
 
+fn invalid_array() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, "invalid array")
+}
+
 pub fn read_array(src: &mut &[u8], n: usize) -> io::Result<Vec<u8>> {
     let (mut j, mut z) = (0, 0);
     let mut last = 0;
@@ -111,7 +115,7 @@ pub fn read_array(src: &mut &[u8], n: usize) -> io::Result<Vec<u8>> {
     while z < n {
         let run = read_u8(src)?;
 
-        runs[j] = run;
+        *runs.get_mut(j).ok_or_else(invalid_array)? = run;
         j += 1;
         z += usize::from(run);
 
@@ -119,7 +123,7 @@ pub fn read_array(src: &mut &[u8], n: usize) -> io::Result<Vec<u8>> {
             let copy = read_u8(src)?;
 
             for _ in 0..copy {
-                runs[j] = run;
+                *runs.get_mut(j).ok_or_else(invalid_array)? = run;
                 j += 1;
             }
 
@@ -131,7 +135,7 @@ pub fn read_array(src: &mut &[u8], n: usize) -> io::Result<Vec<u8>> {
 
     let mut a = vec![0; n];
 
-    let mut i = 0;
+    let mut i: usize = 0;
     j = 0;
     z = 0;
 
@@ -139,7 +143,7 @@ pub fn read_array(src: &mut &[u8], n: usize) -> io::Result<Vec<u8>> {
         let mut run_len = 0;
 
         loop {
-            let part = runs[j];
+            let part = *runs.get(j).ok_or_else(invalid_array)?;
             j += 1;
             run_len += usize::from(part);
 
@@ -148,13 +152,45 @@ pub fn read_array(src: &mut &[u8], n: usize) -> io::Result<Vec<u8>> {
             }
         }
 
-        for _ in 0..run_len {
-            a[z] = i;
-            z += 1;
+        // As in htscodecs, a run past the end of the array is cut short.
+        let end = z.saturating_add(run_len).min(n);
+
+        if end > z {
+            let value = u8::try_from(i).map_err(|_| invalid_array())?;
+            a[z..end].fill(value);
+            z = end;
         }
 
         i += 1;
     }
 
     Ok(a)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_read_array_with_invalid_runs() -> io::Result<()> {
+        // Too many runs: 1, 0, then 0 repeated 255 times.
+        let src = [0x01, 0x00, 0x00, 0xff];
+        assert!(matches!(
+            read_array(&mut &src[..], 4),
+            Err(e) if e.kind() == io::ErrorKind::InvalidData
+        ));
+
+        // A value past 255: 1, 257 runs of 0, then 299.
+        let src = [0x01, 0x00, 0x00, 0xff, 0xff, 0x2c];
+        assert!(matches!(
+            read_array(&mut &src[..], 300),
+            Err(e) if e.kind() == io::ErrorKind::InvalidData
+        ));
+
+        // A run past the end is cut short.
+        let src = [0x02, 0x03];
+        assert_eq!(read_array(&mut &src[..], 4)?, [0, 0, 1, 1]);
+
+        Ok(())
+    }
 }

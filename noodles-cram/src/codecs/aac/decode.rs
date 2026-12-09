@@ -35,6 +35,13 @@ pub fn decode(mut src: &[u8], mut uncompressed_size: usize) -> io::Result<Vec<u8
     let mut dst = vec![0; uncompressed_size];
 
     if flags.is_uncompressed() {
+        if src.len() != dst.len() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "uncompressed data size mismatch",
+            ));
+        }
+
         dst.copy_from_slice(src);
     } else if flags.uses_external_codec() {
         decode_ext(&mut src, &mut dst)?;
@@ -75,6 +82,20 @@ fn read_symbol_count(src: &mut &[u8]) -> io::Result<NonZero<usize>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_decode_with_mismatched_uncompressed_data_size() {
+        // CAT, uncompressed size = 4, with 3 and 5 bytes of data.
+        for src in [
+            &[0x20, 0x04, 0x01, 0x02, 0x03][..],
+            &[0x20, 0x04, 0x01, 0x02, 0x03, 0x04, 0x05],
+        ] {
+            assert!(matches!(
+                decode(src, 0),
+                Err(e) if e.kind() == io::ErrorKind::InvalidData
+            ));
+        }
+    }
 
     #[test]
     fn test_decode_order_0() -> io::Result<()> {

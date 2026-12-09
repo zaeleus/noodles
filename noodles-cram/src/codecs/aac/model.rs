@@ -36,6 +36,13 @@ impl Model {
     pub fn decode(&mut self, src: &mut &[u8], range_coder: &mut RangeCoder) -> io::Result<u8> {
         let freq = range_coder.range_get_freq(self.total_freq);
 
+        if freq >= self.total_freq {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "invalid symbol frequency",
+            ));
+        }
+
         let mut acc = 0;
         let mut x = 0;
 
@@ -107,5 +114,25 @@ impl Model {
         }
 
         self.total_freq = total_freq;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_decode_with_a_frequency_past_the_total() -> io::Result<()> {
+        let mut src = &[0xff, 0xff, 0xff, 0xff, 0xff][..];
+        let mut range_coder = RangeCoder::new(&mut src)?;
+
+        let mut model = Model::new(NonZero::new(31).unwrap());
+
+        assert!(matches!(
+            model.decode(&mut src, &mut range_coder),
+            Err(e) if e.kind() == io::ErrorKind::InvalidData
+        ));
+
+        Ok(())
     }
 }
