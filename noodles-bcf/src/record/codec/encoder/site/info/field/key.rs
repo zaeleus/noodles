@@ -8,7 +8,7 @@ pub(super) fn write_key<W>(
     writer: &mut W,
     string_string_map: &StringStringMap,
     key: &str,
-) -> io::Result<()>
+) -> io::Result<usize>
 where
     W: Write,
 {
@@ -20,5 +20,5 @@ where
                 format!("info key missing from string map: {key:?}"),
             )
         })
-        .and_then(|i| write_string_map_index(writer, i))
+        .and_then(|i| write_string_map_index(writer, i).map(|()| i))
 }

@@ -13,7 +13,10 @@ use noodles_vcf::{self as vcf, header::StringMaps};
 pub use self::builder::Builder;
 use self::header::write_header;
 pub(crate) use self::record::write_record;
-use crate::{Record, record::codec::encoder::samples::SampleBufs};
+use crate::{
+    Record,
+    record::codec::encoder::{samples::SampleBufs, site::InfoKeyCache},
+};
 
 pub(crate) const MAJOR: u8 = 2;
 pub(crate) const MINOR: u8 = 2;
@@ -23,6 +26,7 @@ pub struct Writer<W> {
     inner: W,
     string_maps: StringMaps,
     buf: Vec<u8>,
+    info_keys: InfoKeyCache,
     sample_bufs: SampleBufs,
 }
 
@@ -131,6 +135,7 @@ where
         self.buf.clear();
         write_record(
             &mut self.buf,
+            &mut self.info_keys,
             &mut self.sample_bufs,
             header,
             &self.string_maps,
@@ -184,6 +189,7 @@ impl<W> From<W> for Writer<W> {
             inner,
             string_maps: StringMaps::default(),
             buf: Vec::new(),
+            info_keys: InfoKeyCache::default(),
             sample_bufs: SampleBufs::default(),
         }
     }
@@ -205,6 +211,7 @@ where
         self.buf.clear();
         write_record(
             &mut self.buf,
+            &mut self.info_keys,
             &mut self.sample_bufs,
             header,
             &self.string_maps,

@@ -8,6 +8,8 @@ mod reference_sequence_id;
 
 use std::io::{self, Write};
 
+pub use self::info::InfoKeyCache;
+
 use noodles_vcf::{
     self as vcf,
     header::StringMaps,
@@ -28,6 +30,7 @@ pub fn write_site<W, R>(
     header: &vcf::Header,
     string_maps: &StringMaps,
     record: &R,
+    info_keys: &mut InfoKeyCache,
 ) -> io::Result<()>
 where
     W: Write,
@@ -58,7 +61,7 @@ where
     write_ids(writer, record.ids())?;
     write_bases(writer, record.reference_bases(), record.alternate_bases())?;
     write_filters(writer, header, string_maps, record.filters())?;
-    write_info(writer, header, string_maps, record.info())?;
+    write_info(writer, header, string_maps, record.info(), info_keys)?;
 
     Ok(())
 }

@@ -3,11 +3,12 @@ use std::io;
 use noodles_vcf::{self as vcf, header::StringMaps, variant::Record};
 
 use super::num::write_u32_le;
-use crate::record::codec::encoder::samples::SampleBufs;
+use crate::record::codec::encoder::{samples::SampleBufs, site::InfoKeyCache};
 
-/// Appends a record to `dst`, using `sample_bufs` as scratch.
+/// Appends a record to `dst`, using `info_keys` and `sample_bufs` as scratch.
 pub fn write_record<R>(
     dst: &mut Vec<u8>,
+    info_keys: &mut InfoKeyCache,
     sample_bufs: &mut SampleBufs,
     header: &vcf::Header,
     string_maps: &StringMaps,
@@ -23,7 +24,7 @@ where
     dst.extend_from_slice(&[0; 8]);
 
     let site_start = dst.len();
-    write_site(dst, header, string_maps, record)?;
+    write_site(dst, header, string_maps, record, info_keys)?;
     let samples_start = dst.len();
 
     let samples = record.samples()?;
@@ -69,6 +70,7 @@ mod tests {
         let mut buf = Vec::new();
         write_record(
             &mut buf,
+            &mut InfoKeyCache::default(),
             &mut SampleBufs::default(),
             &header,
             &string_maps,
