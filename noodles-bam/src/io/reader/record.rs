@@ -86,6 +86,14 @@ pub(crate) fn validate(src: &[u8]) -> io::Result<()> {
 
     let name_len = usize::from(src[NAME_LENGTH_INDEX]);
 
+    // The name includes at least its NUL terminator.
+    if name_len == 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "invalid read name length",
+        ));
+    }
+
     let buf = &src[CIGAR_OP_COUNT_RANGE];
     // SAFETY: `buf.len() == size_of::<u16>()`.
     let cigar_op_count = usize::from(u16::from_le_bytes(buf.try_into().unwrap()));
@@ -111,6 +119,21 @@ pub(crate) fn validate(src: &[u8]) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_validate_with_a_zero_name_length() {
+        let mut src = [0; MIN_BUF_LENGTH];
+        assert!(matches!(
+            validate(&src),
+            Err(e) if e.kind() == io::ErrorKind::InvalidData
+        ));
+
+        src[8] = 1; // l_read_name
+        assert!(matches!(
+            validate(&src),
+            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof
+        ));
+    }
 
     #[test]
     fn test_read_record_with_zero_block_size() {
