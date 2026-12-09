@@ -1,6 +1,6 @@
 use std::io;
 
-use super::{LOWER_BOUND, order_0, state_renormalize, state_step, write_alphabet, write_states};
+use super::{EncodingSymbol, LOWER_BOUND, order_0, write_alphabet, write_states};
 use crate::{
     codecs::rans_nx16::ALPHABET_SIZE,
     io::writer::num::{write_u8, write_uint7},
@@ -40,6 +40,24 @@ pub fn encode(src: &[u8], ctx: &Context, state_count: usize, dst: &mut Vec<u8>) 
     let frequencies = &ctx.frequencies;
     let cumulative_frequencies = build_cumulative_frequencies(frequencies);
 
+    let mut symbols = vec![[EncodingSymbol::default(); ALPHABET_SIZE]; ALPHABET_SIZE];
+
+    for ((row, fs), gs) in symbols
+        .iter_mut()
+        .zip(frequencies)
+        .zip(&cumulative_frequencies)
+    {
+        for ((symbol, &f), &g) in row.iter_mut().zip(fs).zip(gs) {
+            if f > 0 {
+                *symbol = EncodingSymbol::new(f, g, NORMALIZATION_BITS);
+            }
+        }
+    }
+
+    let put = |state: &mut u32, i: u8, j: u8, buf: &mut Vec<u8>| {
+        *state = symbols[usize::from(i)][usize::from(j)].put(*state, buf);
+    };
+
     let mut buf = Vec::new();
     let mut states = vec![LOWER_BOUND; state_count];
 
@@ -49,10 +67,7 @@ pub fn encode(src: &[u8], ctx: &Context, state_count: usize, dst: &mut Vec<u8>) 
         let state = states.last_mut().unwrap();
 
         for syms in remainder.windows(CONTEXT_SIZE).rev() {
-            let (i, j) = (usize::from(syms[0]), usize::from(syms[1]));
-            let (f, g) = (frequencies[i][j], cumulative_frequencies[i][j]);
-            *state = state_renormalize(*state, f, NORMALIZATION_BITS, &mut buf);
-            *state = state_step(*state, f, g, NORMALIZATION_BITS);
+            put(state, syms[0], syms[1], &mut buf);
         }
     }
 
@@ -60,18 +75,12 @@ pub fn encode(src: &[u8], ctx: &Context, state_count: usize, dst: &mut Vec<u8>) 
 
     for i in (1..chunk_size).rev() {
         for (state, chunk) in states.iter_mut().rev().zip(chunks.iter().rev()) {
-            let (j, k) = (usize::from(chunk[i - 1]), usize::from(chunk[i]));
-            let (f, g) = (frequencies[j][k], cumulative_frequencies[j][k]);
-            *state = state_renormalize(*state, f, NORMALIZATION_BITS, &mut buf);
-            *state = state_step(*state, f, g, NORMALIZATION_BITS);
+            put(state, chunk[i - 1], chunk[i], &mut buf);
         }
     }
 
     for (state, chunk) in states.iter_mut().rev().zip(chunks.iter().rev()) {
-        let (i, j) = (usize::from(NUL), usize::from(chunk[0]));
-        let (f, g) = (frequencies[i][j], cumulative_frequencies[i][j]);
-        *state = state_renormalize(*state, f, NORMALIZATION_BITS, &mut buf);
-        *state = state_step(*state, f, g, NORMALIZATION_BITS);
+        put(state, NUL, chunk[0], &mut buf);
     }
 
     write_states(dst, &states)?;

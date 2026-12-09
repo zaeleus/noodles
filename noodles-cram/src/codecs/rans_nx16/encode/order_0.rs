@@ -1,6 +1,6 @@
 use std::io;
 
-use super::{LOWER_BOUND, state_renormalize, state_step, write_alphabet, write_states};
+use super::{EncodingSymbol, LOWER_BOUND, write_alphabet, write_states};
 use crate::{codecs::rans_nx16::ALPHABET_SIZE, io::writer::num::write_uint7};
 
 const NORMALIZATION_BITS: u32 = 12;
@@ -33,15 +33,24 @@ pub fn encode(src: &[u8], ctx: &Context, state_count: usize, dst: &mut Vec<u8>) 
     let frequencies = &ctx.frequencies;
     let cumulative_frequencies = build_cumulative_frequencies(frequencies);
 
+    let mut symbols = [EncodingSymbol::default(); ALPHABET_SIZE];
+
+    for ((symbol, &f), &g) in symbols
+        .iter_mut()
+        .zip(frequencies)
+        .zip(&cumulative_frequencies)
+    {
+        if f > 0 {
+            *symbol = EncodingSymbol::new(f, g, NORMALIZATION_BITS);
+        }
+    }
+
     let mut buf = Vec::new();
     let mut states = vec![LOWER_BOUND; state_count];
 
     for (i, &sym) in src.iter().enumerate().rev() {
         let state = &mut states[i % state_count];
-        let j = usize::from(sym);
-        let (f, g) = (frequencies[j], cumulative_frequencies[j]);
-        *state = state_renormalize(*state, f, NORMALIZATION_BITS, &mut buf);
-        *state = state_step(*state, f, g, NORMALIZATION_BITS);
+        *state = symbols[usize::from(sym)].put(*state, &mut buf);
     }
 
     write_states(dst, &states)?;

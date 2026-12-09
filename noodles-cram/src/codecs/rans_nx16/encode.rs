@@ -146,18 +146,61 @@ fn write_alphabet(dst: &mut Vec<u8>, alphabet: &[bool; ALPHABET_SIZE]) -> io::Re
     Ok(())
 }
 
-fn state_step(s: u32, f: u32, g: u32, bits: u32) -> u32 {
-    let (q, r) = (s / f, s % f);
-    (q << bits) + r + g
+/// A symbol's encoding step with a precomputed reciprocal of its frequency, so that encoding
+/// multiplies instead of divides.
+///
+/// This is taken from pasta (<https://github.com/DylanCosto/pasta>), which follows ryg_rans'
+/// `RansEncSymbol`. It gives the same states as dividing by the frequency.
+#[derive(Clone, Copy, Debug, Default)]
+struct EncodingSymbol {
+    x_max: u32,
+    rcp_freq: u32,
+    bias: u32,
+    cmpl_freq: u16,
+    rcp_shift: u16,
 }
 
-fn state_renormalize(mut s: u32, f: u32, bits: u32, dst: &mut Vec<u8>) -> u32 {
-    while s >= (1 << (31 - bits)) * f {
-        write_u16_be(dst, (s & 0xffff) as u16);
-        s >>= 16;
+impl EncodingSymbol {
+    /// Creates the step of a symbol with frequency `f` (> 0) and cumulative frequency `g`, where
+    /// the frequencies sum to `1 << bits` (<= 2^12).
+    fn new(f: u32, g: u32, bits: u32) -> Self {
+        let x_max = (1 << (31 - bits)) * f;
+        let cmpl_freq = ((1 << bits) - f) as u16;
+
+        if f < 2 {
+            Self {
+                x_max,
+                rcp_freq: u32::MAX,
+                bias: g + (1 << bits) - 1,
+                cmpl_freq,
+                rcp_shift: 0,
+            }
+        } else {
+            let shift = 32 - (f - 1).leading_zeros();
+            let rcp_freq = (1u64 << (shift + 31)).div_ceil(u64::from(f));
+
+            Self {
+                x_max,
+                rcp_freq: rcp_freq as u32,
+                bias: g,
+                cmpl_freq,
+                rcp_shift: (shift - 1) as u16,
+            }
+        }
     }
 
-    s
+    /// Renormalizes the state `x`, writing to `dst`, and encodes the symbol.
+    ///
+    /// A state is < 2^31 and `x_max` >= 2^19, so renormalization shifts out at most one word.
+    fn put(&self, mut x: u32, dst: &mut Vec<u8>) -> u32 {
+        if x >= self.x_max {
+            write_u16_be(dst, x as u16);
+            x >>= 16;
+        }
+
+        let q = ((u64::from(x) * u64::from(self.rcp_freq)) >> 32) as u32 >> self.rcp_shift;
+        x + self.bias + q * u32::from(self.cmpl_freq)
+    }
 }
 
 fn write_u16_be(dst: &mut Vec<u8>, n: u16) {
@@ -269,6 +312,49 @@ mod tests {
         assert_eq!(actual, expected);
 
         Ok(())
+    }
+
+    #[test]
+    fn test_encoding_symbol_put() {
+        fn state_step(s: u32, f: u32, g: u32, bits: u32) -> u32 {
+            let (q, r) = (s / f, s % f);
+            (q << bits) + r + g
+        }
+
+        fn state_renormalize(mut s: u32, f: u32, bits: u32, dst: &mut Vec<u8>) -> u32 {
+            while s >= (1 << (31 - bits)) * f {
+                write_u16_be(dst, (s & 0xffff) as u16);
+                s >>= 16;
+            }
+
+            s
+        }
+
+        for bits in [10, 12] {
+            let total = 1 << bits;
+
+            for f in [1, 2, 3, 7, 100, 1000, total / 2, total - 1, total] {
+                let g = (total - f) / 2;
+                let symbol = EncodingSymbol::new(f, g, bits);
+
+                // The lower bound, the largest state, and the states at and around `x_max`.
+                let x_max = (1 << (31 - bits)) * f;
+                let states = [LOWER_BOUND, 0x12345, (1 << 31) - 1, x_max - 1, x_max];
+
+                for x in states.into_iter().filter(|&x| x < 1 << 31) {
+                    let (mut expected_dst, mut actual_dst) = (Vec::new(), Vec::new());
+                    let s = state_renormalize(x, f, bits, &mut expected_dst);
+                    let expected = state_step(s, f, g, bits);
+
+                    assert_eq!(
+                        symbol.put(x, &mut actual_dst),
+                        expected,
+                        "f = {f}, x = {x:#x}"
+                    );
+                    assert_eq!(actual_dst, expected_dst);
+                }
+            }
+        }
     }
 
     #[test]
