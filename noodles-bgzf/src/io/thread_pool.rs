@@ -105,8 +105,18 @@ fn spawn_workers(worker_count: NonZero<usize>, rx: Receiver<Job>) -> Vec<JoinHan
                             compression_level,
                             done_tx,
                         } => {
-                            let encoder =
-                                encoder.get_or_insert_with(|| Encoder::new(compression_level));
+                            // The pool can be shared by writers with different compression levels.
+                            if encoder
+                                .as_ref()
+                                .is_some_and(|(level, _)| *level != compression_level)
+                            {
+                                encoder = None;
+                            }
+
+                            let (_, encoder) = encoder.get_or_insert_with(|| {
+                                (compression_level, Encoder::new(compression_level))
+                            });
+
                             let result = multithreaded_writer::deflate(encoder, buffer);
                             let _ = done_tx.send((id, result));
                         }

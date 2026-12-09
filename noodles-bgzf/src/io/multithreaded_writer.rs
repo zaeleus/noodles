@@ -411,4 +411,38 @@ mod tests {
 
         Ok(())
     }
+
+    #[test]
+    fn test_write_with_a_shared_thread_pool_and_different_compression_levels() -> io::Result<()> {
+        use crate::io::{ThreadPool, multithreaded_writer::Builder, writer::CompressionLevel};
+
+        fn write(pool: ThreadPool, level: u8, data: &[u8]) -> io::Result<Vec<u8>> {
+            let compression_level = CompressionLevel::new(level)
+                .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
+
+            let mut writer = Builder::default()
+                .set_thread_pool(pool)
+                .set_compression_level(compression_level)
+                .build_from_writer(Vec::new());
+
+            writer.write_all(data)?;
+            writer.finish()
+        }
+
+        let data: Vec<u8> = (0..1 << 16)
+            .flat_map(|i: u32| format!("{}\t{}\n", i % 997, i % 7).into_bytes())
+            .collect();
+
+        let worker_count = const { NonZero::new(1).unwrap() };
+
+        let expected = write(ThreadPool::new(worker_count), 9, &data)?;
+
+        let pool = ThreadPool::new(worker_count);
+        write(pool.clone(), 1, &data)?;
+        let actual = write(pool, 9, &data)?;
+
+        assert_eq!(actual, expected);
+
+        Ok(())
+    }
 }
