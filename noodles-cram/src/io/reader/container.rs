@@ -34,7 +34,7 @@ impl Container {
             .copied()
             .unwrap_or(self.src.len());
 
-        let mut src = &self.src[..end];
+        let mut src = self.src.get(..end).ok_or_else(invalid_landmarks)?;
 
         read_compression_header(&mut src)
     }
@@ -49,13 +49,21 @@ impl Container {
                 let start = landmarks[i];
                 i += 1;
                 let end = landmarks.get(i).copied().unwrap_or(self.src.len());
-                let mut src = &self.src[start..end];
-                Some(read_slice(&mut src))
+                let result = self
+                    .src
+                    .get(start..end)
+                    .ok_or_else(invalid_landmarks)
+                    .and_then(|mut src| read_slice(&mut src));
+                Some(result)
             } else {
                 None
             }
         })
     }
+}
+
+fn invalid_landmarks() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, "invalid landmarks")
 }
 
 pub fn read_container<R>(reader: &mut R, container: &mut Container) -> io::Result<usize>
@@ -69,5 +77,41 @@ where
             reader.read_exact(&mut container.src)?;
             Ok(len)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_compression_header_and_slices_with_invalid_landmarks() {
+        fn build(landmarks: Vec<usize>) -> Container {
+            Container {
+                header: Header {
+                    landmarks,
+                    ..Default::default()
+                },
+                src: vec![0; 4],
+            }
+        }
+
+        // A landmark past the end of the container data.
+        let container = build(vec![100]);
+        assert!(matches!(
+            container.compression_header(),
+            Err(e) if e.kind() == io::ErrorKind::InvalidData
+        ));
+        assert!(matches!(
+            container.slices().next(),
+            Some(Err(e)) if e.kind() == io::ErrorKind::InvalidData
+        ));
+
+        // Decreasing landmarks.
+        let container = build(vec![2, 1]);
+        assert!(matches!(
+            container.slices().next(),
+            Some(Err(e)) if e.kind() == io::ErrorKind::InvalidData
+        ));
     }
 }
