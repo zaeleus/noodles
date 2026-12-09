@@ -9,15 +9,30 @@ use self::{header::write_header, symbol::Symbol};
 use super::{Order, STATE_COUNT};
 use crate::io::writer::num::write_u32_le;
 
+/// A rANS 4x8 encoder.
+///
+/// The encoder keeps its buffers and tables between calls to [`Self::encode`].
 #[derive(Default)]
-pub(crate) struct Encoder {
+pub struct Encoder {
     buf: Vec<u8>,
     dst: Vec<u8>,
     tables: Option<order_1::Tables>,
 }
 
 impl Encoder {
-    pub(crate) fn encode(&mut self, order: Order, src: &[u8]) -> io::Result<&[u8]> {
+    /// Encodes a buffer as a rANS 4x8 stream.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use noodles_cram::codecs::rans_4x8::{Encoder, Order, decode};
+    ///
+    /// let mut encoder = Encoder::default();
+    /// let src = encoder.encode(Order::Zero, b"noodles")?;
+    /// assert_eq!(decode(src)?, b"noodles");
+    /// # Ok::<_, std::io::Error>(())
+    /// ```
+    pub fn encode(&mut self, order: Order, src: &[u8]) -> io::Result<&[u8]> {
         match order {
             Order::Zero => order_0::encode(src, &mut self.buf, &mut self.dst)?,
             Order::One if src.len() < STATE_COUNT => {
