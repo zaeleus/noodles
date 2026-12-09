@@ -20,7 +20,7 @@ pub(super) struct Context {
 pub(super) fn build_context(src: &[u8], state_count: usize) -> Context {
     let alphabet = build_alphabet(src);
     let frequencies = build_frequencies(src, state_count);
-    let normalized_frequencies = normalize_frequencies(&frequencies);
+    let normalized_frequencies = normalize_frequencies(&alphabet, &frequencies);
 
     Context {
         alphabet,
@@ -38,24 +38,34 @@ pub(super) fn write_context(dst: &mut Vec<u8>, ctx: &Context) -> io::Result<()> 
 
 pub fn encode(src: &[u8], ctx: &Context, state_count: usize, dst: &mut Vec<u8>) -> io::Result<()> {
     let frequencies = &ctx.frequencies;
-    let cumulative_frequencies = build_cumulative_frequencies(frequencies);
+    let cumulative_frequencies = build_cumulative_frequencies(&ctx.alphabet, frequencies);
 
-    let mut symbols = vec![[EncodingSymbol::default(); ALPHABET_SIZE]; ALPHABET_SIZE];
+    // Only contexts in the alphabet occur, so only they get a row of steps. The others share an
+    // empty row. This is taken from pasta (https://github.com/DylanCosto/pasta).
+    let mut symbols = Vec::new();
 
-    for ((row, fs), gs) in symbols
-        .iter_mut()
-        .zip(frequencies)
-        .zip(&cumulative_frequencies)
-    {
+    for i in contexts(&ctx.alphabet) {
+        let mut row = [EncodingSymbol::default(); ALPHABET_SIZE];
+        let (fs, gs) = (&frequencies[i], &cumulative_frequencies[i]);
+
         for ((symbol, &f), &g) in row.iter_mut().zip(fs).zip(gs) {
             if f > 0 {
                 *symbol = EncodingSymbol::new(f, g, NORMALIZATION_BITS);
             }
         }
+
+        symbols.push(row);
+    }
+
+    let empty_row = [EncodingSymbol::default(); ALPHABET_SIZE];
+    let mut rows = [&empty_row; ALPHABET_SIZE];
+
+    for (i, row) in contexts(&ctx.alphabet).zip(&symbols) {
+        rows[i] = row;
     }
 
     let put = |state: &mut u32, i: u8, j: u8, buf: &mut ReverseWriter| {
-        *state = symbols[usize::from(i)][usize::from(j)].put(*state, buf);
+        *state = rows[usize::from(i)][usize::from(j)].put(*state, buf);
     };
 
     let mut buf = ReverseWriter::for_symbols(src.len());
@@ -150,23 +160,38 @@ fn build_frequencies(src: &[u8], state_count: usize) -> [[u32; ALPHABET_SIZE]; A
     frequencies
 }
 
-fn normalize_frequencies(raw_frequencies: &[[u32; ALPHABET_SIZE]; ALPHABET_SIZE]) -> Frequencies {
+/// Returns the contexts that can occur: the symbols in `alphabet`, which includes NUL.
+fn contexts(alphabet: &[bool; ALPHABET_SIZE]) -> impl Iterator<Item = usize> + '_ {
+    alphabet
+        .iter()
+        .enumerate()
+        .filter(|(_, a)| **a)
+        .map(|(i, _)| i)
+}
+
+// Rows of contexts not in the alphabet are all zero and stay so.
+
+fn normalize_frequencies(
+    alphabet: &[bool; ALPHABET_SIZE],
+    raw_frequencies: &[[u32; ALPHABET_SIZE]; ALPHABET_SIZE],
+) -> Frequencies {
     let mut frequencies = [[0; ALPHABET_SIZE]; ALPHABET_SIZE];
 
-    for (f, g) in raw_frequencies.iter().zip(&mut frequencies) {
-        *g = order_0::normalize_frequencies(f);
+    for i in contexts(alphabet) {
+        frequencies[i] = order_0::normalize_frequencies(&raw_frequencies[i]);
     }
 
     frequencies
 }
 
 fn build_cumulative_frequencies(
+    alphabet: &[bool; ALPHABET_SIZE],
     frequencies: &Frequencies,
 ) -> [[u32; ALPHABET_SIZE]; ALPHABET_SIZE] {
     let mut cumulative_frequencies = [[0; ALPHABET_SIZE]; ALPHABET_SIZE];
 
-    for (f, g) in frequencies.iter().zip(&mut cumulative_frequencies) {
-        *g = order_0::build_cumulative_frequencies(f);
+    for i in contexts(alphabet) {
+        cumulative_frequencies[i] = order_0::build_cumulative_frequencies(&frequencies[i]);
     }
 
     cumulative_frequencies
