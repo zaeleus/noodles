@@ -1,6 +1,6 @@
 //! BCF header reader.
 
-mod format_version;
+pub(crate) mod format_version;
 pub(crate) mod magic_number;
 pub mod vcf_header;
 
@@ -120,7 +120,9 @@ where
         .read_magic_number()
         .and_then(magic_number::validate)?;
 
-    reader.read_format_version()?;
+    reader
+        .read_format_version()
+        .and_then(format_version::validate)?;
 
     let mut raw_vcf_header_reader = reader.raw_vcf_header_reader()?;
     read_vcf_header(&mut raw_vcf_header_reader)

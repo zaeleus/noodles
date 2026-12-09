@@ -128,7 +128,10 @@ where
         .await
         .and_then(crate::io::reader::header::magic_number::validate)?;
 
-    reader.read_format_version().await?;
+    reader
+        .read_format_version()
+        .await
+        .and_then(crate::io::reader::header::format_version::validate)?;
 
     let mut raw_vcf_header_reader = reader.raw_vcf_header_reader().await?;
     read_vcf_header(&mut raw_vcf_header_reader).await
