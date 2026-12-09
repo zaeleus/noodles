@@ -287,4 +287,24 @@ mod tests {
 
         Ok(())
     }
+
+    #[test]
+    fn test_decode_with_a_frequency_over_u16_max() {
+        const STATES: [u8; 16] = [0; 16];
+
+        // order 0: uncompressed len = 1, alphabet = [a], frequencies = [70000]
+        let mut order_0 = vec![0x00, 0x01, 0x61, 0x00, 0x84, 0xa2, 0x70];
+        order_0.extend(STATES);
+
+        // order 1: uncompressed len = 1, bits = 12, alphabet = [a], frequencies[a] = [70000]
+        let mut order_1 = vec![0x01, 0x01, 0xc0, 0x61, 0x00, 0x84, 0xa2, 0x70];
+        order_1.extend(STATES);
+
+        for src in [order_0, order_1] {
+            assert!(matches!(
+                decode(&src, 0),
+                Err(e) if e.kind() == io::ErrorKind::InvalidData
+            ));
+        }
+    }
 }
