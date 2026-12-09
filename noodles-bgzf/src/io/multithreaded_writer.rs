@@ -2,6 +2,7 @@
 
 mod builder;
 mod logical_position;
+mod position_resolver;
 
 use std::{
     io::{self, Write},
@@ -12,13 +13,14 @@ use std::{
 
 use crossbeam_channel::{Receiver, Sender};
 
+use self::position_resolver::PositionResolver;
 pub use self::{builder::Builder, logical_position::LogicalPosition};
 use super::{
     ReorderReceiver, ThreadPool,
     thread_pool::Job,
     writer::{BGZF_EOF, CompressionLevelImpl, MAX_BUF_SIZE},
 };
-use crate::deflate::Encoder;
+use crate::{VirtualPosition, deflate::Encoder};
 
 pub(super) type DoneTx = Sender<(usize, io::Result<Buffer>)>;
 type RecycleTx = Sender<Buffer>;
@@ -65,6 +67,7 @@ where
     buffer: Buffer,
     next_id: usize,
     block_size_tx: Option<BlockSizeTx>,
+    position_resolver: Option<PositionResolver>,
     compression_level: CompressionLevelImpl,
 }
 
@@ -141,6 +144,9 @@ where
 
     /// Returns the current logical position of the stream.
     ///
+    /// Use [`Self::resolve_virtual_position`] for the corresponding [`VirtualPosition`] after the
+    /// block is compressed and written.
+    ///
     /// # Examples
     ///
     /// ```
@@ -153,6 +159,49 @@ where
         // SAFETY: `self.buffer.src.len() <= MAX_BUF_SIZE <= u16::MAX`.
         let uncompressed_position = self.buffer.src.len() as u16;
         LogicalPosition::new(self.next_id, uncompressed_position)
+    }
+
+    /// Resolves a logical position to a virtual position, if available.
+    ///
+    /// Positions must be resolved in ascending order.
+    ///
+    /// This returns `None` if position tracking is disabled; the virtual position is not ready to
+    /// be resolved, i.e., the block has not yet been compressed and written; or an earlier position
+    /// was already discarded.
+    ///
+    /// # Panics
+    ///
+    /// This panics if the stream flushed >= 256 TiB of compressed data.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use std::io::{self, Write};
+    /// use noodles_bgzf as bgzf;
+    ///
+    /// let mut writer = bgzf::io::multithreaded_writer::Builder::default()
+    ///     .track_positions(true)
+    ///     .build_from_writer(io::sink());
+    ///
+    /// writer.write_all(b"noodles")?;
+    ///
+    /// let position = writer.logical_position();
+    ///
+    /// writer.try_finish()?;
+    ///
+    /// assert_eq!(
+    ///     writer.resolve_virtual_position(position),
+    ///     bgzf::VirtualPosition::new(0, 7)
+    /// );
+    /// # Ok::<_, io::Error>(())
+    /// ```
+    pub fn resolve_virtual_position(
+        &mut self,
+        position: LogicalPosition,
+    ) -> Option<VirtualPosition> {
+        self.position_resolver
+            .as_mut()
+            .and_then(|resolver| resolver.resolve(position))
     }
 
     /// Attempts to finish the output stream by flushing any remaining buffers.
