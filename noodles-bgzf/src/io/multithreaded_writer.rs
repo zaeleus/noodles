@@ -29,7 +29,6 @@ enum State<W> {
         writer_handle: JoinHandle<(W, io::Result<()>)>,
         done_tx: DoneTx,
         recycle_rx: RecycleRx,
-        next_id: usize,
     },
     Finished(W),
     Errored(W),
@@ -62,6 +61,7 @@ where
     pool: ThreadPool,
     state: State<W>,
     buffer: Buffer,
+    next_id: usize,
     compression_level: CompressionLevelImpl,
 }
 
@@ -124,7 +124,6 @@ where
                 writer_handle,
                 done_tx,
                 recycle_rx,
-                ..
             } => {
                 drop(done_tx);
                 drop(recycle_rx);
@@ -221,7 +220,6 @@ where
             writer_handle,
             done_tx,
             recycle_rx,
-            next_id: 0,
         };
     }
 
@@ -236,7 +234,6 @@ where
             writer_handle,
             done_tx,
             recycle_rx,
-            ..
         } = state
         else {
             unreachable!();
@@ -273,7 +270,6 @@ where
         let State::Running {
             done_tx,
             recycle_rx,
-            next_id,
             ..
         } = &mut self.state
         else {
@@ -286,8 +282,8 @@ where
 
         next_buffer.src.clear();
 
-        let id = *next_id;
-        *next_id += 1;
+        let id = self.next_id;
+        self.next_id += 1;
 
         let buffer = mem::replace(&mut self.buffer, next_buffer);
 

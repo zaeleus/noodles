@@ -89,6 +89,7 @@ impl Builder {
             pool,
             state: State::Paused(writer),
             buffer: Buffer::default(),
+            next_id: 0,
             compression_level: self.compression_level.into(),
         }
     }
