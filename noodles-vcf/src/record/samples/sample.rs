@@ -24,6 +24,19 @@ impl<'s> Sample<'s> {
         header: &'h Header,
         i: usize,
     ) -> Option<Option<io::Result<Value<'s>>>> {
+        self.get_index_with(i, |key, s| parse_value(s, header, key))
+    }
+
+    /// Returns the value at the given index as [`Self::get_index`] does, parsing it with `parse`,
+    /// which is given the key and the raw value.
+    pub(super) fn get_index_with<F>(
+        &self,
+        i: usize,
+        parse: F,
+    ) -> Option<Option<io::Result<Value<'s>>>>
+    where
+        F: FnOnce(&str, &'s str) -> io::Result<Option<Value<'s>>>,
+    {
         if self.src.is_empty() {
             Some(Some(Err(io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -34,7 +47,7 @@ impl<'s> Sample<'s> {
         } else if let Some(key) = self.keys.iter().nth(i) {
             // Fields before `i` are skipped without being parsed.
             let s = self.src.split(DELIMITER).nth(i)?;
-            Some(parse_value(s, header, key).transpose())
+            Some(parse(key, s).transpose())
         } else {
             let key_count = self.keys.iter().count();
             let value_count = self.src.split(DELIMITER).count();
