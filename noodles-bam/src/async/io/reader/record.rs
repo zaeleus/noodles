@@ -17,13 +17,21 @@ where
     }
 
     if block_size > buf.len() {
-        buf.resize(block_size, 0);
+        // `block_size` is untrusted, so grow the buffer with the bytes read rather than up front.
+        buf.clear();
+
+        let len =
+            u64::try_from(block_size).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        reader.take(len).read_to_end(buf).await?;
+
+        if buf.len() < block_size {
+            return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
+        }
+    } else {
+        reader.read_exact(&mut buf[..block_size]).await?;
     }
 
-    let dst = &mut buf[..block_size];
-    reader.read_exact(dst).await?;
-
-    validate(dst)?;
+    validate(&buf[..block_size])?;
 
     Ok(block_size)
 }
