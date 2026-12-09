@@ -21,14 +21,11 @@ const DELIMITER: char = ',';
 const MISSING: char = '.';
 const NUL: u8 = 0x00;
 
-pub(super) fn write_values<W>(
-    writer: &mut W,
+pub(super) fn write_values(
+    writer: &mut Vec<u8>,
     format: &Map<Format>,
     values: &[Option<Value<'_>>],
-) -> io::Result<()>
-where
-    W: Write,
-{
+) -> io::Result<()> {
     use noodles_vcf::header::record::value::map::format::{self, Number};
 
     match format.ty() {
@@ -51,10 +48,7 @@ where
     }
 }
 
-fn write_integer_values<W>(writer: &mut W, values: &[Option<Value<'_>>]) -> io::Result<()>
-where
-    W: Write,
-{
+fn write_integer_values(writer: &mut Vec<u8>, values: &[Option<Value<'_>>]) -> io::Result<()> {
     let (mut min, mut max) = (i32::MAX, i32::MIN);
 
     for value in values {
@@ -97,10 +91,7 @@ where
     }
 }
 
-fn write_int8_values<W>(writer: &mut W, values: &[Option<Value<'_>>]) -> io::Result<()>
-where
-    W: Write,
-{
+fn write_int8_values(writer: &mut Vec<u8>, values: &[Option<Value<'_>>]) -> io::Result<()> {
     write_type(writer, Some(Type::Int8(1)))?;
 
     for value in values {
@@ -123,10 +114,7 @@ where
     Ok(())
 }
 
-fn write_int16_values<W>(writer: &mut W, values: &[Option<Value<'_>>]) -> io::Result<()>
-where
-    W: Write,
-{
+fn write_int16_values(writer: &mut Vec<u8>, values: &[Option<Value<'_>>]) -> io::Result<()> {
     write_type(writer, Some(Type::Int16(1)))?;
 
     for value in values {
@@ -149,10 +137,7 @@ where
     Ok(())
 }
 
-fn write_int32_values<W>(writer: &mut W, values: &[Option<Value<'_>>]) -> io::Result<()>
-where
-    W: Write,
-{
+fn write_int32_values(writer: &mut Vec<u8>, values: &[Option<Value<'_>>]) -> io::Result<()> {
     write_type(writer, Some(Type::Int32(1)))?;
 
     for value in values {
@@ -171,10 +156,10 @@ where
     Ok(())
 }
 
-fn write_integer_array_values<W>(writer: &mut W, values: &[Option<Value<'_>>]) -> io::Result<()>
-where
-    W: Write,
-{
+fn write_integer_array_values(
+    writer: &mut Vec<u8>,
+    values: &[Option<Value<'_>>],
+) -> io::Result<()> {
     let mut max_len: Option<usize> = None;
     let (mut min, mut max) = (i32::MAX, i32::MIN);
 
@@ -237,14 +222,11 @@ where
     }
 }
 
-fn write_int8_array_values<W>(
-    writer: &mut W,
+fn write_int8_array_values(
+    writer: &mut Vec<u8>,
     values: &[Option<Value<'_>>],
     max_len: usize,
-) -> io::Result<()>
-where
-    W: Write,
-{
+) -> io::Result<()> {
     write_type(writer, Some(Type::Int8(max_len)))?;
 
     for value in values {
@@ -286,14 +268,11 @@ where
     Ok(())
 }
 
-fn write_int16_array_values<W>(
-    writer: &mut W,
+fn write_int16_array_values(
+    writer: &mut Vec<u8>,
     values: &[Option<Value<'_>>],
     max_len: usize,
-) -> io::Result<()>
-where
-    W: Write,
-{
+) -> io::Result<()> {
     write_type(writer, Some(Type::Int16(max_len)))?;
 
     for value in values {
@@ -335,14 +314,11 @@ where
     Ok(())
 }
 
-fn write_int32_array_values<W>(
-    writer: &mut W,
+fn write_int32_array_values(
+    writer: &mut Vec<u8>,
     values: &[Option<Value<'_>>],
     max_len: usize,
-) -> io::Result<()>
-where
-    W: Write,
-{
+) -> io::Result<()> {
     write_type(writer, Some(Type::Int32(max_len)))?;
 
     for value in values {
@@ -383,10 +359,7 @@ where
     Ok(())
 }
 
-fn write_float_values<W>(writer: &mut W, values: &[Option<Value<'_>>]) -> io::Result<()>
-where
-    W: Write,
-{
+fn write_float_values(writer: &mut Vec<u8>, values: &[Option<Value<'_>>]) -> io::Result<()> {
     write_type(writer, Some(Type::Float(1)))?;
 
     for value in values {
@@ -413,10 +386,7 @@ where
     Ok(())
 }
 
-fn write_float_array_values<W>(writer: &mut W, values: &[Option<Value<'_>>]) -> io::Result<()>
-where
-    W: Write,
-{
+fn write_float_array_values(writer: &mut Vec<u8>, values: &[Option<Value<'_>>]) -> io::Result<()> {
     let mut max_len: Option<usize> = None;
 
     for value in values {
@@ -494,10 +464,7 @@ where
     Ok(())
 }
 
-fn write_character_values<W>(writer: &mut W, values: &[Option<Value<'_>>]) -> io::Result<()>
-where
-    W: Write,
-{
+fn write_character_values(writer: &mut Vec<u8>, values: &[Option<Value<'_>>]) -> io::Result<()> {
     // TODO: Use `char::MAX_LEN_UTF8` when MSRV >= 1.93.0.
     const MAX_LEN_UTF8: usize = 4;
 
@@ -549,10 +516,10 @@ where
     Ok(())
 }
 
-fn write_character_array_values<W>(writer: &mut W, values: &[Option<Value<'_>>]) -> io::Result<()>
-where
-    W: Write,
-{
+fn write_character_array_values(
+    writer: &mut Vec<u8>,
+    values: &[Option<Value<'_>>],
+) -> io::Result<()> {
     let mut buf = String::with_capacity(values.len());
     let mut lens = Vec::with_capacity(values.len());
     let mut max_len: Option<usize> = None;
@@ -614,10 +581,7 @@ where
     write_padded_string_values(writer, buf.as_bytes(), &lens, max_len)
 }
 
-fn write_string_values<W>(writer: &mut W, values: &[Option<Value<'_>>]) -> io::Result<()>
-where
-    W: Write,
-{
+fn write_string_values(writer: &mut Vec<u8>, values: &[Option<Value<'_>>]) -> io::Result<()> {
     let mut max_len: Option<usize> = None;
 
     for value in values {
@@ -666,10 +630,7 @@ where
     Ok(())
 }
 
-fn write_string_array_values<W>(writer: &mut W, values: &[Option<Value<'_>>]) -> io::Result<()>
-where
-    W: Write,
-{
+fn write_string_array_values(writer: &mut Vec<u8>, values: &[Option<Value<'_>>]) -> io::Result<()> {
     let mut buf = String::with_capacity(values.len());
     let mut lens = Vec::with_capacity(values.len());
     let mut max_len: Option<usize> = None;
@@ -728,15 +689,12 @@ where
     write_padded_string_values(writer, buf.as_bytes(), &lens, max_len)
 }
 
-fn write_padded_string_values<W>(
-    writer: &mut W,
+fn write_padded_string_values(
+    writer: &mut Vec<u8>,
     src: &[u8],
     lens: &[usize],
     max_len: usize,
-) -> io::Result<()>
-where
-    W: Write,
-{
+) -> io::Result<()> {
     write_type(writer, Some(Type::String(max_len)))?;
 
     let mut start = 0;
@@ -751,10 +709,7 @@ where
     Ok(())
 }
 
-fn write_nul_padding<W>(writer: &mut W, mut len: usize) -> io::Result<()>
-where
-    W: Write,
-{
+fn write_nul_padding(writer: &mut Vec<u8>, mut len: usize) -> io::Result<()> {
     const NULS: [u8; 64] = [NUL; 64];
 
     while len > 0 {
@@ -766,13 +721,10 @@ where
     Ok(())
 }
 
-pub(super) fn write_genotype_values<W>(
-    writer: &mut W,
+pub(super) fn write_genotype_values(
+    writer: &mut Vec<u8>,
     values: &[Option<Value<'_>>],
-) -> io::Result<()>
-where
-    W: Write,
-{
+) -> io::Result<()> {
     const MISSING_ALLELE: i32 = 0;
 
     let mut raw_values = Vec::with_capacity(values.len());
@@ -851,14 +803,11 @@ fn encode_allele(position: Option<usize>, phasing: Phasing) -> io::Result<i32> {
     Ok(n)
 }
 
-fn write_int8_genotype_values<W>(
-    writer: &mut W,
+fn write_int8_genotype_values(
+    writer: &mut Vec<u8>,
     raw_values: &[Vec<i32>],
     max_len: usize,
-) -> io::Result<()>
-where
-    W: Write,
-{
+) -> io::Result<()> {
     write_type(writer, Some(Type::Int8(max_len)))?;
 
     for raw_value in raw_values {
@@ -877,14 +826,11 @@ where
     Ok(())
 }
 
-fn write_int16_genotype_values<W>(
-    writer: &mut W,
+fn write_int16_genotype_values(
+    writer: &mut Vec<u8>,
     raw_values: &[Vec<i32>],
     max_len: usize,
-) -> io::Result<()>
-where
-    W: Write,
-{
+) -> io::Result<()> {
     write_type(writer, Some(Type::Int16(max_len)))?;
 
     for raw_value in raw_values {
@@ -903,14 +849,11 @@ where
     Ok(())
 }
 
-fn write_int32_genotype_values<W>(
-    writer: &mut W,
+fn write_int32_genotype_values(
+    writer: &mut Vec<u8>,
     raw_values: &[Vec<i32>],
     max_len: usize,
-) -> io::Result<()>
-where
-    W: Write,
-{
+) -> io::Result<()> {
     write_type(writer, Some(Type::Int32(max_len)))?;
 
     for raw_value in raw_values {
