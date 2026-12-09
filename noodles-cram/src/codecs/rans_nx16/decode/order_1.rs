@@ -134,6 +134,31 @@ impl SymbolTables {
 
     /// Appends the table of one frequency distribution, as built by [`build_symbol_table`].
     fn push_table(&mut self, frequencies: &[u32; ALPHABET_SIZE]) -> io::Result<()> {
+        let total: u64 = frequencies.iter().map(|&f| u64::from(f)).sum();
+
+        // The ranges tile the table exactly, so each symbol fills its own run of slots.
+        if total == 1 << self.bits {
+            for (sym, &frequency) in (0..=u8::MAX).zip(frequencies) {
+                if frequency == 0 {
+                    continue;
+                }
+
+                u16::try_from(frequency).map_err(|_| {
+                    io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "invalid rANS Nx16 symbol frequency",
+                    )
+                })?;
+
+                self.symbols
+                    .resize(self.symbols.len() + frequency as usize, sym);
+                self.steps
+                    .extend((0..frequency).map(|offset| (frequency << 16) | offset));
+            }
+
+            return Ok(());
+        }
+
         let start = self.symbols.len();
         let end = start + (1 << self.bits);
 
