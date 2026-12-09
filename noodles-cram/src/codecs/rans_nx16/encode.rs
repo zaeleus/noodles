@@ -6,7 +6,9 @@ mod stripe;
 
 use std::{
     borrow::Cow,
+    cell::Cell,
     io::{self, Write},
+    mem,
 };
 
 use super::{ALPHABET_SIZE, Flags};
@@ -192,20 +194,67 @@ impl EncodingSymbol {
     /// Renormalizes the state `x`, writing to `dst`, and encodes the symbol.
     ///
     /// A state is < 2^31 and `x_max` >= 2^19, so renormalization shifts out at most one word.
-    fn put(&self, mut x: u32, dst: &mut Vec<u8>) -> u32 {
-        if x >= self.x_max {
-            write_u16_be(dst, x as u16);
-            x >>= 16;
-        }
+    /// Whether it does is hard to predict, so this does not branch on it.
+    fn put(&self, x: u32, dst: &mut ReverseWriter) -> u32 {
+        let is_renormalized = x >= self.x_max;
+        dst.push_if(is_renormalized, x as u16);
+        let x = if is_renormalized { x >> 16 } else { x };
 
         let q = ((u64::from(x) * u64::from(self.rcp_freq)) >> 32) as u32 >> self.rcp_shift;
         x + self.bias + q * u32::from(self.cmpl_freq)
     }
 }
 
-fn write_u16_be(dst: &mut Vec<u8>, n: u16) {
-    let buf = n.to_be_bytes();
-    dst.extend(buf);
+thread_local! {
+    /// The buffer of the last [`ReverseWriter`] on this thread, so that the next one does not
+    /// allocate and zero a new one for each block.
+    static SCRATCH: Cell<Vec<u8>> = const { Cell::new(Vec::new()) };
+}
+
+/// A writer of 16-bit little-endian words from the end of a buffer toward its start.
+///
+/// Encoders emit words last first, so writing them backward puts them in order without
+/// reversing them. This is taken from pasta (<https://github.com/DylanCosto/pasta>).
+struct ReverseWriter {
+    buf: Vec<u8>,
+    end: usize,
+    pos: usize,
+}
+
+impl ReverseWriter {
+    /// Creates a writer for the words of encoding `len` symbols.
+    ///
+    /// Each symbol writes at most one word, and one word of slack lets [`Self::push_if`] always
+    /// store before the last word.
+    fn for_symbols(len: usize) -> Self {
+        let end = 2 * (len + 1);
+        let mut buf = SCRATCH.take();
+
+        if buf.len() < end {
+            buf.resize(end, 0);
+        }
+
+        Self { buf, end, pos: end }
+    }
+
+    /// Writes `n` if `is_written`.
+    ///
+    /// The word is stored either way but only kept if `is_written`, which avoids a branch that
+    /// is hard to predict.
+    fn push_if(&mut self, is_written: bool, n: u16) {
+        self.buf[self.pos - 2..self.pos].copy_from_slice(&n.to_le_bytes());
+        self.pos -= 2 * usize::from(is_written);
+    }
+
+    fn as_slice(&self) -> &[u8] {
+        &self.buf[self.pos..self.end]
+    }
+}
+
+impl Drop for ReverseWriter {
+    fn drop(&mut self) {
+        SCRATCH.set(mem::take(&mut self.buf));
+    }
 }
 
 #[cfg(test)]
@@ -323,7 +372,7 @@ mod tests {
 
         fn state_renormalize(mut s: u32, f: u32, bits: u32, dst: &mut Vec<u8>) -> u32 {
             while s >= (1 << (31 - bits)) * f {
-                write_u16_be(dst, (s & 0xffff) as u16);
+                dst.extend((s as u16).to_le_bytes());
                 s >>= 16;
             }
 
@@ -342,7 +391,8 @@ mod tests {
                 let states = [LOWER_BOUND, 0x12345, (1 << 31) - 1, x_max - 1, x_max];
 
                 for x in states.into_iter().filter(|&x| x < 1 << 31) {
-                    let (mut expected_dst, mut actual_dst) = (Vec::new(), Vec::new());
+                    let mut expected_dst = Vec::new();
+                    let mut actual_dst = ReverseWriter::for_symbols(1);
                     let s = state_renormalize(x, f, bits, &mut expected_dst);
                     let expected = state_step(s, f, g, bits);
 
@@ -351,7 +401,7 @@ mod tests {
                         expected,
                         "f = {f}, x = {x:#x}"
                     );
-                    assert_eq!(actual_dst, expected_dst);
+                    assert_eq!(actual_dst.as_slice(), expected_dst);
                 }
             }
         }

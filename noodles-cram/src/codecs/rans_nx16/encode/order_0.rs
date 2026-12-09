@@ -1,6 +1,6 @@
 use std::io;
 
-use super::{EncodingSymbol, LOWER_BOUND, write_alphabet, write_states};
+use super::{EncodingSymbol, LOWER_BOUND, ReverseWriter, write_alphabet, write_states};
 use crate::{codecs::rans_nx16::ALPHABET_SIZE, io::writer::num::write_uint7};
 
 const NORMALIZATION_BITS: u32 = 12;
@@ -45,7 +45,7 @@ pub fn encode(src: &[u8], ctx: &Context, state_count: usize, dst: &mut Vec<u8>) 
         }
     }
 
-    let mut buf = Vec::new();
+    let mut buf = ReverseWriter::for_symbols(src.len());
     let mut states = vec![LOWER_BOUND; state_count];
 
     for (i, &sym) in src.iter().enumerate().rev() {
@@ -54,7 +54,7 @@ pub fn encode(src: &[u8], ctx: &Context, state_count: usize, dst: &mut Vec<u8>) 
     }
 
     write_states(dst, &states)?;
-    dst.extend(buf.iter().rev());
+    dst.extend(buf.as_slice());
 
     Ok(())
 }

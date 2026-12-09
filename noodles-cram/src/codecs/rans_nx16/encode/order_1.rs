@@ -1,6 +1,6 @@
 use std::io;
 
-use super::{EncodingSymbol, LOWER_BOUND, order_0, write_alphabet, write_states};
+use super::{EncodingSymbol, LOWER_BOUND, ReverseWriter, order_0, write_alphabet, write_states};
 use crate::{
     codecs::rans_nx16::ALPHABET_SIZE,
     io::writer::num::{write_u8, write_uint7},
@@ -54,11 +54,11 @@ pub fn encode(src: &[u8], ctx: &Context, state_count: usize, dst: &mut Vec<u8>) 
         }
     }
 
-    let put = |state: &mut u32, i: u8, j: u8, buf: &mut Vec<u8>| {
+    let put = |state: &mut u32, i: u8, j: u8, buf: &mut ReverseWriter| {
         *state = symbols[usize::from(i)][usize::from(j)].put(*state, buf);
     };
 
-    let mut buf = Vec::new();
+    let mut buf = ReverseWriter::for_symbols(src.len());
     let mut states = vec![LOWER_BOUND; state_count];
 
     let (chunks, remainder) = split_chunks(src, state_count);
@@ -84,7 +84,7 @@ pub fn encode(src: &[u8], ctx: &Context, state_count: usize, dst: &mut Vec<u8>) 
     }
 
     write_states(dst, &states)?;
-    dst.extend(buf.iter().rev());
+    dst.extend(buf.as_slice());
 
     Ok(())
 }
