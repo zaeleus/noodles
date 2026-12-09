@@ -9,12 +9,12 @@ use crate::{
 };
 
 #[derive(Clone, Copy, Default)]
-struct Entry {
-    frequency: u16,
-    cumulative_frequency: u16,
+pub(super) struct Entry {
+    pub(super) frequency: u16,
+    pub(super) cumulative_frequency: u16,
 }
 
-type Entries = [Entry; ALPHABET_SIZE];
+pub(super) type Entries = [Entry; ALPHABET_SIZE];
 
 struct Context {
     symbols: [u8; 4096],
@@ -133,7 +133,11 @@ fn read_context(
     read_tables(src, &mut ctx.symbols, &mut ctx.entries)
 }
 
-fn read_tables(src: &mut &[u8], symbols: &mut Symbols, entries: &mut Entries) -> io::Result<()> {
+pub(super) fn read_tables(
+    src: &mut &[u8],
+    symbols: &mut Symbols,
+    entries: &mut Entries,
+) -> io::Result<()> {
     const NUL: u8 = 0x00;
 
     let mut sym = read_u8(src)?;
