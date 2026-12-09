@@ -21,7 +21,8 @@ where
         usize::try_from(n).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
     })?;
 
-    let mut bins = IndexMap::with_capacity(n_bin);
+    // `n_bin` is untrusted. A valid index has fewer bins than `METADATA_ID`.
+    let mut bins = IndexMap::with_capacity(n_bin.min(METADATA_ID));
     let mut metadata = None;
 
     for _ in 0..n_bin {
