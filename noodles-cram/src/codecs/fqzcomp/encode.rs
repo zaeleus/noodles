@@ -334,6 +334,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn test_write_array_round_trip() -> io::Result<()> {
+        use super::super::parameters::read_array;
+
+        fn t(data: &[u8]) -> io::Result<()> {
+            let mut buf = Vec::new();
+            write_array(&mut buf, data)?;
+            assert_eq!(read_array(&mut &buf[..], data.len())?, data);
+            Ok(())
+        }
+
+        t(&[0, 0, 1, 1])?;
+        // The first value is not 0, so the first run (of 0s) has length 0.
+        t(&[1, 1, 1, 1])?;
+        t(&[2, 2, 3, 3])?;
+
+        Ok(())
+    }
+
+    #[test]
     fn test_encode() -> io::Result<()> {
         let data = [
             vec![0, 0, 0, 1, 1, 2, 1, 1, 0, 0],
