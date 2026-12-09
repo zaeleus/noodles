@@ -46,6 +46,12 @@ pub fn encode(mut flags: Flags, src: &[u8]) -> io::Result<Vec<u8>> {
         }
     }
 
+    // The entropy coders need at least one symbol.
+    if src.is_empty() && !flags.uses_external_codec() {
+        flags.insert(Flags::CAT);
+        dst[0] = u8::from(flags);
+    }
+
     if flags.is_uncompressed() {
         dst.write_all(&src)?;
     } else if flags.uses_external_codec() {
@@ -85,8 +91,13 @@ fn count_symbols(src: &[u8]) -> NonZero<usize> {
 }
 
 fn write_symbol_count(dst: &mut Vec<u8>, symbol_count: NonZero<usize>) -> io::Result<()> {
-    let n = u8::try_from(usize::from(symbol_count))
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+    const ALPHABET_SIZE: usize = 256;
+
+    // An alphabet of 256 symbols is written as 0.
+    let n = match usize::from(symbol_count) {
+        ALPHABET_SIZE => 0,
+        n => u8::try_from(n).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?,
+    };
 
     write_u8(dst, n)
 }
@@ -104,6 +115,29 @@ fn encode_ext(src: &[u8], dst: &mut Vec<u8>) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_encode_with_edge_cases() -> io::Result<()> {
+        use crate::codecs::aac::decode;
+
+        fn t(flags: Flags, src: &[u8]) -> io::Result<()> {
+            let dst = encode(flags, src)?;
+            assert_eq!(decode(&dst, src.len())?, src);
+            Ok(())
+        }
+
+        // One distinct symbol packs to an empty input.
+        t(Flags::PACK, &[30; 400])?;
+        // Fewer bytes than stripes leaves an empty stripe.
+        t(Flags::STRIPE, &[10, 20, 30])?;
+        t(Flags::empty(), &[])?;
+        t(Flags::RLE, &[])?;
+        // A 256-symbol alphabet.
+        t(Flags::empty(), &[255; 400])?;
+        t(Flags::ORDER, &[0, 255, 0, 255])?;
+
+        Ok(())
+    }
 
     #[test]
     fn test_encode_ext() -> io::Result<()> {
