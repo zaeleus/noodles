@@ -82,6 +82,84 @@ impl Record<'_> {
     }
 }
 
+impl Record<'_> {
+    fn resolved_sequence(&self) -> Sequence<'_, '_> {
+        let (reference_sequence, alignment_start) = match self.reference_sequence.as_ref() {
+            Some(ReferenceSequence { start, sequence }) => {
+                let alignment_start = usize::from(self.alignment_start.unwrap());
+                let offset = usize::from(*start);
+                let offset_alignment_start = Position::new(alignment_start - offset + 1).unwrap();
+                (Some(*sequence), offset_alignment_start)
+            }
+            None => (None, Position::MIN),
+        };
+
+        Sequence::new(
+            reference_sequence,
+            self.substitution_matrix,
+            self.features,
+            alignment_start,
+            self.read_length,
+        )
+    }
+
+    /// Converts this record to a [`sam::alignment::RecordBuf`].
+    ///
+    /// This is [`sam::alignment::RecordBuf::try_from_alignment_record`] with the CIGAR, sequence
+    /// and data filled by their concrete types instead of through boxed trait objects.
+    pub(crate) fn try_into_record_buf(
+        &self,
+        header: &sam::Header,
+    ) -> io::Result<sam::alignment::RecordBuf> {
+        use sam::alignment::Record as _;
+
+        let mut dst = sam::alignment::RecordBuf::default();
+
+        if let Some(name) = self.name() {
+            *dst.name_mut() = Some(name.into());
+        }
+
+        *dst.flags_mut() = self.flags()?;
+        *dst.reference_sequence_id_mut() = self.reference_sequence_id(header).transpose()?;
+        *dst.alignment_start_mut() = sam::alignment::Record::alignment_start(self).transpose()?;
+        *dst.mapping_quality_mut() = self.mapping_quality().transpose()?;
+
+        Cigar::new(
+            self.features,
+            self.bam_flags.is_unmapped(),
+            self.read_length,
+        )
+        .clone_into_vec(dst.cigar_mut().as_mut());
+
+        *dst.mate_reference_sequence_id_mut() =
+            self.mate_reference_sequence_id(header).transpose()?;
+        *dst.mate_alignment_start_mut() = self.mate_alignment_start().transpose()?;
+        *dst.template_length_mut() = self.template_length()?;
+
+        let sequence = dst.sequence_mut().as_mut();
+
+        if self.bam_flags.is_unmapped() || self.cram_flags.sequence_is_missing() {
+            sequence.clear();
+            sequence.extend_from_slice(self.sequence);
+        } else {
+            self.resolved_sequence().clone_into_vec(sequence);
+        }
+
+        self.quality_scores_ref()
+            .try_clone_into_vec(dst.quality_scores_mut().as_mut())?;
+
+        let data = dst.data_mut().as_mut_vec();
+
+        if let Some(header) = self.header {
+            Data::new(header, self.data, self.read_group_id).try_clone_into_vec(data)?;
+        } else {
+            data.clear();
+        }
+
+        Ok(dst)
+    }
+}
+
 impl Default for Record<'_> {
     fn default() -> Self {
         Self {
@@ -159,24 +237,7 @@ impl sam::alignment::Record for Record<'_> {
         if self.bam_flags.is_unmapped() || self.cram_flags.sequence_is_missing() {
             Box::new(Bases(self.sequence))
         } else {
-            let (reference_sequence, alignment_start) = match self.reference_sequence.as_ref() {
-                Some(ReferenceSequence { start, sequence }) => {
-                    let alignment_start = usize::from(self.alignment_start.unwrap());
-                    let offset = usize::from(*start);
-                    let offset_alignment_start =
-                        Position::new(alignment_start - offset + 1).unwrap();
-                    (Some(*sequence), offset_alignment_start)
-                }
-                None => (None, Position::MIN),
-            };
-
-            Box::new(Sequence::new(
-                reference_sequence,
-                self.substitution_matrix,
-                self.features,
-                alignment_start,
-                self.read_length,
-            ))
+            Box::new(self.resolved_sequence())
         }
     }
 
@@ -350,5 +411,91 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(record.alignment_span(), Some(16));
+    }
+
+    #[test]
+    fn test_try_into_record_buf() -> io::Result<()> {
+        use std::borrow::Cow;
+
+        use sam::{alignment::RecordBuf, header::record::value::Map};
+
+        let header = sam::Header::builder()
+            .add_read_group("rg0", Map::default())
+            .build();
+
+        let fields = [
+            (Tag::ALIGNMENT_HIT_COUNT, Value::UInt8(1)),
+            (Tag::ALIGNMENT_HIT_COUNT, Value::Int32(2)),
+            (
+                Tag::READ_GROUP,
+                Value::String(Cow::from("x".as_bytes().as_bstr())),
+            ),
+        ];
+
+        let features = [
+            Feature::Substitution {
+                position: Position::try_from(2).unwrap(),
+                code: 0b01,
+            },
+            Feature::Insertion {
+                position: Position::try_from(3).unwrap(),
+                bases: Cow::from(b"G"),
+            },
+            Feature::Deletion {
+                position: Position::try_from(4).unwrap(),
+                len: 2,
+            },
+        ];
+
+        let mapped = Record {
+            header: Some(&header),
+            reference_sequence: Some(ReferenceSequence {
+                start: Position::try_from(3).unwrap(),
+                sequence: b"ACGTACGTACGT",
+            }),
+            bam_flags: sam::alignment::record::Flags::empty(),
+            cram_flags: Flags::QUALITY_SCORES_ARE_STORED_AS_ARRAY,
+            reference_sequence_id: Some(0),
+            read_length: 5,
+            alignment_start: Position::new(4),
+            alignment_span_delta: 1,
+            read_group_id: Some(0),
+            name: Some(b"r0"),
+            mate_reference_sequence_id: Some(0),
+            mate_alignment_start: Position::new(9),
+            template_length: 11,
+            data: &fields,
+            features: &features,
+            mapping_quality: MappingQuality::new(8),
+            quality_scores: &[1, 2, 3, 4, 5],
+            ..Default::default()
+        };
+
+        let missing = Record {
+            cram_flags: Flags::QUALITY_SCORES_ARE_STORED_AS_ARRAY | Flags::SEQUENCE_IS_MISSING,
+            sequence: b"",
+            quality_scores: &[],
+            ..mapped.clone()
+        };
+
+        let unmapped = Record {
+            sequence: b"NACGT",
+            quality_scores: &[0, 1],
+            ..Default::default()
+        };
+
+        let no_header = Record {
+            header: None,
+            ..mapped.clone()
+        };
+
+        for record in [&mapped, &missing, &unmapped, &no_header, &Record::default()] {
+            assert_eq!(
+                record.try_into_record_buf(&header)?,
+                RecordBuf::try_from_alignment_record(&header, record)?
+            );
+        }
+
+        Ok(())
     }
 }

@@ -27,7 +27,7 @@ impl<'r, 'c: 'r> Data<'r, 'c> {
         }
     }
 
-    fn try_clone_into_vec(
+    pub(super) fn try_clone_into_vec(
         &self,
         dst: &mut Vec<(Tag, sam::alignment::record_buf::data::field::Value)>,
     ) -> io::Result<()> {

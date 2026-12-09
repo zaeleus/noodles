@@ -58,8 +58,7 @@ where
             )?;
 
             for record in &records {
-                let record_buf =
-                    sam::alignment::RecordBuf::try_from_alignment_record(self.header, &record)?;
+                let record_buf = record.try_into_record_buf(self.header)?;
 
                 self.records.push_back(record_buf);
             }
