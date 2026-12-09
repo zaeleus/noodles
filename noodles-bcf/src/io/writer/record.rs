@@ -3,10 +3,12 @@ use std::io;
 use noodles_vcf::{self as vcf, header::StringMaps, variant::Record};
 
 use super::num::write_u32_le;
+use crate::record::codec::encoder::samples::SampleBufs;
 
-/// Appends a record to `dst`.
+/// Appends a record to `dst`, using `sample_bufs` as scratch.
 pub fn write_record<R>(
     dst: &mut Vec<u8>,
+    sample_bufs: &mut SampleBufs,
     header: &vcf::Header,
     string_maps: &StringMaps,
     record: &R,
@@ -27,7 +29,7 @@ where
     let samples = record.samples()?;
 
     if !samples.is_empty() {
-        write_samples(dst, header, string_maps, samples)?;
+        write_samples(dst, sample_bufs, header, string_maps, samples)?;
     };
 
     let l_shared = u32::try_from(samples_start - site_start)
@@ -65,7 +67,13 @@ mod tests {
             .build();
 
         let mut buf = Vec::new();
-        write_record(&mut buf, &header, &string_maps, &record)?;
+        write_record(
+            &mut buf,
+            &mut SampleBufs::default(),
+            &header,
+            &string_maps,
+            &record,
+        )?;
 
         let expected = [
             0x1c, 0x00, 0x00, 0x00, // l_shared = 28

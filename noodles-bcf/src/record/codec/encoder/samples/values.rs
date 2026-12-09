@@ -20,6 +20,7 @@ use crate::{
 const DELIMITER: char = ',';
 const MISSING: char = '.';
 const NUL: u8 = 0x00;
+const MISSING_ALLELE: i32 = 0;
 
 pub(super) fn write_values(
     writer: &mut Vec<u8>,
@@ -203,6 +204,207 @@ fn write_integer_array_values(
     }
 
     write_integer_array_buf(writer, &buf, &lens, min, max)
+}
+
+/// Writes integer arrays given as unparsed VCF text, `None` being a missing sample value; each
+/// field gets `check_raw_field` (`no_values` for a `Number=0` array) as it is written.
+pub(super) fn write_raw_integer_array_values(
+    writer: &mut Vec<u8>,
+    fields: &[Option<&str>],
+    no_values: bool,
+    buf: &mut Vec<Option<i32>>,
+    lens: &mut Vec<usize>,
+) -> io::Result<()> {
+    const MISSING: &str = ".";
+
+    buf.clear();
+    lens.clear();
+    let (mut min, mut max) = (i32::MAX, i32::MIN);
+
+    for (j, &field) in fields.iter().enumerate() {
+        match check_raw_field(field, no_values)? {
+            // Parsed as `<&str as Values<i32>>::iter` does; a field is never empty here.
+            Some(src) => {
+                let start = buf.len();
+
+                for s in src.split(DELIMITER) {
+                    let v = match s {
+                        MISSING => None,
+                        "" => {
+                            let e = io::Error::new(io::ErrorKind::InvalidData, "empty value");
+                            return Err(first_check_error(&fields[j + 1..], no_values, e));
+                        }
+                        _ => Some(s.parse().map_err(|e| {
+                            let e = io::Error::new(io::ErrorKind::InvalidData, e);
+                            first_check_error(&fields[j + 1..], no_values, e)
+                        })?),
+                    };
+
+                    let n = v.unwrap_or_default();
+                    min = min.min(n);
+                    max = max.max(n);
+                    buf.push(v);
+                }
+
+                lens.push(buf.len() - start);
+            }
+            None => {
+                buf.push(None);
+                lens.push(1);
+            }
+        }
+    }
+
+    write_integer_array_buf(writer, buf, lens, min, max)
+}
+
+/// The checks `parse_value_as` makes on a field before it would box a genotype or an array: `.`
+/// is missing, empty is an error, and with `no_values` (a `Number=0` array) so is any value.
+fn check_raw_field(field: Option<&str>, no_values: bool) -> io::Result<Option<&str>> {
+    match field {
+        None | Some(".") => Ok(None),
+        Some("") => Err(io::Error::new(io::ErrorKind::InvalidData, "empty value")),
+        Some(_) if no_values => Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "invalid number for type",
+        )),
+        field => Ok(field),
+    }
+}
+
+/// The error to raise for `err`, a write error ahead of the fields `rest`: the first
+/// `check_raw_field` error in `rest` if any, as when every field was checked before writing.
+fn first_check_error(rest: &[Option<&str>], no_values: bool, err: io::Error) -> io::Error {
+    rest.iter()
+        .find_map(|&field| check_raw_field(field, no_values).err())
+        .unwrap_or(err)
+}
+
+/// Writes `Number=1` integers given as unparsed VCF text, as `parse_value_as` and
+/// `write_integer_values` would.
+pub(super) fn write_raw_integer_values(
+    writer: &mut Vec<u8>,
+    fields: &[Option<&str>],
+    buf: &mut Vec<Option<i32>>,
+) -> io::Result<()> {
+    buf.clear();
+    let (mut min, mut max) = (i32::MAX, i32::MIN);
+
+    for field in fields {
+        let v = match field.map(parse_raw_scalar).transpose()?.flatten() {
+            Some(s) => Some(
+                s.parse()
+                    .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?,
+            ),
+            None => None,
+        };
+
+        let n = v.unwrap_or_default();
+        min = min.min(n);
+        max = max.max(n);
+        buf.push(v);
+    }
+
+    if min < Int32::MIN_VALUE {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("invalid samples field integer value: {min}"),
+        ));
+    }
+
+    if buf.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "missing integer array values",
+        ));
+    }
+
+    // One value per sample, so no end-of-vector padding: the width write_integer_array_buf picks.
+    if min >= i32::from(Int8::MIN_VALUE) && max <= i32::from(Int8::MAX_VALUE) {
+        write_type(writer, Some(Type::Int8(1)))?;
+        write_scalars(writer, buf, |v| {
+            v.map_or(i8::from(Int8::Missing), |n| n as i8).to_le_bytes()
+        });
+    } else if min >= i32::from(Int16::MIN_VALUE) && max <= i32::from(Int16::MAX_VALUE) {
+        write_type(writer, Some(Type::Int16(1)))?;
+        write_scalars(writer, buf, |v| {
+            v.map_or(i16::from(Int16::Missing), |n| n as i16)
+                .to_le_bytes()
+        });
+    } else {
+        write_type(writer, Some(Type::Int32(1)))?;
+        write_scalars(writer, buf, |v| {
+            v.unwrap_or(i32::from(Int32::Missing)).to_le_bytes()
+        });
+    }
+
+    Ok(())
+}
+
+/// Appends each value of `src` as its `N` bytes, sizing `dst` once.
+fn write_scalars<T: Copy, const N: usize>(
+    dst: &mut Vec<u8>,
+    src: &[T],
+    encode: impl Fn(T) -> [u8; N],
+) {
+    let start = dst.len();
+    dst.resize(start + src.len() * N, 0);
+
+    let (cells, _) = dst[start..].as_chunks_mut::<N>();
+
+    for (cell, &v) in cells.iter_mut().zip(src) {
+        *cell = encode(v);
+    }
+}
+
+/// Writes `Number=1` floats given as unparsed VCF text, as `parse_value_as` and
+/// `write_float_values` would.
+pub(super) fn write_raw_float_values(
+    writer: &mut Vec<u8>,
+    fields: &[Option<&str>],
+    buf: &mut Vec<Option<f32>>,
+) -> io::Result<()> {
+    buf.clear();
+
+    for field in fields {
+        let v = match field.map(parse_raw_scalar).transpose()?.flatten() {
+            Some(s) => Some(
+                s.parse()
+                    .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?,
+            ),
+            None => None,
+        };
+
+        buf.push(v);
+    }
+
+    write_type(writer, Some(Type::Float(1)))?;
+
+    for &v in buf.iter() {
+        match v {
+            Some(n) => match Float::from(n) {
+                Float::Value(m) => write_f32_le(writer, m)?,
+                _ => {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        format!("invalid samples field float value: {n}"),
+                    ));
+                }
+            },
+            None => write_f32_le(writer, f32::from(Float::Missing))?,
+        }
+    }
+
+    Ok(())
+}
+
+/// The checks `parse_value_as` makes on a field before parsing it: empty is an error, `.` missing.
+fn parse_raw_scalar(src: &str) -> io::Result<Option<&str>> {
+    match src {
+        "" => Err(io::Error::new(io::ErrorKind::InvalidData, "empty value")),
+        "." => Ok(None),
+        _ => Ok(Some(src)),
+    }
 }
 
 fn write_integer_array_buf(
@@ -577,6 +779,51 @@ fn write_string_values(writer: &mut Vec<u8>, values: &[Option<Value<'_>>]) -> io
     Ok(())
 }
 
+/// Writes `Number=1` strings given as unparsed VCF text with no `%` (so percent decoding would
+/// return them unchanged), as `parse_value_as` and `write_string_values` would.
+pub(super) fn write_raw_string_values(
+    writer: &mut Vec<u8>,
+    fields: &[Option<&str>],
+) -> io::Result<()> {
+    // `parse_value_as` checks every field before `write_string_values` checks any.
+    for field in fields.iter().flatten() {
+        parse_raw_scalar(field)?;
+    }
+
+    let mut max_len: Option<usize> = None;
+
+    for field in fields {
+        let len = match field {
+            Some(".") | None => 1,
+            Some(s) => {
+                if s.contains('\0') {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        format!("invalid samples field string value: {s:?}"),
+                    ));
+                }
+
+                s.len()
+            }
+        };
+
+        max_len = Some(max_len.unwrap_or_default().max(len));
+    }
+
+    let max_len = max_len
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing string values"))?;
+
+    write_type(writer, Some(Type::String(max_len)))?;
+
+    for field in fields {
+        let s = field.unwrap_or(".");
+        writer.extend_from_slice(s.as_bytes());
+        write_nul_padding(writer, max_len - s.len())?;
+    }
+
+    Ok(())
+}
+
 fn write_string_array_values(writer: &mut Vec<u8>, values: &[Option<Value<'_>>]) -> io::Result<()> {
     let mut buf = String::with_capacity(values.len());
     let mut lens = Vec::with_capacity(values.len());
@@ -704,8 +951,6 @@ pub(super) fn write_genotype_values(
     writer: &mut Vec<u8>,
     values: &[Option<Value<'_>>],
 ) -> io::Result<()> {
-    const MISSING_ALLELE: i32 = 0;
-
     // One flat buffer and per-sample lengths instead of a Vec<i32> per sample.
     let mut raw_values = Vec::with_capacity(values.len() * 2);
     let mut lens = Vec::with_capacity(values.len());
@@ -714,14 +959,7 @@ pub(super) fn write_genotype_values(
     for value in values {
         let start = raw_values.len();
 
-        match value {
-            Some(Value::String(s)) => encode_genotype_str_into(s, &mut raw_values)?,
-            Some(Value::Genotype(genotype)) => {
-                encode_genotype_into(genotype.as_ref(), &mut raw_values)?
-            }
-            None => raw_values.push(MISSING_ALLELE),
-            _ => return Err(io::Error::from(io::ErrorKind::InvalidInput)),
-        }
+        encode_genotype_value(value.as_ref(), &mut raw_values)?;
 
         let len = raw_values.len() - start;
         max_len = max_len.max(len);
@@ -729,6 +967,71 @@ pub(super) fn write_genotype_values(
     }
 
     write_genotype_buf(writer, &raw_values, &lens, max_len)
+}
+
+/// Writes genotypes given as unparsed VCF text, `None` being a missing sample value. Each field
+/// first gets `check_raw_field` as it is written.
+pub(super) fn write_raw_genotypes(
+    writer: &mut Vec<u8>,
+    fields: &[Option<&str>],
+    raw_values: &mut Vec<i32>,
+    lens: &mut Vec<usize>,
+) -> io::Result<()> {
+    use noodles_vcf::{
+        header::record::value::map::format::{Number, Type},
+        record::samples::series::value::parse_value_as,
+        variant::record::samples::keys::key,
+    };
+
+    raw_values.clear();
+    lens.clear();
+    let mut max_len = 0;
+
+    for (j, &field) in fields.iter().enumerate() {
+        let start = raw_values.len();
+
+        match check_raw_field(field, false)? {
+            // The common shapes, encoded as the genotype parser reads them: a lone allele is
+            // phased, and both alleles of `a/b` or `a|b` take the separator's phasing.
+            Some(s) => {
+                let encoded = match *s.as_bytes() {
+                    [a] => raw_allele(a).map(|x| raw_values.push(x | 1)),
+                    [a, sep @ (b'/' | b'|'), b] => match (raw_allele(a), raw_allele(b)) {
+                        (Some(x), Some(y)) => {
+                            let phased = i32::from(sep == b'|');
+                            raw_values.extend([x | phased, y | phased]);
+                            Some(())
+                        }
+                        _ => None,
+                    },
+                    _ => None,
+                };
+
+                if encoded.is_none() {
+                    // A `GT` value is parsed as a genotype whatever its definition.
+                    parse_value_as(s, key::GENOTYPE, || (Number::Count(1), Type::String))
+                        .and_then(|value| encode_genotype_value(value.as_ref(), raw_values))
+                        .map_err(|e| first_check_error(&fields[j + 1..], false, e))?;
+                }
+            }
+            None => raw_values.push(MISSING_ALLELE),
+        }
+
+        let len = raw_values.len() - start;
+        max_len = max_len.max(len);
+        lens.push(len);
+    }
+
+    write_genotype_buf(writer, raw_values, lens, max_len)
+}
+
+/// Encodes a one-character allele (`.` or a digit) without its phasing bit, as `encode_allele`.
+fn raw_allele(b: u8) -> Option<i32> {
+    match b {
+        b'.' => Some(0),
+        b'0'..=b'9' => Some((i32::from(b - b'0') + 1) << 1),
+        _ => None,
+    }
 }
 
 fn write_genotype_buf(
@@ -745,6 +1048,18 @@ fn write_genotype_buf(
         write_int16_genotype_values(writer, raw_values, lens, max_len)
     } else {
         write_int32_genotype_values(writer, raw_values, lens, max_len)
+    }
+}
+
+fn encode_genotype_value(value: Option<&Value<'_>>, dst: &mut Vec<i32>) -> io::Result<()> {
+    match value {
+        Some(Value::String(s)) => encode_genotype_str_into(s, dst),
+        Some(Value::Genotype(genotype)) => encode_genotype_into(genotype.as_ref(), dst),
+        None => {
+            dst.push(MISSING_ALLELE);
+            Ok(())
+        }
+        _ => Err(io::Error::from(io::ErrorKind::InvalidInput)),
     }
 }
 
@@ -878,6 +1193,47 @@ mod tests {
     };
 
     use super::*;
+
+    #[test]
+    fn test_write_raw_genotypes_matches_write_genotype_values() -> io::Result<()> {
+        use noodles_vcf::{
+            header::record::value::map::format::Type as FormatType,
+            record::samples::series::value::parse_value_as,
+        };
+
+        let srcs = [
+            "0", ".", "9", "0/1", "1|0", "./.", ".|1", "9/9", "a", "0/a", "0-1", "10/1", "0/1/2",
+            "|0", "/0|1", "0|1/2", "",
+        ];
+
+        for src in srcs {
+            let mut actual = Vec::new();
+            let actual = write_raw_genotypes(
+                &mut actual,
+                &[Some(src), Some("0/0")],
+                &mut Vec::new(),
+                &mut Vec::new(),
+            )
+            .map(|_| actual);
+
+            let mut expected = Vec::new();
+            let expected = [src, "0/0"]
+                .into_iter()
+                .map(|s| parse_value_as(s, "GT", || (Number::Count(1), FormatType::String)))
+                .collect::<io::Result<Vec<_>>>()
+                .and_then(|values| write_genotype_values(&mut expected, &values))
+                .map(|_| expected);
+
+            match (actual, expected) {
+                (Ok(a), Ok(e)) => assert_eq!(a, e, "{src}"),
+                (Err(a), Err(e)) => assert_eq!(a.kind(), e.kind(), "{src}"),
+                (a, e) => panic!("{src}: {a:?} != {e:?}"),
+            }
+        }
+
+        Ok(())
+    }
+
     #[test]
     fn test_write_values_with_integer_values() -> Result<(), Box<dyn std::error::Error>> {
         fn t(

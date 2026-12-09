@@ -13,7 +13,7 @@ use noodles_vcf::{self as vcf, header::StringMaps};
 pub use self::builder::Builder;
 use self::header::write_header;
 pub(crate) use self::record::write_record;
-use crate::Record;
+use crate::{Record, record::codec::encoder::samples::SampleBufs};
 
 pub(crate) const MAJOR: u8 = 2;
 pub(crate) const MINOR: u8 = 2;
@@ -23,6 +23,7 @@ pub struct Writer<W> {
     inner: W,
     string_maps: StringMaps,
     buf: Vec<u8>,
+    sample_bufs: SampleBufs,
 }
 
 impl<W> Writer<W> {
@@ -128,7 +129,13 @@ where
     /// ```
     pub fn write_record(&mut self, header: &vcf::Header, record: &Record) -> io::Result<()> {
         self.buf.clear();
-        write_record(&mut self.buf, header, &self.string_maps, record)?;
+        write_record(
+            &mut self.buf,
+            &mut self.sample_bufs,
+            header,
+            &self.string_maps,
+            record,
+        )?;
         self.inner.write_all(&self.buf)
     }
 }
@@ -177,6 +184,7 @@ impl<W> From<W> for Writer<W> {
             inner,
             string_maps: StringMaps::default(),
             buf: Vec::new(),
+            sample_bufs: SampleBufs::default(),
         }
     }
 }
@@ -195,7 +203,13 @@ where
         record: &dyn vcf::variant::Record,
     ) -> io::Result<()> {
         self.buf.clear();
-        write_record(&mut self.buf, header, &self.string_maps, record)?;
+        write_record(
+            &mut self.buf,
+            &mut self.sample_bufs,
+            header,
+            &self.string_maps,
+            record,
+        )?;
         self.inner.write_all(&self.buf)
     }
 }
