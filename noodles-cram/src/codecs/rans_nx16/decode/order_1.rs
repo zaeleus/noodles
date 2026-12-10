@@ -2,7 +2,7 @@ use std::{array, io};
 
 use super::{
     order_0, read_alphabet, read_states, split_off, state_cumulative_frequency, state_renormalize,
-    state_step,
+    state_step, states_renormalize,
 };
 use crate::{
     codecs::rans_nx16::ALPHABET_SIZE,
@@ -51,7 +51,19 @@ fn decode_inner<const N: usize, const BITS: u32, const TABLE_SIZE: usize>(
     let chunk_size = dst.len() / N;
     let (mut chunks, last_chunk) = split_chunks::<N>(dst);
 
-    for i in 0..chunk_size {
+    let (rest, i) = decode_chunks::<N, BITS, TABLE_SIZE>(
+        src,
+        &context_map,
+        &contexts,
+        &mut states,
+        &mut context_indices,
+        &mut chunks,
+        chunk_size,
+    );
+
+    *src = rest;
+
+    for i in i..chunk_size {
         for ((chunk, state), context_index) in
             chunks.iter_mut().zip(&mut states).zip(&mut context_indices)
         {
@@ -204,6 +216,63 @@ fn build_context<const TABLE_SIZE: usize>(
             "invalid frequency table",
         ))
     }
+}
+
+fn decode_chunks<'a, const N: usize, const BITS: u32, const TABLE_SIZE: usize>(
+    mut src: &'a [u8],
+    context_map: &[u16; ALPHABET_SIZE],
+    contexts: &[Context<TABLE_SIZE>],
+    states: &mut [u32; N],
+    context_indices: &mut [usize; N],
+    chunks: &mut [&mut [u8]; N],
+    chunk_size: usize,
+) -> (&'a [u8], usize) {
+    let mut i = 0;
+
+    while i < chunk_size {
+        let Some(buf) = src.as_chunks::<2>().0.first_chunk::<N>() else {
+            break;
+        };
+
+        let mut j = 0;
+
+        for ((dst_chunk, state_chunk), context_index_chunk) in chunks
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(states.as_chunks_mut::<4>().0)
+            .zip(context_indices.as_chunks_mut::<4>().0)
+        {
+            for ((chunk, state), context_index) in dst_chunk
+                .iter_mut()
+                .zip(state_chunk.iter_mut())
+                .zip(context_index_chunk.iter_mut())
+            {
+                let ctx = &contexts[*context_index];
+
+                let f = state_cumulative_frequency(*state, BITS);
+                let sym = ctx.symbols[usize::from(f)];
+
+                chunk[i] = sym;
+
+                let l = usize::from(sym);
+                let entry = ctx.entries[l];
+
+                let offset = f - entry.cumulative_frequency;
+                *state = state_step(*state, entry.frequency, offset, BITS);
+
+                *context_index = usize::from(context_map[l]);
+            }
+
+            let src_chunk = buf[j..].first_chunk::<4>().unwrap();
+            j += states_renormalize(state_chunk, src_chunk);
+        }
+
+        src = &src[j * size_of::<u16>()..];
+        i += 1;
+    }
+
+    (src, i)
 }
 
 fn split_chunks<const N: usize>(mut dst: &mut [u8]) -> ([&mut [u8]; N], &mut [u8]) {
