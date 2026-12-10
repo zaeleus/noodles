@@ -1,15 +1,18 @@
 use std::io;
 
 use super::{
-    cumulative_frequencies_symbol, read_alphabet, read_states, state_cumulative_frequency,
-    state_renormalize, state_step,
+    read_alphabet, read_states, state_cumulative_frequency, state_renormalize, state_step,
 };
 use crate::{codecs::rans_nx16::ALPHABET_SIZE, io::reader::num::read_uint7};
 
 const NORMALIZATION_BITS: u32 = 12;
+const TABLE_SIZE: usize = 1 << NORMALIZATION_BITS;
+
+type Symbols = [u8; TABLE_SIZE];
 
 pub fn decode(src: &mut &[u8], dst: &mut [u8], state_count: usize) -> io::Result<()> {
     let frequencies = read_frequencies(src)?;
+    let symbols = build_symbols(&frequencies)?;
     let cumulative_frequencies = build_cumulative_frequencies(&frequencies);
 
     let mut states = read_states(src, state_count)?;
@@ -17,7 +20,7 @@ pub fn decode(src: &mut &[u8], dst: &mut [u8], state_count: usize) -> io::Result
     for chunk in dst.chunks_mut(states.len()) {
         for (d, state) in chunk.iter_mut().zip(states.iter_mut()) {
             let f = state_cumulative_frequency(*state, NORMALIZATION_BITS);
-            let sym = cumulative_frequencies_symbol(&cumulative_frequencies, f);
+            let sym = symbols[f as usize];
 
             *d = sym;
 
@@ -70,6 +73,44 @@ fn read_frequencies(src: &mut &[u8]) -> io::Result<[u32; ALPHABET_SIZE]> {
     normalize_frequencies(&mut frequencies, NORMALIZATION_BITS);
 
     Ok(frequencies)
+}
+
+fn build_symbols(frequencies: &[u32; ALPHABET_SIZE]) -> io::Result<Symbols> {
+    let mut symbols = [0; TABLE_SIZE];
+    let mut start: usize = 0;
+
+    for (sym, &frequency) in (0..=u8::MAX).zip(frequencies) {
+        if frequency == 0 {
+            continue;
+        }
+
+        let len = usize::try_from(frequency)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+
+        let end = start
+            .checked_add(len)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "invalid frequency table"))?;
+
+        if end > symbols.len() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "invalid frequency table",
+            ));
+        }
+
+        symbols[start..end].fill(sym);
+
+        start = end;
+    }
+
+    if start != symbols.len() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "invalid frequency table",
+        ));
+    }
+
+    Ok(symbols)
 }
 
 pub(super) fn build_cumulative_frequencies(
