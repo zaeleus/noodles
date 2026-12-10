@@ -61,10 +61,18 @@ where
 {
     let mut dst = vec![0; uncompressed_size];
 
-    for (i, chunk) in chunks.iter().enumerate() {
-        for (j, s) in chunk.as_ref().iter().enumerate() {
-            dst[j * chunks.len() + i] = *s;
+    let n = chunks.len();
+    let dst_chunk_count = dst.len() / n;
+    let (dst_chunks, remainder) = dst.split_at_mut(dst_chunk_count * n);
+
+    for (i, dst_chunk) in dst_chunks.chunks_exact_mut(n).enumerate() {
+        for (d, chunk) in dst_chunk.iter_mut().zip(chunks) {
+            *d = chunk.as_ref()[i];
         }
+    }
+
+    for (d, chunk) in remainder.iter_mut().zip(chunks) {
+        *d = chunk.as_ref()[dst_chunk_count];
     }
 
     dst
@@ -120,8 +128,12 @@ mod tests {
     fn test_transpose() {
         // § 3.6 "Striped rANS Nx16" (2023-03-15)
         let chunks = [&b"abcde"[..], &b"ABCD"[..], &b"1234"[..]];
-        let actual = transpose(&chunks, 13);
-        let expected = b"aA1bB2cC3dD4e";
-        assert_eq!(actual, expected);
+        assert_eq!(transpose(&chunks, 13), b"aA1bB2cC3dD4e");
+
+        let chunks = [&b"ab"[..], &b"AB"[..]];
+        assert_eq!(transpose(&chunks, 4), b"aAbB");
+
+        let chunks = [&b"ab"[..], &b"AB"[..], &b"12"[..], &b"!"[..]];
+        assert_eq!(transpose(&chunks, 7), b"aA1!bB2");
     }
 }
