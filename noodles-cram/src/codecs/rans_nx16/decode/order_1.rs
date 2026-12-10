@@ -71,7 +71,17 @@ fn read_frequencies(src: &mut &[u8], frequencies: &mut Frequencies) -> io::Resul
     const STATE_COUNT: usize = 4;
 
     let n = read_u8(src)?;
+
     let bits = u32::from(n >> 4);
+
+    // § 3.1 "Frequency tables" (2025-04-07): "Permitted values are 10 and 12."
+    if !matches!(bits, 10 | 12) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("invalid normalization bits: expected 10 or 12, got {bits}"),
+        ));
+    }
+
     let is_compressed = (n & 0x01) != 0;
 
     if is_compressed {
