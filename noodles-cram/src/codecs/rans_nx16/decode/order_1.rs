@@ -114,7 +114,7 @@ fn decode_inner<const N: usize, const BITS: u32, const TABLE_SIZE: usize>(
 fn read_contexts<const BITS: u32, const TABLE_SIZE: usize>(
     src: &mut &[u8],
     is_compressed: bool,
-) -> io::Result<([u16; ALPHABET_SIZE], Vec<Context<TABLE_SIZE>>)> {
+) -> io::Result<([u8; ALPHABET_SIZE], Vec<Context<TABLE_SIZE>>)> {
     const STATE_COUNT: usize = 4;
 
     if is_compressed {
@@ -131,11 +131,11 @@ fn read_contexts<const BITS: u32, const TABLE_SIZE: usize>(
 
 fn read_contexts_inner<const BITS: u32, const TABLE_SIZE: usize>(
     src: &mut &[u8],
-) -> io::Result<([u16; ALPHABET_SIZE], Vec<Context<TABLE_SIZE>>)> {
+) -> io::Result<([u8; ALPHABET_SIZE], Vec<Context<TABLE_SIZE>>)> {
     let mut buf = [0; ALPHABET_SIZE];
     let alphabet = read_alphabet(src, &mut buf)?;
 
-    let mut context_map = [u16::MAX; ALPHABET_SIZE];
+    let mut context_map = [u8::MAX; ALPHABET_SIZE];
     let mut contexts = Vec::with_capacity(alphabet.len());
 
     let mut frequencies = [(0, 0); ALPHABET_SIZE];
@@ -168,7 +168,7 @@ fn read_contexts_inner<const BITS: u32, const TABLE_SIZE: usize>(
 
         let shift = normalization_shift(sum, BITS)?;
 
-        context_map[usize::from(sym)] = contexts.len() as u16;
+        context_map[usize::from(sym)] = contexts.len() as u8;
 
         // TODO: Use `Vec::push_mut` when MSRV >= 1.95.0.
         contexts.push(Context {
@@ -207,7 +207,7 @@ fn build_context<const TABLE_SIZE: usize>(
 
 fn decode_chunks<'a, const N: usize, const BITS: u32, const TABLE_SIZE: usize>(
     mut src: &'a [u8],
-    context_map: &[u16; ALPHABET_SIZE],
+    context_map: &[u8; ALPHABET_SIZE],
     contexts: &[Context<TABLE_SIZE>],
     states: &mut [u32; N],
     context_indices: &mut [usize; N],
