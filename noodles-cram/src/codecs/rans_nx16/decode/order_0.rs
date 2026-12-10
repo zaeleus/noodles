@@ -1,6 +1,8 @@
 use std::io;
 
-use super::{read_alphabet, read_states, state_cumulative_frequency, state_renormalize};
+use super::{
+    read_alphabet, read_states, state_cumulative_frequency, state_renormalize, state_step,
+};
 use crate::{codecs::rans_nx16::ALPHABET_SIZE, io::reader::num::read_uint7};
 
 const NORMALIZATION_BITS: u32 = 12;
@@ -32,8 +34,7 @@ pub fn decode(src: &mut &[u8], dst: &mut [u8], state_count: usize) -> io::Result
             *d = symbols[i];
 
             let entry = entries[i];
-            *state = u32::from(entry.frequency) * (*state >> NORMALIZATION_BITS)
-                + u32::from(entry.offset);
+            *state = state_step(*state, entry.frequency, entry.offset, NORMALIZATION_BITS);
             *state = state_renormalize(*state, src)?;
         }
     }
@@ -124,19 +125,4 @@ fn build_tables(
     }
 
     Ok(())
-}
-
-pub(super) fn build_cumulative_frequencies(
-    frequencies: &[u32; ALPHABET_SIZE],
-) -> [u32; ALPHABET_SIZE] {
-    let mut cumulative_frequencies = [0; ALPHABET_SIZE];
-
-    let mut f = cumulative_frequencies[0];
-
-    for (next_f, g) in cumulative_frequencies[1..].iter_mut().zip(frequencies) {
-        *next_f = f + g;
-        f = *next_f;
-    }
-
-    cumulative_frequencies
 }

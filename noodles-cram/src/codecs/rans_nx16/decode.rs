@@ -107,18 +107,8 @@ fn state_cumulative_frequency(s: u32, bits: u32) -> u32 {
     s & ((1 << bits) - 1)
 }
 
-fn cumulative_frequencies_symbol(cumulative_frequencies: &[u32], frequency: u32) -> u8 {
-    let mut sym = 0;
-
-    while sym < 255 && frequency >= cumulative_frequencies[usize::from(sym + 1)] {
-        sym += 1;
-    }
-
-    sym
-}
-
-fn state_step(s: u32, f: u32, g: u32, bits: u32) -> u32 {
-    f * (s >> bits) + (s & ((1 << bits) - 1)) - g
+fn state_step(s: u32, frequency: u16, offset: u16, bits: u32) -> u32 {
+    u32::from(frequency) * (s >> bits) + u32::from(offset)
 }
 
 fn state_renormalize(mut s: u32, src: &mut &[u8]) -> io::Result<u32> {
