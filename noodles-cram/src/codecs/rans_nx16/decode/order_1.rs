@@ -1,4 +1,4 @@
-use std::io;
+use std::{array, io};
 
 use super::{
     order_0, read_alphabet, read_states, split_off, state_cumulative_frequency, state_renormalize,
@@ -49,15 +49,18 @@ fn decode_inner<const N: usize, const BITS: u32, const TABLE_SIZE: usize>(
     let mut context_indices = [usize::from(context_map[0]); N];
 
     let chunk_size = dst.len() / N;
+    let (mut chunks, last_chunk) = split_chunks::<N>(dst);
 
     for i in 0..chunk_size {
-        for (j, (state, context_index)) in states.iter_mut().zip(&mut context_indices).enumerate() {
+        for ((chunk, state), context_index) in
+            chunks.iter_mut().zip(&mut states).zip(&mut context_indices)
+        {
             let ctx = &contexts[*context_index];
 
             let f = state_cumulative_frequency(*state, BITS);
             let sym = ctx.symbols[usize::from(f)];
 
-            dst[j * chunk_size + i] = sym;
+            chunk[i] = sym;
 
             let l = usize::from(sym);
             let entry = ctx.entries[l];
@@ -71,7 +74,6 @@ fn decode_inner<const N: usize, const BITS: u32, const TABLE_SIZE: usize>(
         }
     }
 
-    let last_chunk = &mut dst[chunk_size * N..];
     let mut state = *states.last().unwrap();
     let mut context_index = *context_indices.last().unwrap();
 
@@ -201,5 +203,34 @@ fn build_context<const TABLE_SIZE: usize>(
             io::ErrorKind::InvalidData,
             "invalid frequency table",
         ))
+    }
+}
+
+fn split_chunks<const N: usize>(mut dst: &mut [u8]) -> ([&mut [u8]; N], &mut [u8]) {
+    let chunk_size = dst.len() / N;
+    let chunks = array::from_fn(|_| dst.split_off_mut(..chunk_size).unwrap());
+    (chunks, dst)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_split_chunks() {
+        let mut buf = *b"noodles";
+        let (chunks, remainder) = split_chunks::<4>(&mut buf);
+        assert_eq!(chunks, [&b"n"[..], &b"o"[..], &b"o"[..], &b"d"[..]]);
+        assert_eq!(remainder, b"les");
+
+        let mut buf = *b"ndls";
+        let (chunks, remainder) = split_chunks::<2>(&mut buf);
+        assert_eq!(chunks, [&b"nd"[..], &b"ls"[..]]);
+        assert!(remainder.is_empty());
+
+        let mut buf = *b"nd";
+        let (chunks, remainder) = split_chunks::<4>(&mut buf);
+        assert_eq!(chunks, [&b""[..], &b""[..], &b""[..], &b""[..]]);
+        assert_eq!(remainder, b"nd");
     }
 }
