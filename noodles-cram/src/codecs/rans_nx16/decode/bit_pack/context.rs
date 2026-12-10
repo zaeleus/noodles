@@ -1,12 +1,14 @@
-use std::{io, num::NonZero};
+use std::io;
 
 use crate::{
     codecs::rans_nx16::decode::split_off,
     io::reader::num::{read_u8, read_uint7_as},
 };
 
+// § 3.5 "rANS Nx16 Bit Packing" (2025-04-07): "It is not permitted to have _nsym_ > 16..."
+const MAX_SYMBOL_COUNT: usize = 16;
+
 pub struct Context<'a> {
-    pub symbol_count: NonZero<usize>,
     pub mapping_table: &'a [u8],
     pub uncompressed_size: usize,
 }
@@ -17,11 +19,10 @@ pub fn read_context<'a>(
 ) -> io::Result<(Context<'a>, usize)> {
     let symbol_count = read_symbol_count(src)?;
 
-    let mapping_table = split_off(src, symbol_count.get())?;
+    let mapping_table = split_off(src, symbol_count)?;
     let len = read_uint7_as(src)?;
 
     let context = Context {
-        symbol_count,
         mapping_table,
         uncompressed_size,
     };
@@ -29,10 +30,17 @@ pub fn read_context<'a>(
     Ok((context, len))
 }
 
-fn read_symbol_count(src: &mut &[u8]) -> io::Result<NonZero<usize>> {
-    read_u8(src).and_then(|n| {
-        NonZero::try_from(usize::from(n)).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
-    })
+fn read_symbol_count(src: &mut &[u8]) -> io::Result<usize> {
+    let n = read_u8(src).map(usize::from)?;
+
+    if n == 0 || n > MAX_SYMBOL_COUNT {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("invalid bit pack symbol count: expected 1..={MAX_SYMBOL_COUNT}, got {n}"),
+        ));
+    }
+
+    Ok(n)
 }
 
 #[cfg(test)]
@@ -49,7 +57,6 @@ mod tests {
 
         let (ctx, len) = read_context(&mut &src[..], 13)?;
 
-        assert_eq!(ctx.symbol_count, const { NonZero::new(4).unwrap() });
         assert_eq!(ctx.mapping_table, b"ACGT");
         assert_eq!(ctx.uncompressed_size, 13);
         assert_eq!(len, 8);
@@ -59,7 +66,8 @@ mod tests {
 
     #[test]
     fn test_read_symbol_count() -> io::Result<()> {
-        assert_eq!(read_symbol_count(&mut &[0x01][..])?, NonZero::<usize>::MIN);
+        assert_eq!(read_symbol_count(&mut &[0x01][..])?, 1);
+        assert_eq!(read_symbol_count(&mut &[0x10][..])?, 16);
 
         assert!(matches!(
             read_symbol_count(&mut &[][..]),
@@ -68,6 +76,11 @@ mod tests {
 
         assert!(matches!(
             read_symbol_count(&mut &[0x00][..]),
+            Err(e) if e.kind() == io::ErrorKind::InvalidData
+        ));
+
+        assert!(matches!(
+            read_symbol_count(&mut &[0x11][..]),
             Err(e) if e.kind() == io::ErrorKind::InvalidData
         ));
 

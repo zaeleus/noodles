@@ -1,29 +1,27 @@
 mod context;
 
-use std::{array, io};
+use std::array;
 
 use self::context::Context;
 pub use self::context::read_context;
 
-pub fn decode(src: &[u8], ctx: &Context<'_>) -> io::Result<Vec<u8>> {
+pub fn decode(src: &[u8], ctx: &Context<'_>) -> Vec<u8> {
     let mapping_table = ctx.mapping_table;
+
+    if let [sym] = mapping_table {
+        return vec![*sym; ctx.uncompressed_size];
+    }
 
     let mut dst = vec![0; ctx.uncompressed_size];
 
-    match ctx.symbol_count.get() {
-        1 => dst.fill(mapping_table[0]),
+    match mapping_table.len() {
         2 => unpack::<8>(src, mapping_table, &mut dst),
         3..=4 => unpack::<4>(src, mapping_table, &mut dst),
         5..=16 => unpack::<2>(src, mapping_table, &mut dst),
-        n => {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                format!("expected bit pack symbol count to be <= 16, got {n}"),
-            ));
-        }
+        _ => unreachable!(),
     }
 
-    Ok(dst)
+    dst
 }
 
 fn unpack<const N: usize>(src: &[u8], mapping_table: &[u8], dst: &mut [u8]) {
