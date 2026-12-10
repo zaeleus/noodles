@@ -14,20 +14,43 @@ pub fn decode(mut src: &[u8], ctx: &Context<'_>) -> io::Result<Vec<u8>> {
     let rle_alphabet = read_rle_alphabet(&mut context_src)?;
 
     let mut dst = vec![0; ctx.len];
-    let mut iter = dst.iter_mut();
+    let mut buf = &mut dst[..];
 
-    while let Some(d) = iter.next() {
-        let sym = read_u8(&mut src)?;
+    while !buf.is_empty() {
+        let Some(&sym) = src.split_off_first() else {
+            return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
+        };
 
-        *d = sym;
+        let is_rle = rle_alphabet[usize::from(sym)];
 
-        if rle_alphabet[usize::from(sym)] {
-            let len = read_uint7_as(&mut context_src)?;
+        if let Some(chunk) = buf.first_chunk_mut::<16>()
+            && let Some(&n) = context_src.first()
+        {
+            let m = usize::from(is_rle);
+            let len = m * usize::from(n) + 1;
 
-            for e in iter.by_ref().take(len) {
-                *e = sym;
+            if len <= 16 {
+                *chunk = [sym; 16];
+                buf = &mut buf[len..];
+                context_src = &context_src[m..];
+                continue;
             }
         }
+
+        let len = if is_rle {
+            read_uint7_as(&mut context_src).and_then(|n: usize| {
+                n.checked_add(1)
+                    .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "invalid run length"))
+            })?
+        } else {
+            1
+        };
+
+        let chunk = buf
+            .split_off_mut(..len)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "invalid run length"))?;
+
+        chunk.fill(sym);
     }
 
     Ok(dst)
