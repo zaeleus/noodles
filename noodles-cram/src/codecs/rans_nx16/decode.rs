@@ -116,6 +116,17 @@ fn read_alphabet<'a>(src: &mut &[u8], dst: &'a mut [u8; ALPHABET_SIZE]) -> io::R
     Ok(&dst[..len])
 }
 
+fn normalization_shift(sum: u32, bits: u32) -> io::Result<u32> {
+    if sum == 0 || sum > (1 << bits) || !sum.is_power_of_two() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "invalid frequency table",
+        ));
+    }
+
+    Ok(bits - sum.trailing_zeros())
+}
+
 fn read_states<const N: usize>(src: &mut &[u8]) -> io::Result<[u32; N]> {
     let mut states = [0; N];
 
@@ -353,6 +364,34 @@ mod tests {
         ];
         assert!(matches!(
             read_alphabet(&mut &src[..], &mut buf),
+            Err(e) if e.kind() == io::ErrorKind::InvalidData
+        ));
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_normalization_shift() -> io::Result<()> {
+        assert_eq!(normalization_shift(1, 10)?, 10);
+        assert_eq!(normalization_shift(256, 10)?, 2);
+        assert_eq!(normalization_shift(1024, 10)?, 0);
+        assert_eq!(normalization_shift(4096, 12)?, 0);
+
+        // sum == 0
+        assert!(matches!(
+            normalization_shift(0, 10),
+            Err(e) if e.kind() == io::ErrorKind::InvalidData
+        ));
+
+        // sum > (1 << bits)
+        assert!(matches!(
+            normalization_shift(2048, 10),
+            Err(e) if e.kind() == io::ErrorKind::InvalidData
+        ));
+
+        // !sum.is_power_of_two()
+        assert!(matches!(
+            normalization_shift(3, 10),
             Err(e) if e.kind() == io::ErrorKind::InvalidData
         ));
 

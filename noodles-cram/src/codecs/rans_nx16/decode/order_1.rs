@@ -1,8 +1,8 @@
 use std::{array, io};
 
 use super::{
-    order_0, read_alphabet, read_states, split_off, state_cumulative_frequency, state_renormalize,
-    state_step, states_renormalize,
+    normalization_shift, order_0, read_alphabet, read_states, split_off,
+    state_cumulative_frequency, state_renormalize, state_step, states_renormalize,
 };
 use crate::{
     codecs::rans_nx16::ALPHABET_SIZE,
@@ -135,65 +135,63 @@ fn read_contexts_inner<const BITS: u32, const TABLE_SIZE: usize>(
     let alphabet = read_alphabet(src, &mut buf)?;
 
     let mut context_map = [u16::MAX; ALPHABET_SIZE];
-    let mut contexts = Vec::new();
+    let mut contexts = Vec::with_capacity(alphabet.len());
+
+    let mut frequencies = [(0, 0); ALPHABET_SIZE];
 
     for &sym in alphabet {
-        let mut frequencies = [0; ALPHABET_SIZE];
+        let mut len = 0;
+        let mut sum = 0;
         let mut i = 0;
 
         while let Some(&s) = alphabet.get(i) {
             let f = read_uint7(src)?;
-            frequencies[usize::from(s)] = f;
 
             if f == 0 {
                 let n = read_u8(src).map(usize::from)?;
                 i += n;
+            } else {
+                let f =
+                    u16::try_from(f).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+                frequencies[len] = (s, f);
+                len += 1;
+                sum += u32::from(f);
             }
 
             i += 1;
         }
 
-        order_0::normalize_frequencies(&mut frequencies, BITS);
-
-        if let Some(ctx) = build_context::<TABLE_SIZE>(&frequencies)? {
-            context_map[usize::from(sym)] = contexts.len() as u16;
-            contexts.push(ctx);
+        if sum == 0 {
+            continue;
         }
+
+        let shift = normalization_shift(sum, BITS)?;
+
+        context_map[usize::from(sym)] = contexts.len() as u16;
+
+        // TODO: Use `Vec::push_mut` when MSRV >= 1.95.0.
+        contexts.push(Context {
+            symbols: [0; TABLE_SIZE],
+            entries: [Entry::default(); ALPHABET_SIZE],
+        });
+
+        let ctx = contexts.last_mut().unwrap();
+        build_context(&frequencies[..len], shift, ctx);
     }
 
     Ok((context_map, contexts))
 }
 
 fn build_context<const TABLE_SIZE: usize>(
-    frequencies: &[u32; ALPHABET_SIZE],
-) -> io::Result<Option<Context<TABLE_SIZE>>> {
-    let mut ctx = Context {
-        symbols: [0; TABLE_SIZE],
-        entries: [Entry::default(); ALPHABET_SIZE],
-    };
-
+    frequencies: &[(u8, u16)],
+    shift: u32,
+    ctx: &mut Context<TABLE_SIZE>,
+) {
     let mut start: usize = 0;
 
-    for (sym, &frequency) in (0..=u8::MAX).zip(frequencies) {
-        if frequency == 0 {
-            continue;
-        }
-
-        let f =
-            u16::try_from(frequency).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-
-        let len = usize::from(f);
-
-        let end = start
-            .checked_add(len)
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "invalid frequency table"))?;
-
-        if end > ctx.symbols.len() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "invalid frequency table",
-            ));
-        }
+    for &(sym, frequency) in frequencies {
+        let f = frequency << shift;
+        let end = start + usize::from(f);
 
         ctx.symbols[start..end].fill(sym);
 
@@ -203,17 +201,6 @@ fn build_context<const TABLE_SIZE: usize>(
         };
 
         start = end;
-    }
-
-    if start == 0 {
-        Ok(None)
-    } else if start == ctx.symbols.len() {
-        Ok(Some(ctx))
-    } else {
-        Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "invalid frequency table",
-        ))
     }
 }
 
