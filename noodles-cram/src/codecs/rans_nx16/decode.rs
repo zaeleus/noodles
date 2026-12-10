@@ -41,18 +41,20 @@ pub fn decode(mut src: &[u8], mut uncompressed_size: usize) -> io::Result<Vec<u8
         None
     };
 
-    let mut dst = vec![0; uncompressed_size];
-
-    if flags.is_uncompressed() {
-        dst.copy_from_slice(src);
+    let mut dst = if flags.is_uncompressed() {
+        split_off(&mut src, uncompressed_size)?.to_vec()
     } else {
+        let mut dst = vec![0; uncompressed_size];
+
         match (flags.order(), flags.contains(Flags::N32)) {
             (0, false) => order_0::decode::<4>(&mut src, &mut dst)?,
             (0, true) => order_0::decode::<32>(&mut src, &mut dst)?,
             (_, false) => order_1::decode::<4>(&mut src, &mut dst)?,
             (_, true) => order_1::decode::<32>(&mut src, &mut dst)?,
         }
-    }
+
+        dst
+    };
 
     if let Some(ctx) = rle_context {
         dst = rle::decode(&dst, &ctx)?;
@@ -262,6 +264,18 @@ mod tests {
         ];
 
         assert_eq!(decode(&src, 0)?, b"noodles");
+
+        // incomplete uncompressed data
+        let src = [
+            0x20, // flags = CAT
+            0x07, // uncompressed len = 7
+            0x6e, 0x6f,
+        ];
+
+        assert!(matches!(
+            decode(&src, 0),
+            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof
+        ));
 
         Ok(())
     }
