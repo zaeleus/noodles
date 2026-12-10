@@ -25,9 +25,10 @@ pub fn decode<const N: usize>(src: &mut &[u8], dst: &mut [u8]) -> io::Result<()>
     build_tables(&frequencies, &mut symbols, &mut entries)?;
 
     let mut states = read_states::<N>(src)?;
+    let (chunks, remainder) = dst.as_chunks_mut::<N>();
 
-    for chunk in dst.chunks_mut(states.len()) {
-        for (d, state) in chunk.iter_mut().zip(states.iter_mut()) {
+    for chunk in chunks {
+        for (d, state) in chunk.iter_mut().zip(&mut states) {
             let f = state_cumulative_frequency(*state, NORMALIZATION_BITS);
             let i = usize::from(f);
 
@@ -37,6 +38,17 @@ pub fn decode<const N: usize>(src: &mut &[u8], dst: &mut [u8]) -> io::Result<()>
             *state = state_step(*state, entry.frequency, entry.offset, NORMALIZATION_BITS);
             *state = state_renormalize(*state, src)?;
         }
+    }
+
+    for (d, state) in remainder.iter_mut().zip(&mut states) {
+        let f = state_cumulative_frequency(*state, NORMALIZATION_BITS);
+        let i = usize::from(f);
+
+        *d = symbols[i];
+
+        let entry = entries[i];
+        *state = state_step(*state, entry.frequency, entry.offset, NORMALIZATION_BITS);
+        *state = state_renormalize(*state, src)?;
     }
 
     Ok(())
