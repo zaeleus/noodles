@@ -1,8 +1,8 @@
 use std::{io, slice};
 
 use super::{
-    read_alphabet, read_states, state_cumulative_frequency, state_renormalize, state_step,
-    states_renormalize,
+    normalization_shift, read_alphabet, read_states, state_cumulative_frequency, state_renormalize,
+    state_step, states_renormalize,
 };
 use crate::{codecs::rans_nx16::ALPHABET_SIZE, io::reader::num::read_uint7};
 
@@ -19,11 +19,12 @@ type Symbols = [u8; TABLE_SIZE];
 type Entries = [Entry; TABLE_SIZE];
 
 pub fn decode<const N: usize>(src: &mut &[u8], dst: &mut [u8]) -> io::Result<()> {
-    let frequencies = read_frequencies(src)?;
+    let mut frequencies = [(0, 0); ALPHABET_SIZE];
+    let (frequencies, shift) = read_frequencies(src, &mut frequencies)?;
 
     let mut symbols = [0; TABLE_SIZE];
     let mut entries = [Entry::default(); TABLE_SIZE];
-    build_tables(&frequencies, &mut symbols, &mut entries)?;
+    build_tables(frequencies, shift, &mut symbols, &mut entries);
 
     let mut states = read_states::<N>(src)?;
     let (chunks, remainder) = dst.as_chunks_mut::<N>();
@@ -47,67 +48,45 @@ pub fn decode<const N: usize>(src: &mut &[u8], dst: &mut [u8]) -> io::Result<()>
     Ok(())
 }
 
-pub fn normalize_frequencies(frequencies: &mut [u32; ALPHABET_SIZE], bits: u32) {
-    let mut sum: u32 = frequencies.iter().sum();
-
-    if sum == 0 || sum == (1 << bits) {
-        return;
-    }
-
-    let mut shift = 0;
-
-    while sum < (1 << bits) {
-        sum *= 2;
-        shift += 1;
-    }
-
-    for f in frequencies {
-        *f <<= shift;
-    }
-}
-
-fn read_frequencies(src: &mut &[u8]) -> io::Result<[u32; ALPHABET_SIZE]> {
+fn read_frequencies<'a>(
+    src: &mut &[u8],
+    dst: &'a mut [(u8, u16); ALPHABET_SIZE],
+) -> io::Result<(&'a [(u8, u16)], u32)> {
     let mut buf = [0; ALPHABET_SIZE];
     let alphabet = read_alphabet(src, &mut buf)?;
 
-    let mut frequencies = [0; ALPHABET_SIZE];
+    let mut sum = 0;
+    let mut len = 0;
 
     for &sym in alphabet {
-        frequencies[usize::from(sym)] = read_uint7(src)?;
-    }
+        let f = read_uint7(src)?;
 
-    normalize_frequencies(&mut frequencies, NORMALIZATION_BITS);
-
-    Ok(frequencies)
-}
-
-fn build_tables(
-    frequencies: &[u32; ALPHABET_SIZE],
-    symbols: &mut Symbols,
-    entries: &mut Entries,
-) -> io::Result<()> {
-    let mut start: usize = 0;
-
-    for (sym, &frequency) in (0..=u8::MAX).zip(frequencies) {
-        if frequency == 0 {
+        if f == 0 {
             continue;
         }
 
-        let f =
-            u16::try_from(frequency).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        let f = u16::try_from(f).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        dst[len] = (sym, f);
+        len += 1;
+        sum += u32::from(f);
+    }
 
-        let len = usize::from(f);
+    let shift = normalization_shift(sum, NORMALIZATION_BITS)?;
 
-        let end = start
-            .checked_add(len)
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "invalid frequency table"))?;
+    Ok((&dst[..len], shift))
+}
 
-        if end > symbols.len() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "invalid frequency table",
-            ));
-        }
+fn build_tables(
+    frequencies: &[(u8, u16)],
+    shift: u32,
+    symbols: &mut Symbols,
+    entries: &mut Entries,
+) {
+    let mut start: usize = 0;
+
+    for &(sym, frequency) in frequencies {
+        let f = frequency << shift;
+        let end = start + usize::from(f);
 
         symbols[start..end].fill(sym);
 
@@ -120,15 +99,6 @@ fn build_tables(
 
         start = end;
     }
-
-    if start != symbols.len() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "invalid frequency table",
-        ));
-    }
-
-    Ok(())
 }
 
 fn decode_chunks<'a, const N: usize>(
