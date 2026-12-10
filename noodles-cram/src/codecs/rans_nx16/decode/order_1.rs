@@ -59,7 +59,8 @@ fn decode_inner<const N: usize, const BITS: u32, const TABLE_SIZE: usize>(
         &mut context_indices,
         &mut chunks,
         chunk_size,
-    );
+    )
+    .ok_or_else(invalid_context)?;
 
     *src = rest;
 
@@ -67,7 +68,7 @@ fn decode_inner<const N: usize, const BITS: u32, const TABLE_SIZE: usize>(
         for ((chunk, state), context_index) in
             chunks.iter_mut().zip(&mut states).zip(&mut context_indices)
         {
-            let ctx = &contexts[*context_index];
+            let ctx = &contexts.get(*context_index).ok_or_else(invalid_context)?;
 
             let f = state_cumulative_frequency(*state, BITS);
             let sym = ctx.symbols[usize::from(f)];
@@ -90,7 +91,7 @@ fn decode_inner<const N: usize, const BITS: u32, const TABLE_SIZE: usize>(
     let mut context_index = *context_indices.last().unwrap();
 
     for d in last_chunk {
-        let ctx = &contexts[context_index];
+        let ctx = &contexts.get(context_index).ok_or_else(invalid_context)?;
         let f = state_cumulative_frequency(state, BITS);
         let sym = ctx.symbols[usize::from(f)];
 
@@ -212,7 +213,7 @@ fn decode_chunks<'a, const N: usize, const BITS: u32, const TABLE_SIZE: usize>(
     context_indices: &mut [usize; N],
     chunks: &mut [&mut [u8]; N],
     chunk_size: usize,
-) -> (&'a [u8], usize) {
+) -> Option<(&'a [u8], usize)> {
     let mut i = 0;
 
     while i < chunk_size {
@@ -234,7 +235,7 @@ fn decode_chunks<'a, const N: usize, const BITS: u32, const TABLE_SIZE: usize>(
                 .zip(state_chunk.iter_mut())
                 .zip(context_index_chunk.iter_mut())
             {
-                let ctx = &contexts[*context_index];
+                let ctx = contexts.get(*context_index)?;
 
                 let f = state_cumulative_frequency(*state, BITS);
                 let sym = ctx.symbols[usize::from(f)];
@@ -258,7 +259,7 @@ fn decode_chunks<'a, const N: usize, const BITS: u32, const TABLE_SIZE: usize>(
         i += 1;
     }
 
-    (src, i)
+    Some((src, i))
 }
 
 fn split_chunks<const N: usize>(mut dst: &mut [u8]) -> ([&mut [u8]; N], &mut [u8]) {
@@ -267,9 +268,33 @@ fn split_chunks<const N: usize>(mut dst: &mut [u8]) -> ([&mut [u8]; N], &mut [u8
     (chunks, dst)
 }
 
+fn invalid_context() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, "invalid context")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_decode_with_invalid_context() {
+        let src = [
+            0xa0, // (bits, is_compressed) = (10, false)
+            b'n', 0x00, // alphabet = ['n']
+            0x01, // context 'n'
+            0x00, 0x80, 0x00, 0x00, // states[0]
+            0x00, 0x80, 0x00, 0x00, // states[1]
+            0x00, 0x80, 0x00, 0x00, // states[2]
+            0x00, 0x80, 0x00, 0x00, // states[3]
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        ];
+
+        let mut dst = [0; 4];
+        assert!(matches!(
+            decode::<4>(&mut &src[..], &mut dst),
+            Err(e) if e.kind() == io::ErrorKind::InvalidData
+        ));
+    }
 
     #[test]
     fn test_split_chunks() {
