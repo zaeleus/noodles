@@ -15,9 +15,7 @@ pub fn read_context<'a>(
     src: &mut &'a [u8],
     uncompressed_size: usize,
 ) -> io::Result<(Context<'a>, usize)> {
-    let symbol_count = read_u8(src).and_then(|n| {
-        NonZero::try_from(usize::from(n)).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
-    })?;
+    let symbol_count = read_symbol_count(src)?;
 
     let mapping_table = split_off(src, symbol_count.get())?;
     let len = read_uint7_as(src)?;
@@ -29,6 +27,12 @@ pub fn read_context<'a>(
     };
 
     Ok((context, len))
+}
+
+fn read_symbol_count(src: &mut &[u8]) -> io::Result<NonZero<usize>> {
+    read_u8(src).and_then(|n| {
+        NonZero::try_from(usize::from(n)).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+    })
 }
 
 #[cfg(test)]
@@ -49,6 +53,23 @@ mod tests {
         assert_eq!(ctx.mapping_table, b"ACGT");
         assert_eq!(ctx.uncompressed_size, 13);
         assert_eq!(len, 8);
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_read_symbol_count() -> io::Result<()> {
+        assert_eq!(read_symbol_count(&mut &[0x01][..])?, NonZero::<usize>::MIN);
+
+        assert!(matches!(
+            read_symbol_count(&mut &[][..]),
+            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof
+        ));
+
+        assert!(matches!(
+            read_symbol_count(&mut &[0x00][..]),
+            Err(e) if e.kind() == io::ErrorKind::InvalidData
+        ));
 
         Ok(())
     }
