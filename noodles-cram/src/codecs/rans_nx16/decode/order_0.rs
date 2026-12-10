@@ -1,38 +1,39 @@
 use std::io;
 
-use super::{
-    read_alphabet, read_states, state_cumulative_frequency, state_renormalize, state_step,
-};
+use super::{read_alphabet, read_states, state_cumulative_frequency, state_renormalize};
 use crate::{codecs::rans_nx16::ALPHABET_SIZE, io::reader::num::read_uint7};
 
 const NORMALIZATION_BITS: u32 = 12;
 const TABLE_SIZE: usize = 1 << NORMALIZATION_BITS;
 
+#[derive(Clone, Copy, Default)]
+struct Entry {
+    frequency: u16,
+    offset: u16,
+}
+
 type Symbols = [u8; TABLE_SIZE];
+type Entries = [Entry; TABLE_SIZE];
 
 pub fn decode(src: &mut &[u8], dst: &mut [u8], state_count: usize) -> io::Result<()> {
     let frequencies = read_frequencies(src)?;
-    let symbols = build_symbols(&frequencies)?;
-    let cumulative_frequencies = build_cumulative_frequencies(&frequencies);
+
+    let mut symbols = [0; TABLE_SIZE];
+    let mut entries = [Entry::default(); TABLE_SIZE];
+    build_tables(&frequencies, &mut symbols, &mut entries)?;
 
     let mut states = read_states(src, state_count)?;
 
     for chunk in dst.chunks_mut(states.len()) {
         for (d, state) in chunk.iter_mut().zip(states.iter_mut()) {
             let f = state_cumulative_frequency(*state, NORMALIZATION_BITS);
-            let sym = symbols[f as usize];
+            let i = f as usize;
 
-            *d = sym;
+            *d = symbols[i];
 
-            let i = usize::from(sym);
-
-            *state = state_step(
-                *state,
-                frequencies[i],
-                cumulative_frequencies[i],
-                NORMALIZATION_BITS,
-            );
-
+            let entry = entries[i];
+            *state = u32::from(entry.frequency) * (*state >> NORMALIZATION_BITS)
+                + u32::from(entry.offset);
             *state = state_renormalize(*state, src)?;
         }
     }
@@ -75,8 +76,11 @@ fn read_frequencies(src: &mut &[u8]) -> io::Result<[u32; ALPHABET_SIZE]> {
     Ok(frequencies)
 }
 
-fn build_symbols(frequencies: &[u32; ALPHABET_SIZE]) -> io::Result<Symbols> {
-    let mut symbols = [0; TABLE_SIZE];
+fn build_tables(
+    frequencies: &[u32; ALPHABET_SIZE],
+    symbols: &mut Symbols,
+    entries: &mut Entries,
+) -> io::Result<()> {
     let mut start: usize = 0;
 
     for (sym, &frequency) in (0..=u8::MAX).zip(frequencies) {
@@ -84,8 +88,10 @@ fn build_symbols(frequencies: &[u32; ALPHABET_SIZE]) -> io::Result<Symbols> {
             continue;
         }
 
-        let len = usize::try_from(frequency)
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        let f =
+            u16::try_from(frequency).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+
+        let len = usize::from(f);
 
         let end = start
             .checked_add(len)
@@ -100,6 +106,13 @@ fn build_symbols(frequencies: &[u32; ALPHABET_SIZE]) -> io::Result<Symbols> {
 
         symbols[start..end].fill(sym);
 
+        for (i, dst) in entries[start..end].iter_mut().enumerate() {
+            *dst = Entry {
+                frequency: f,
+                offset: i as u16,
+            };
+        }
+
         start = end;
     }
 
@@ -110,7 +123,7 @@ fn build_symbols(frequencies: &[u32; ALPHABET_SIZE]) -> io::Result<Symbols> {
         ));
     }
 
-    Ok(symbols)
+    Ok(())
 }
 
 pub(super) fn build_cumulative_frequencies(
