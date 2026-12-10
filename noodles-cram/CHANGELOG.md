@@ -20,6 +20,8 @@
 
     This previously panicked when the uncompressed data was truncated.
 
+  * cram/codecs/rans_nx16/decode/stripe: Validate decoded chunk sizes.
+
   * cram/codecs/rans_nx16/encode/order_1: Fix interleaving states ([#452]).
 
   * cram/io: Return error on missing reference sequence.
