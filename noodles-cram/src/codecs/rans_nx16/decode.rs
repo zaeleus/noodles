@@ -73,16 +73,16 @@ fn read_uncompressed_size(src: &mut &[u8]) -> io::Result<usize> {
     read_uint7_as(src)
 }
 
-fn read_alphabet(src: &mut &[u8]) -> io::Result<[bool; ALPHABET_SIZE]> {
+fn read_alphabet<'a>(src: &mut &[u8], dst: &'a mut [u8; ALPHABET_SIZE]) -> io::Result<&'a [u8]> {
     const NUL: u8 = 0x00;
-
-    let mut alphabet = [false; ALPHABET_SIZE];
 
     let mut sym = read_u8(src)?;
     let mut prev_sym = sym;
+    let mut len = 0;
 
     loop {
-        alphabet[usize::from(sym)] = true;
+        dst[len] = sym;
+        len += 1;
 
         sym = read_u8(src)?;
 
@@ -90,19 +90,30 @@ fn read_alphabet(src: &mut &[u8]) -> io::Result<[bool; ALPHABET_SIZE]> {
             break;
         }
 
-        if sym - 1 == prev_sym {
-            let len = read_u8(src)?;
+        if sym <= prev_sym {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "invalid alphabet",
+            ));
+        }
 
-            for _ in 0..len {
-                alphabet[usize::from(sym)] = true;
-                sym += 1;
+        if sym - 1 == prev_sym {
+            let run_len = read_u8(src)?;
+
+            for _ in 0..run_len {
+                dst[len] = sym;
+                len += 1;
+
+                sym = sym.checked_add(1).ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::InvalidData, "invalid alphabet")
+                })?;
             }
         }
 
         prev_sym = sym;
     }
 
-    Ok(alphabet)
+    Ok(&dst[..len])
 }
 
 fn read_states<const N: usize>(src: &mut &[u8]) -> io::Result<[u32; N]> {
@@ -272,6 +283,78 @@ mod tests {
         ];
 
         assert_eq!(decode(&src, 0)?, b"noodles");
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_read_alphabet() -> io::Result<()> {
+        let mut buf = [0; ALPHABET_SIZE];
+
+        let src = [
+            0x00, // sym = 0
+            0x00, // NUL
+        ];
+        assert_eq!(read_alphabet(&mut &src[..], &mut buf)?, &[0x00]);
+
+        let src = [
+            b'd', // sym = 'd'
+            b'e', 0x00, // sym = 'e', run_len = 0
+            b'l', // sym = 'l'
+            b'n', // sym = 'n'
+            b'o', 0x00, // sym = 'o', run_len = 0
+            b's', // sym = 's'
+            0x00, // NUL
+        ];
+        assert_eq!(read_alphabet(&mut &src[..], &mut buf)?, b"delnos");
+
+        let src = [
+            b'd', // sym = 'd'
+            b'e', 0x02, // sym = 'e', run_len = 2
+            0x00, // NUL
+        ];
+        assert_eq!(read_alphabet(&mut &src[..], &mut buf)?, b"defg");
+
+        let src = [
+            0x00, // sym = 0
+            0x01, 0xfe, // sym = 1, run_len = 254
+            0x00, // NUL
+        ];
+        let expected: Vec<_> = (0..=u8::MAX).collect();
+        assert_eq!(read_alphabet(&mut &src[..], &mut buf)?, expected);
+
+        // symbols out of order
+        let src = [
+            b'e', // sym = 'e'
+            b'd', // sym = 'd'
+            0x00, // NUL
+        ];
+        assert!(matches!(
+            read_alphabet(&mut &src[..], &mut buf),
+            Err(e) if e.kind() == io::ErrorKind::InvalidData
+        ));
+
+        // duplicate symbol
+        let src = [
+            b'd', // sym = 'd'
+            b'd', // sym = 'd'
+            0x00, // NUL
+        ];
+        assert!(matches!(
+            read_alphabet(&mut &src[..], &mut buf),
+            Err(e) if e.kind() == io::ErrorKind::InvalidData
+        ));
+
+        // symbol overflow
+        let src = [
+            0xfe, // sym = 254
+            0xff, 0x01, // sym = 255, run_len = 1
+            0x00, // NUL
+        ];
+        assert!(matches!(
+            read_alphabet(&mut &src[..], &mut buf),
+            Err(e) if e.kind() == io::ErrorKind::InvalidData
+        ));
 
         Ok(())
     }

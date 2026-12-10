@@ -67,14 +67,13 @@ pub fn normalize_frequencies(frequencies: &mut [u32; ALPHABET_SIZE], bits: u32) 
 }
 
 fn read_frequencies(src: &mut &[u8]) -> io::Result<[u32; ALPHABET_SIZE]> {
-    let alphabet = read_alphabet(src)?;
+    let mut buf = [0; ALPHABET_SIZE];
+    let alphabet = read_alphabet(src, &mut buf)?;
 
     let mut frequencies = [0; ALPHABET_SIZE];
 
-    for (i, frequency) in alphabet.iter().zip(&mut frequencies) {
-        if *i {
-            *frequency = read_uint7(src)?;
-        }
+    for &sym in alphabet {
+        frequencies[usize::from(sym)] = read_uint7(src)?;
     }
 
     normalize_frequencies(&mut frequencies, NORMALIZATION_BITS);

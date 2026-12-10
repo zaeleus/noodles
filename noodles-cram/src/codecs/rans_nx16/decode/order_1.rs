@@ -131,33 +131,32 @@ fn read_contexts<const BITS: u32, const TABLE_SIZE: usize>(
 fn read_contexts_inner<const BITS: u32, const TABLE_SIZE: usize>(
     src: &mut &[u8],
 ) -> io::Result<([u16; ALPHABET_SIZE], Vec<Context<TABLE_SIZE>>)> {
-    let alphabet = read_alphabet(src)?;
+    let mut buf = [0; ALPHABET_SIZE];
+    let alphabet = read_alphabet(src, &mut buf)?;
 
     let mut context_map = [u16::MAX; ALPHABET_SIZE];
     let mut contexts = Vec::new();
 
-    for (sym, &is_present) in alphabet.iter().enumerate() {
-        if !is_present {
-            continue;
-        }
-
+    for &sym in alphabet {
         let mut frequencies = [0; ALPHABET_SIZE];
+        let mut i = 0;
 
-        let mut iter = alphabet.iter().zip(&mut frequencies).filter(|(b, _)| **b);
+        while let Some(&s) = alphabet.get(i) {
+            let f = read_uint7(src)?;
+            frequencies[usize::from(s)] = f;
 
-        while let Some((_, f)) = iter.next() {
-            *f = read_uint7(src)?;
-
-            if *f == 0 {
+            if f == 0 {
                 let n = read_u8(src).map(usize::from)?;
-                for _ in iter.by_ref().take(n) {}
+                i += n;
             }
+
+            i += 1;
         }
 
         order_0::normalize_frequencies(&mut frequencies, BITS);
 
         if let Some(ctx) = build_context::<TABLE_SIZE>(&frequencies)? {
-            context_map[sym] = contexts.len() as u16;
+            context_map[usize::from(sym)] = contexts.len() as u16;
             contexts.push(ctx);
         }
     }
