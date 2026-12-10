@@ -61,6 +61,38 @@ where
 {
     let mut dst = vec![0; uncompressed_size];
 
+    match chunks {
+        [c0, c1, c2, c3] => transpose_4(
+            [c0.as_ref(), c1.as_ref(), c2.as_ref(), c3.as_ref()],
+            &mut dst,
+        ),
+        _ => transpose_generic(chunks, &mut dst),
+    }
+
+    dst
+}
+
+fn transpose_4(chunks: [&[u8]; 4], dst: &mut [u8]) {
+    let [c0, c1, c2, c3] = chunks;
+    let (dst_chunks, remainder) = dst.as_chunks_mut::<4>();
+
+    for (dst_chunk, (((&s0, &s1), &s2), &s3)) in
+        dst_chunks.iter_mut().zip(c0.iter().zip(c1).zip(c2).zip(c3))
+    {
+        *dst_chunk = [s0, s1, s2, s3];
+    }
+
+    let i = dst_chunks.len();
+
+    for (d, chunk) in remainder.iter_mut().zip(chunks) {
+        *d = chunk[i];
+    }
+}
+
+fn transpose_generic<T>(chunks: &[T], dst: &mut [u8])
+where
+    T: AsRef<[u8]>,
+{
     let n = chunks.len();
     let dst_chunk_count = dst.len() / n;
     let (dst_chunks, remainder) = dst.split_at_mut(dst_chunk_count * n);
@@ -74,8 +106,6 @@ where
     for (d, chunk) in remainder.iter_mut().zip(chunks) {
         *d = chunk.as_ref()[dst_chunk_count];
     }
-
-    dst
 }
 
 fn split_off<'a>(src: &mut &'a [u8], len: usize) -> io::Result<&'a [u8]> {
