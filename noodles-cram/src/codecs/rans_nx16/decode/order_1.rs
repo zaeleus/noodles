@@ -56,14 +56,14 @@ fn decode_inner<const BITS: u32, const TABLE_SIZE: usize>(
             let ctx = &contexts[*context_index];
 
             let f = state_cumulative_frequency(*state, BITS);
-            let sym = ctx.symbols[f as usize];
+            let sym = ctx.symbols[usize::from(f)];
 
             dst[j * chunk_size + i] = sym;
 
             let l = usize::from(sym);
             let entry = ctx.entries[l];
 
-            let offset = (f as u16) - entry.cumulative_frequency;
+            let offset = f - entry.cumulative_frequency;
             *state = state_step(*state, entry.frequency, offset, BITS);
 
             *state = state_renormalize(*state, src)?;
@@ -79,14 +79,14 @@ fn decode_inner<const BITS: u32, const TABLE_SIZE: usize>(
     for d in last_chunk {
         let ctx = &contexts[context_index];
         let f = state_cumulative_frequency(state, BITS);
-        let sym = ctx.symbols[f as usize];
+        let sym = ctx.symbols[usize::from(f)];
 
         *d = sym;
 
         let l = usize::from(sym);
         let entry = ctx.entries[l];
 
-        let offset = (f as u16) - entry.cumulative_frequency;
+        let offset = f - entry.cumulative_frequency;
         state = state_step(state, entry.frequency, offset, BITS);
 
         state = state_renormalize(state, src)?;

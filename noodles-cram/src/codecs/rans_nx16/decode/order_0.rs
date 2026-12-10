@@ -29,7 +29,7 @@ pub fn decode(src: &mut &[u8], dst: &mut [u8], state_count: usize) -> io::Result
     for chunk in dst.chunks_mut(states.len()) {
         for (d, state) in chunk.iter_mut().zip(states.iter_mut()) {
             let f = state_cumulative_frequency(*state, NORMALIZATION_BITS);
-            let i = f as usize;
+            let i = usize::from(f);
 
             *d = symbols[i];
 

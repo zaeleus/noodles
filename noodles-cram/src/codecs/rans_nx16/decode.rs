@@ -103,8 +103,8 @@ fn read_states(src: &mut &[u8], state_count: usize) -> io::Result<Vec<u32>> {
     (0..state_count).map(|_| read_u32_le(src)).collect()
 }
 
-fn state_cumulative_frequency(s: u32, bits: u32) -> u32 {
-    s & ((1 << bits) - 1)
+fn state_cumulative_frequency(s: u32, bits: u32) -> u16 {
+    (s & ((1 << bits) - 1)) as u16
 }
 
 fn state_step(s: u32, frequency: u16, offset: u16, bits: u32) -> u32 {
