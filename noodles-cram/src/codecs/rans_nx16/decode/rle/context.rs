@@ -10,15 +10,14 @@ pub struct Context<'a> {
     pub len: usize,
 }
 
-pub fn read_context<'a>(
+pub fn read_context<'a, const N: usize>(
     src: &mut &'a [u8],
-    state_count: usize,
     uncompressed_size: usize,
 ) -> io::Result<(Context<'a>, usize)> {
     let (context_size, is_compressed) = read_header(src)?;
 
     let len = read_uint7_as(src)?;
-    let context_src = read_src(src, state_count, context_size, is_compressed)?;
+    let context_src = read_src::<N>(src, context_size, is_compressed)?;
 
     let ctx = Context {
         src: context_src,
@@ -39,9 +38,8 @@ fn read_header(src: &mut &[u8]) -> io::Result<(usize, bool)> {
     Ok((context_size, is_compressed))
 }
 
-fn read_src<'a>(
+fn read_src<'a, const N: usize>(
     src: &mut &'a [u8],
-    state_count: usize,
     len: usize,
     is_compressed: bool,
 ) -> io::Result<Cow<'a, [u8]>> {
@@ -50,7 +48,7 @@ fn read_src<'a>(
         let mut buf = split_off(src, compressed_size)?;
 
         let mut dst = vec![0; len];
-        order_0::decode(&mut buf, &mut dst, state_count)?;
+        order_0::decode::<N>(&mut buf, &mut dst)?;
         Ok(Cow::from(dst))
     } else {
         split_off(src, len).map(Cow::from)

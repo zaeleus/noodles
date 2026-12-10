@@ -22,15 +22,15 @@ struct Context<const TABLE_SIZE: usize> {
     entries: Entries,
 }
 
-pub fn decode(src: &mut &[u8], dst: &mut [u8], state_count: usize) -> io::Result<()> {
+pub fn decode<const N: usize>(src: &mut &[u8], dst: &mut [u8]) -> io::Result<()> {
     let n = read_u8(src)?;
     let bits = u32::from(n >> 4);
     let is_compressed = (n & 0x01) != 0;
 
     // § 3.1 "Frequency tables" (2025-04-07): "Permitted values are 10 and 12."
     match bits {
-        10 => decode_inner::<10, 1024>(src, is_compressed, dst, state_count),
-        12 => decode_inner::<12, 4096>(src, is_compressed, dst, state_count),
+        10 => decode_inner::<N, 10, 1024>(src, is_compressed, dst),
+        12 => decode_inner::<N, 12, 4096>(src, is_compressed, dst),
         _ => Err(io::Error::new(
             io::ErrorKind::InvalidData,
             format!("invalid normalization bits: expected 10 or 12, got {bits}"),
@@ -38,18 +38,17 @@ pub fn decode(src: &mut &[u8], dst: &mut [u8], state_count: usize) -> io::Result
     }
 }
 
-fn decode_inner<const BITS: u32, const TABLE_SIZE: usize>(
+fn decode_inner<const N: usize, const BITS: u32, const TABLE_SIZE: usize>(
     src: &mut &[u8],
     is_compressed: bool,
     dst: &mut [u8],
-    state_count: usize,
 ) -> io::Result<()> {
     let (context_map, contexts) = read_contexts::<BITS, TABLE_SIZE>(src, is_compressed)?;
 
-    let mut states = read_states(src, state_count)?;
-    let mut context_indices = vec![usize::from(context_map[0]); state_count];
+    let mut states = read_states::<N>(src)?;
+    let mut context_indices = [usize::from(context_map[0]); N];
 
-    let chunk_size = dst.len() / state_count;
+    let chunk_size = dst.len() / N;
 
     for i in 0..chunk_size {
         for (j, (state, context_index)) in states.iter_mut().zip(&mut context_indices).enumerate() {
@@ -72,7 +71,7 @@ fn decode_inner<const BITS: u32, const TABLE_SIZE: usize>(
         }
     }
 
-    let last_chunk = &mut dst[chunk_size * state_count..];
+    let last_chunk = &mut dst[chunk_size * N..];
     let mut state = *states.last().unwrap();
     let mut context_index = *context_indices.last().unwrap();
 
@@ -108,7 +107,7 @@ fn read_contexts<const BITS: u32, const TABLE_SIZE: usize>(
         let compressed_size = read_uint7_as(src)?;
         let mut compressed_data = split_off(src, compressed_size)?;
         let mut dst = vec![0; uncompressed_size];
-        order_0::decode(&mut compressed_data, &mut dst, STATE_COUNT)?;
+        order_0::decode::<STATE_COUNT>(&mut compressed_data, &mut dst)?;
         read_contexts_inner::<BITS, TABLE_SIZE>(&mut &dst[..])
     } else {
         read_contexts_inner::<BITS, TABLE_SIZE>(src)

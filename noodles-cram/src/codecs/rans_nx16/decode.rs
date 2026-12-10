@@ -12,8 +12,6 @@ use crate::io::reader::num::{read_u8, read_u32_le, read_uint7_as};
 pub fn decode(mut src: &[u8], mut uncompressed_size: usize) -> io::Result<Vec<u8>> {
     let flags = read_flags(&mut src)?;
 
-    let state_count = flags.state_count();
-
     if flags.has_uncompressed_size() {
         uncompressed_size = read_uncompressed_size(&mut src)?;
     }
@@ -31,7 +29,12 @@ pub fn decode(mut src: &[u8], mut uncompressed_size: usize) -> io::Result<Vec<u8
     };
 
     let rle_context = if flags.is_rle() {
-        let (ctx, len) = rle::read_context(&mut src, state_count, uncompressed_size)?;
+        let (ctx, len) = if flags.contains(Flags::N32) {
+            rle::read_context::<32>(&mut src, uncompressed_size)?
+        } else {
+            rle::read_context::<4>(&mut src, uncompressed_size)?
+        };
+
         uncompressed_size = len;
         Some(ctx)
     } else {
@@ -42,11 +45,14 @@ pub fn decode(mut src: &[u8], mut uncompressed_size: usize) -> io::Result<Vec<u8
 
     if flags.is_uncompressed() {
         dst.copy_from_slice(src);
-    } else if flags.order() == 0 {
-        order_0::decode(&mut src, &mut dst, state_count)?;
     } else {
-        order_1::decode(&mut src, &mut dst, state_count)?;
-    };
+        match (flags.order(), flags.contains(Flags::N32)) {
+            (0, false) => order_0::decode::<4>(&mut src, &mut dst)?,
+            (0, true) => order_0::decode::<32>(&mut src, &mut dst)?,
+            (_, false) => order_1::decode::<4>(&mut src, &mut dst)?,
+            (_, true) => order_1::decode::<32>(&mut src, &mut dst)?,
+        }
+    }
 
     if let Some(ctx) = rle_context {
         dst = rle::decode(&dst, &ctx)?;
@@ -99,18 +105,20 @@ fn read_alphabet(src: &mut &[u8]) -> io::Result<[bool; ALPHABET_SIZE]> {
     Ok(alphabet)
 }
 
-fn read_states(src: &mut &[u8], state_count: usize) -> io::Result<Vec<u32>> {
-    (0..state_count)
-        .map(|_| {
-            let s = read_u32_le(src)?;
+fn read_states<const N: usize>(src: &mut &[u8]) -> io::Result<[u32; N]> {
+    let mut states = [0; N];
 
-            if s < LOWER_BOUND {
-                return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid state"));
-            }
+    for state in &mut states {
+        let s = read_u32_le(src)?;
 
-            Ok(s)
-        })
-        .collect()
+        if s < LOWER_BOUND {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid state"));
+        }
+
+        *state = s;
+    }
+
+    Ok(states)
 }
 
 fn state_cumulative_frequency(s: u32, bits: u32) -> u16 {

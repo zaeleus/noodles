@@ -17,14 +17,14 @@ struct Entry {
 type Symbols = [u8; TABLE_SIZE];
 type Entries = [Entry; TABLE_SIZE];
 
-pub fn decode(src: &mut &[u8], dst: &mut [u8], state_count: usize) -> io::Result<()> {
+pub fn decode<const N: usize>(src: &mut &[u8], dst: &mut [u8]) -> io::Result<()> {
     let frequencies = read_frequencies(src)?;
 
     let mut symbols = [0; TABLE_SIZE];
     let mut entries = [Entry::default(); TABLE_SIZE];
     build_tables(&frequencies, &mut symbols, &mut entries)?;
 
-    let mut states = read_states(src, state_count)?;
+    let mut states = read_states::<N>(src)?;
 
     for chunk in dst.chunks_mut(states.len()) {
         for (d, state) in chunk.iter_mut().zip(states.iter_mut()) {
