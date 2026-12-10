@@ -129,6 +129,20 @@ fn state_step(s: u32, frequency: u16, offset: u16, bits: u32) -> u32 {
     u32::from(frequency) * (s >> bits) + u32::from(offset)
 }
 
+fn states_renormalize(states: &mut [u32; 4], buf: &[[u8; 2]; 4]) -> usize {
+    let mut i = 0;
+
+    for state in states {
+        let n = u16::from_le_bytes(buf[i]);
+        let next_state = (*state << 16) | u32::from(n);
+        let m = usize::from(*state < LOWER_BOUND);
+        *state = [*state, next_state][m];
+        i += m;
+    }
+
+    i
+}
+
 fn state_renormalize(mut s: u32, src: &mut &[u8]) -> io::Result<u32> {
     if s < LOWER_BOUND {
         s = (s << 16) + read_u16_le(src).map(u32::from)?;

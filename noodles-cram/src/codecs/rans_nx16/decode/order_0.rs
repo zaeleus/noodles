@@ -1,7 +1,8 @@
-use std::io;
+use std::{io, slice};
 
 use super::{
     read_alphabet, read_states, state_cumulative_frequency, state_renormalize, state_step,
+    states_renormalize,
 };
 use crate::{codecs::rans_nx16::ALPHABET_SIZE, io::reader::num::read_uint7};
 
@@ -26,8 +27,11 @@ pub fn decode<const N: usize>(src: &mut &[u8], dst: &mut [u8]) -> io::Result<()>
 
     let mut states = read_states::<N>(src)?;
     let (chunks, remainder) = dst.as_chunks_mut::<N>();
+    let mut iter = chunks.iter_mut();
 
-    for chunk in chunks {
+    *src = decode_chunks::<N>(src, &symbols, &entries, &mut states, &mut iter);
+
+    for chunk in iter.map(|chunk| chunk.as_mut_slice()).chain([remainder]) {
         for (d, state) in chunk.iter_mut().zip(&mut states) {
             let f = state_cumulative_frequency(*state, NORMALIZATION_BITS);
             let i = usize::from(f);
@@ -38,17 +42,6 @@ pub fn decode<const N: usize>(src: &mut &[u8], dst: &mut [u8]) -> io::Result<()>
             *state = state_step(*state, entry.frequency, entry.offset, NORMALIZATION_BITS);
             *state = state_renormalize(*state, src)?;
         }
-    }
-
-    for (d, state) in remainder.iter_mut().zip(&mut states) {
-        let f = state_cumulative_frequency(*state, NORMALIZATION_BITS);
-        let i = usize::from(f);
-
-        *d = symbols[i];
-
-        let entry = entries[i];
-        *state = state_step(*state, entry.frequency, entry.offset, NORMALIZATION_BITS);
-        *state = state_renormalize(*state, src)?;
     }
 
     Ok(())
@@ -137,4 +130,44 @@ fn build_tables(
     }
 
     Ok(())
+}
+
+fn decode_chunks<'a, const N: usize>(
+    mut src: &'a [u8],
+    symbols: &Symbols,
+    entries: &Entries,
+    states: &mut [u32; N],
+    iter: &mut slice::IterMut<'_, [u8; N]>,
+) -> &'a [u8] {
+    while let Some(buf) = src.as_chunks::<2>().0.first_chunk::<N>() {
+        let Some(chunk) = iter.next() else {
+            break;
+        };
+
+        let mut i = 0;
+
+        for (dst_chunk, state_chunk) in chunk
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(states.as_chunks_mut::<4>().0)
+        {
+            for (d, state) in dst_chunk.iter_mut().zip(state_chunk.iter_mut()) {
+                let f = state_cumulative_frequency(*state, NORMALIZATION_BITS);
+                let j = usize::from(f);
+
+                *d = symbols[j];
+
+                let entry = entries[j];
+                *state = state_step(*state, entry.frequency, entry.offset, NORMALIZATION_BITS);
+            }
+
+            let src_chunk = buf[i..].first_chunk::<4>().unwrap();
+            i += states_renormalize(state_chunk, src_chunk);
+        }
+
+        src = &src[i * size_of::<u16>()..];
+    }
+
+    src
 }
