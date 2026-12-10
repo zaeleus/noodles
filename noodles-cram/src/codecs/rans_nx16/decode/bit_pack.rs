@@ -1,6 +1,6 @@
 mod context;
 
-use std::io;
+use std::{array, io};
 
 use self::context::Context;
 pub use self::context::read_context;
@@ -27,6 +27,23 @@ pub fn decode(src: &[u8], ctx: &Context<'_>) -> io::Result<Vec<u8>> {
 }
 
 fn unpack<const N: usize>(src: &[u8], mapping_table: &[u8], dst: &mut [u8]) {
+    let table = build_lookup_table::<N>(mapping_table);
+
+    let (chunks, remainder) = dst.as_chunks_mut::<N>();
+
+    for (&s, chunk) in src.iter().zip(chunks.iter_mut()) {
+        *chunk = table[usize::from(s)];
+    }
+
+    if !remainder.is_empty()
+        && let Some(s) = src.get(chunks.len())
+    {
+        let chunk = table[usize::from(*s)];
+        remainder.copy_from_slice(&chunk[..remainder.len()]);
+    }
+}
+
+fn build_lookup_table<const N: usize>(mapping_table: &[u8]) -> [[u8; N]; 256] {
     const BITS: usize = u8::BITS as usize;
 
     let shift = BITS / N;
@@ -35,23 +52,15 @@ fn unpack<const N: usize>(src: &[u8], mapping_table: &[u8], dst: &mut [u8]) {
     let mut symbols = [0; 16];
     symbols[..mapping_table.len()].copy_from_slice(mapping_table);
 
-    let (chunks, remainder) = dst.as_chunks_mut::<N>();
+    array::from_fn(|i| {
+        let mut s = i as u8;
 
-    for (mut s, chunk) in src.iter().copied().zip(chunks.iter_mut()) {
-        for d in chunk {
-            *d = symbols[usize::from(s & mask)];
+        array::from_fn(|_| {
+            let sym = symbols[usize::from(s & mask)];
             s >>= shift;
-        }
-    }
-
-    if !remainder.is_empty()
-        && let Some(mut s) = src.get(chunks.len()).copied()
-    {
-        for d in remainder {
-            *d = symbols[usize::from(s & mask)];
-            s >>= shift;
-        }
-    }
+            sym
+        })
+    })
 }
 
 #[cfg(test)]
