@@ -6,7 +6,7 @@ mod stripe;
 
 use std::io;
 
-use super::{ALPHABET_SIZE, Flags};
+use super::{ALPHABET_SIZE, Flags, LOWER_BOUND};
 use crate::io::reader::num::{read_u8, read_u32_le, read_uint7_as};
 
 pub fn decode(mut src: &[u8], mut uncompressed_size: usize) -> io::Result<Vec<u8>> {
@@ -100,7 +100,17 @@ fn read_alphabet(src: &mut &[u8]) -> io::Result<[bool; ALPHABET_SIZE]> {
 }
 
 fn read_states(src: &mut &[u8], state_count: usize) -> io::Result<Vec<u32>> {
-    (0..state_count).map(|_| read_u32_le(src)).collect()
+    (0..state_count)
+        .map(|_| {
+            let s = read_u32_le(src)?;
+
+            if s < LOWER_BOUND {
+                return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid state"));
+            }
+
+            Ok(s)
+        })
+        .collect()
 }
 
 fn state_cumulative_frequency(s: u32, bits: u32) -> u16 {
@@ -112,7 +122,7 @@ fn state_step(s: u32, frequency: u16, offset: u16, bits: u32) -> u32 {
 }
 
 fn state_renormalize(mut s: u32, src: &mut &[u8]) -> io::Result<u32> {
-    if s < (1 << 15) {
+    if s < LOWER_BOUND {
         s = (s << 16) + read_u16_le(src).map(u32::from)?;
     }
 

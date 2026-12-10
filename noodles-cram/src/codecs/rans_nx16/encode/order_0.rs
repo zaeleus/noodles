@@ -1,7 +1,10 @@
 use std::io;
 
-use super::{LOWER_BOUND, state_renormalize, state_step, write_alphabet, write_states};
-use crate::{codecs::rans_nx16::ALPHABET_SIZE, io::writer::num::write_uint7};
+use super::{state_renormalize, state_step, write_alphabet, write_states};
+use crate::{
+    codecs::rans_nx16::{ALPHABET_SIZE, LOWER_BOUND},
+    io::writer::num::write_uint7,
+};
 
 const NORMALIZATION_BITS: u32 = 12;
 

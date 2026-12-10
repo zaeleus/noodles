@@ -9,6 +9,9 @@ pub(crate) use self::{decode::decode, encode::encode};
 
 const ALPHABET_SIZE: usize = 256;
 
+// § 3 "rANS Nx16" (2025-04-07): "The lower-bound and initial encoder state _L_ is [...] 0x8000."
+const LOWER_BOUND: u32 = 0x8000;
+
 #[cfg(test)]
 mod tests {
     use std::io;

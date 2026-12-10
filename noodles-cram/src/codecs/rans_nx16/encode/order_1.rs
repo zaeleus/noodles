@@ -1,8 +1,8 @@
 use std::io;
 
-use super::{LOWER_BOUND, order_0, state_renormalize, state_step, write_alphabet, write_states};
+use super::{order_0, state_renormalize, state_step, write_alphabet, write_states};
 use crate::{
-    codecs::rans_nx16::ALPHABET_SIZE,
+    codecs::rans_nx16::{ALPHABET_SIZE, LOWER_BOUND},
     io::writer::num::{write_u8, write_uint7},
 };
 
