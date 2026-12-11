@@ -75,3 +75,87 @@ fn read_run_length(src: &mut &[u8], mask: u8) -> io::Result<usize> {
 fn invalid_run_length() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "invalid run length")
 }
+
+#[cfg(test)]
+mod tests {
+    use std::borrow::Cow;
+
+    use super::*;
+
+    #[test]
+    fn test_decode() -> io::Result<()> {
+        let ctx = Context {
+            src: Cow::from(&[
+                0x01, b'o', // rle_alphabet = ['o']
+                0x07, // len = 8
+                0x14, // len = 21
+                0x02, // len = 3
+            ]),
+            len: 36,
+        };
+
+        assert_eq!(
+            decode(b"nodolos", &ctx)?,
+            b"noooooooodooooooooooooooooooooolooos"
+        );
+
+        for len in [16, 4] {
+            let ctx = Context {
+                src: Cow::from(&[
+                    0x01, b'o', // rle_alphabet = ['o']
+                    0x14, // len = 21
+                ]),
+                len,
+            };
+
+            assert!(matches!(
+                decode(b"o", &ctx),
+                Err(e) if e.kind() == io::ErrorKind::InvalidData
+            ));
+        }
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_read_rle_alphabet() -> io::Result<()> {
+        let src = [0x02, b'n', b'o'];
+        let mut dst = [0; ALPHABET_SIZE];
+        read_rle_alphabet(&mut &src[..], &mut dst)?;
+        assert_eq!(dst[usize::from(b'n')], u8::MAX);
+        assert_eq!(dst[usize::from(b'o')], u8::MAX);
+        assert_eq!(dst[usize::from(b'd')], 0);
+
+        let mut src = vec![0x00];
+        src.extend(0..=u8::MAX);
+        let mut dst = [0; ALPHABET_SIZE];
+        read_rle_alphabet(&mut &src[..], &mut dst)?;
+        assert_eq!(dst, [u8::MAX; ALPHABET_SIZE]);
+
+        let mut dst = [0; ALPHABET_SIZE];
+        assert!(matches!(
+            read_rle_alphabet(&mut &[0x02, b'n'][..], &mut dst),
+            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof
+        ));
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_read_run_length() -> io::Result<()> {
+        assert_eq!(read_run_length(&mut &[][..], 0)?, 1);
+
+        assert_eq!(read_run_length(&mut &[0x08][..], 0)?, 1);
+        assert_eq!(read_run_length(&mut &[0x08][..], u8::MAX)?, 9);
+
+        assert_eq!(read_run_length(&mut &[0x81, 0x00][..], 0)?, 1);
+        assert_eq!(read_run_length(&mut &[0x81, 0x00][..], u8::MAX)?, 129);
+
+        assert!(matches!(
+            read_run_length(&mut &[][..], u8::MAX),
+            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof
+        ));
+
+        Ok(())
+    }
+}
