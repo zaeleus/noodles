@@ -11,7 +11,8 @@ use crate::{
 pub fn decode(mut src: &[u8], ctx: &Context<'_>) -> io::Result<Vec<u8>> {
     let mut context_src = &ctx.src[..];
 
-    let rle_alphabet = read_rle_alphabet(&mut context_src)?;
+    let mut rle_alphabet = [false; ALPHABET_SIZE];
+    read_rle_alphabet(&mut context_src, &mut rle_alphabet)?;
 
     let mut dst = vec![0; ctx.len];
     let mut buf = &mut dst[..];
@@ -56,9 +57,7 @@ pub fn decode(mut src: &[u8], ctx: &Context<'_>) -> io::Result<Vec<u8>> {
     Ok(dst)
 }
 
-fn read_rle_alphabet(src: &mut &[u8]) -> io::Result<[bool; ALPHABET_SIZE]> {
-    let mut alphabet = [false; ALPHABET_SIZE];
-
+fn read_rle_alphabet(src: &mut &[u8], dst: &mut [bool; ALPHABET_SIZE]) -> io::Result<()> {
     let symbol_count = {
         let n = read_u8(src).map(usize::from)?;
         if n == 0 { ALPHABET_SIZE } else { n }
@@ -66,8 +65,8 @@ fn read_rle_alphabet(src: &mut &[u8]) -> io::Result<[bool; ALPHABET_SIZE]> {
 
     for _ in 0..symbol_count {
         let sym = read_u8(src)?;
-        alphabet[usize::from(sym)] = true;
+        dst[usize::from(sym)] = true;
     }
 
-    Ok(alphabet)
+    Ok(())
 }
