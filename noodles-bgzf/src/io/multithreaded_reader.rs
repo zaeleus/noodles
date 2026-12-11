@@ -9,7 +9,7 @@ use std::{
     thread::{self, JoinHandle},
 };
 
-use crossbeam_channel::{Receiver, Sender};
+use crossbeam_channel::{Receiver, SendError, Sender};
 
 pub use self::builder::Builder;
 use super::{
@@ -29,7 +29,7 @@ const BATCH_BUF_SIZE: usize = 128 * 1024;
 enum State<R> {
     Paused(R),
     Running {
-        reader_handle: JoinHandle<R>,
+        reader_handle: JoinHandle<(R, Vec<Batch>)>,
         reorder_rx: ReorderReceiver<Batch>,
         recycle_tx: RecycleTx,
     },
@@ -66,6 +66,7 @@ pub struct MultithreadedReader<R> {
     pool: ThreadPool,
     state: State<R>,
     position: u64,
+    batches: Vec<Batch>,
     batch: Batch,
     block: Block,
 }
@@ -133,7 +134,7 @@ impl<R> MultithreadedReader<R> {
 
                 let err = self.batch.err.take().or(drain_err);
 
-                let inner = reader_handle.join().unwrap();
+                let (inner, _) = reader_handle.join().unwrap();
 
                 if let Some(e) = err { Err(e) } else { Ok(inner) }
             }
@@ -214,8 +215,10 @@ where
         let (done_tx, done_rx) = crossbeam_channel::bounded(batch_count);
         let (recycle_tx, recycle_rx) = crossbeam_channel::bounded(batch_count);
 
-        for _ in 0..batch_count {
-            recycle_tx.send(Batch::default()).unwrap();
+        self.batches.resize_with(batch_count, Batch::default);
+
+        for batch in self.batches.drain(..) {
+            recycle_tx.send(batch).unwrap();
         }
 
         let reader_handle = spawn_reader(inner, self.pool.clone(), done_tx, recycle_rx);
@@ -250,9 +253,12 @@ where
         drop(recycle_tx);
 
         // Discard read errors.
-        reorder_rx.drain().for_each(drop);
+        self.batches
+            .extend(reorder_rx.drain().filter_map(|result| result.ok()));
 
-        let inner = reader_handle.join().unwrap();
+        let (inner, batches) = reader_handle.join().unwrap();
+
+        self.batches.extend(batches);
 
         self.batch.len = 0;
         self.batch.i = 0;
@@ -296,7 +302,10 @@ where
 
             if let Some(batch) = reorder_rx.recv()? {
                 let prev_batch = mem::replace(&mut self.batch, batch);
-                recycle_tx.send(prev_batch).ok();
+
+                if let Err(SendError(batch)) = recycle_tx.send(prev_batch) {
+                    self.batches.push(batch);
+                }
             } else {
                 block_initialize(&mut self.block, 0, 0);
                 self.block.set_position(self.position);
@@ -411,7 +420,7 @@ fn spawn_reader<R>(
     pool: ThreadPool,
     done_tx: DoneTx,
     recycle_rx: RecycleRx,
-) -> JoinHandle<R>
+) -> JoinHandle<(R, Vec<Batch>)>
 where
     R: Read + Send + 'static,
 {
@@ -419,12 +428,17 @@ where
         let mut id = 0;
         let mut rest = Vec::with_capacity(MAX_FRAME_SIZE);
         let mut is_eof = false;
+        let mut batches = Vec::new();
 
         while let Ok(mut batch) = recycle_rx.recv() {
             match read_batch(&mut reader, &mut rest, &mut is_eof, &mut batch) {
                 Ok(true) => {}
-                Ok(false) => break,
+                Ok(false) => {
+                    batches.push(batch);
+                    break;
+                }
                 Err(e) => {
+                    batches.push(batch);
                     let _ = done_tx.send((id, Err(e)));
                     break;
                 }
@@ -445,7 +459,9 @@ where
             id += 1;
         }
 
-        reader
+        batches.extend(recycle_rx.try_iter());
+
+        (reader, batches)
     })
 }
 
