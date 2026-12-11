@@ -71,6 +71,7 @@ impl Builder {
             pool,
             state: State::Paused(reader),
             position: 0,
+            remainder_buf: Vec::new(),
             batches: Vec::new(),
             batch: Batch::default(),
             block: Block::default(),

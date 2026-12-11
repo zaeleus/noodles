@@ -29,7 +29,7 @@ const BATCH_BUF_SIZE: usize = 128 * 1024;
 enum State<R> {
     Paused(R),
     Running {
-        reader_handle: JoinHandle<(R, Vec<Batch>)>,
+        reader_handle: JoinHandle<(R, Vec<u8>, Vec<Batch>)>,
         reorder_rx: ReorderReceiver<Batch>,
         recycle_tx: RecycleTx,
     },
@@ -66,6 +66,7 @@ pub struct MultithreadedReader<R> {
     pool: ThreadPool,
     state: State<R>,
     position: u64,
+    remainder_buf: Vec<u8>,
     batches: Vec<Batch>,
     batch: Batch,
     block: Block,
@@ -134,7 +135,7 @@ impl<R> MultithreadedReader<R> {
 
                 let err = self.batch.err.take().or(drain_err);
 
-                let (inner, _) = reader_handle.join().unwrap();
+                let (inner, _, _) = reader_handle.join().unwrap();
 
                 if let Some(e) = err { Err(e) } else { Ok(inner) }
             }
@@ -221,7 +222,11 @@ where
             recycle_tx.send(batch).unwrap();
         }
 
-        let reader_handle = spawn_reader(inner, self.pool.clone(), done_tx, recycle_rx);
+        let mut remainder_buf = mem::take(&mut self.remainder_buf);
+        remainder_buf.clear();
+
+        let reader_handle =
+            spawn_reader(inner, self.pool.clone(), remainder_buf, done_tx, recycle_rx);
 
         self.batch.len = 0;
         self.batch.i = 0;
@@ -256,7 +261,9 @@ where
         self.batches
             .extend(reorder_rx.drain().filter_map(|result| result.ok()));
 
-        let (inner, batches) = reader_handle.join().unwrap();
+        let (inner, remainder_buf, batches) = reader_handle.join().unwrap();
+
+        self.remainder_buf = remainder_buf;
 
         self.batches.extend(batches);
 
@@ -418,20 +425,22 @@ where
 fn spawn_reader<R>(
     mut reader: R,
     pool: ThreadPool,
+    mut remainder_buf: Vec<u8>,
     done_tx: DoneTx,
     recycle_rx: RecycleRx,
-) -> JoinHandle<(R, Vec<Batch>)>
+) -> JoinHandle<(R, Vec<u8>, Vec<Batch>)>
 where
     R: Read + Send + 'static,
 {
     thread::spawn(move || {
         let mut id = 0;
-        let mut rest = Vec::with_capacity(MAX_FRAME_SIZE);
         let mut is_eof = false;
         let mut batches = Vec::new();
 
+        remainder_buf.reserve(MAX_FRAME_SIZE);
+
         while let Ok(mut batch) = recycle_rx.recv() {
-            match read_batch(&mut reader, &mut rest, &mut is_eof, &mut batch) {
+            match read_batch(&mut reader, &mut remainder_buf, &mut is_eof, &mut batch) {
                 Ok(true) => {}
                 Ok(false) => {
                     batches.push(batch);
@@ -461,13 +470,13 @@ where
 
         batches.extend(recycle_rx.try_iter());
 
-        (reader, batches)
+        (reader, remainder_buf, batches)
     })
 }
 
 fn read_batch<R>(
     reader: &mut R,
-    rest: &mut Vec<u8>,
+    remainder_buf: &mut Vec<u8>,
     is_eof: &mut bool,
     batch: &mut Batch,
 ) -> io::Result<bool>
@@ -477,11 +486,11 @@ where
     batch.frames.clear();
     batch.err = None;
 
-    let mut buf_len = rest.len();
+    let mut buf_len = remainder_buf.len();
 
     if buf_len > 0 {
-        batch.buf[..buf_len].copy_from_slice(rest);
-        rest.clear();
+        batch.buf[..buf_len].copy_from_slice(remainder_buf);
+        remainder_buf.clear();
     }
 
     let mut pos = 0;
@@ -547,7 +556,7 @@ where
     }
 
     if batch.err.is_none() {
-        rest.extend(remainder);
+        remainder_buf.extend(remainder);
     }
 
     Ok(true)
