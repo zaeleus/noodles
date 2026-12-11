@@ -151,4 +151,11 @@ impl vcf::variant::record::Samples for Samples<'_> {
                 .map(|sample| Box::new(sample) as Box<dyn vcf::variant::record::samples::Sample>),
         )
     }
+
+    fn write_text(&self, header: &vcf::Header, dst: &mut Vec<u8>) -> bool {
+        match self.series().collect::<io::Result<Vec<_>>>() {
+            Ok(series) => series::write_text(&series, self.sample_count, header, dst),
+            Err(_) => false,
+        }
+    }
 }

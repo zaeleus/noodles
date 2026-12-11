@@ -1,5 +1,6 @@
 //! BCF record samples series.
 
+mod text;
 pub mod value;
 
 use std::{borrow::Cow, io, mem, ops::Range, str};
@@ -14,6 +15,7 @@ use noodles_vcf::{
     },
 };
 
+pub(super) use self::text::write_text;
 use crate::record::{
     codec::value::{Float, Int8, Int16, Int32},
     value::{Type, array::Values, read_type, read_value},
