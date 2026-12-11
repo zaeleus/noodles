@@ -7,6 +7,7 @@ use std::{
 };
 
 use bstr::ByteSlice;
+use lexical_core::FormattedSize;
 
 use self::header::{CompressionMethod, read_header};
 use super::{TYPE_COUNT, Type};
@@ -370,13 +371,22 @@ where
         match token {
             Token::Char(c) => write_u8(writer, *c)?,
             Token::String(s) => writer.write_all(s)?,
-            Token::Digits(d) => write!(writer, "{d}")?,
+            Token::Digits(d) => write_digits(writer, *d)?,
             Token::PaddedDigits(d, l) => write!(writer, "{:0width$}", d, width = usize::from(*l))?,
             Token::Nop => {}
         }
     }
 
     Ok(())
+}
+
+fn write_digits<W>(writer: &mut W, n: u32) -> io::Result<()>
+where
+    W: Write,
+{
+    let mut buf = [0; u32::FORMATTED_SIZE_DECIMAL];
+    let s = lexical_core::write(n, &mut buf);
+    writer.write_all(s)
 }
 
 fn split_off<'a>(src: &mut &'a [u8], len: usize) -> io::Result<&'a [u8]> {
@@ -527,6 +537,31 @@ I17_08765:2:124:45613:16161#9\0\
         assert!(matches!(
             write_names(&mut dst, &tokens),
             Err(e) if e.kind() == io::ErrorKind::InvalidData
+        ));
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_write_digits() -> io::Result<()> {
+        fn t(buf: &mut Vec<u8>, n: u32, expected: &[u8]) -> io::Result<()> {
+            buf.clear();
+            write_digits(buf, n)?;
+            assert_eq!(buf, expected);
+            Ok(())
+        }
+
+        let mut buf = Vec::new();
+
+        t(&mut buf, 0, b"0")?;
+        t(&mut buf, 8, b"8")?;
+        t(&mut buf, 13, b"13")?;
+        t(&mut buf, u32::MAX, b"4294967295")?;
+
+        let mut dst = [0; 1];
+        assert!(matches!(
+            write_digits(&mut &mut dst[..], 13),
+            Err(e) if e.kind() == io::ErrorKind::WriteZero
         ));
 
         Ok(())
