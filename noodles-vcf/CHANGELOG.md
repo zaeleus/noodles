@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+  * vcf/io/writer/record/info: Write already-encoded fields as they are.
+
+    Fields that are already VCF text, i.e., those of a parsed `Record`, are now
+    written directly rather than decoded into values and formatted again.
+    Their keys are still validated.
+
+    This is an observable change: a float is no longer normalized, so
+    `AF=6.146e-03` is written back as it was read rather than as
+    `AF=0.006146`. Records built programmatically are unaffected.
+
 ## 0.98.0 - 2026-12-03
 
 ### Changed

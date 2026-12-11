@@ -6,7 +6,10 @@ use std::{
     io::{self, Write},
 };
 
-use self::{key::write_key, value::write_value};
+use self::{
+    key::{validate_key, write_key},
+    value::write_value,
+};
 use crate::{io::writer::record::MISSING, variant::record::info::field::Value};
 
 /// An error returned when an info field fails to write.
@@ -38,6 +41,10 @@ impl fmt::Display for WriteError {
             Self::InvalidValue(_) => write!(f, "invalid value"),
         }
     }
+}
+
+pub(super) fn validate_field_key(key: &str) -> Result<(), WriteError> {
+    validate_key(key).map_err(WriteError::InvalidKey)
 }
 
 pub(super) fn write_field<W>(
