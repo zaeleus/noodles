@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+  * vcf/io/writer/record/samples: Write already-encoded samples without
+    decoding them.
+
+    The samples of a parsed `Record` are already VCF text. Their keys are
+    still validated and their count checked against the header, but their
+    values are now written directly rather than decoded into values and
+    formatted again. Output is unchanged.
+
 ## 0.98.0 - 2026-12-03
 
 ### Changed
