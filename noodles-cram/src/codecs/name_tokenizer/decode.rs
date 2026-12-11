@@ -66,7 +66,11 @@ impl<'a> TokenReader<'a> {
         })
     }
 
-    fn read_token(&mut self, prev_token: Option<Token<'a>>) -> io::Result<Option<Token<'a>>> {
+    fn read_token(
+        &mut self,
+        prev_tokens: Option<&[Token<'a>]>,
+        t: usize,
+    ) -> io::Result<Option<Token<'a>>> {
         match self.read_type()? {
             Type::Char => read_char(&mut self.0[usize::from(Type::Char)]).map(Some),
             Type::String => read_string(&mut self.0[usize::from(Type::String)]).map(Some),
@@ -76,19 +80,27 @@ impl<'a> TokenReader<'a> {
                 let width = read_u8(&mut self.0[usize::from(Type::DZLen)])?;
                 Ok(Some(Token::PaddedDigits(n, width)))
             }
-            Type::Delta => read_delta(&mut self.0[usize::from(Type::Delta)], prev_token).map(Some),
+            Type::Delta => {
+                let prev_token = prev_tokens.and_then(|ts| ts.get(t).copied());
+                read_delta(&mut self.0[usize::from(Type::Delta)], prev_token).map(Some)
+            }
             Type::Delta0 => {
+                let prev_token = prev_tokens.and_then(|ts| ts.get(t).copied());
                 read_delta0(&mut self.0[usize::from(Type::Delta0)], prev_token).map(Some)
             }
-            Type::Match => prev_token
-                .filter(|&token| token != Token::Nop)
-                .ok_or_else(|| {
-                    io::Error::new(
-                        io::ErrorKind::InvalidData,
-                        format!("invalid match: invalid previous token: {prev_token:?}"),
-                    )
-                })
-                .map(Some),
+            Type::Match => {
+                let prev_token = prev_tokens.and_then(|ts| ts.get(t).copied());
+
+                prev_token
+                    .filter(|&token| token != Token::Nop)
+                    .ok_or_else(|| {
+                        io::Error::new(
+                            io::ErrorKind::InvalidData,
+                            format!("invalid match: invalid previous token: {prev_token:?}"),
+                        )
+                    })
+                    .map(Some)
+            }
             Type::Nop => Ok(Some(Token::Nop)),
             Type::End => Ok(None),
             ty => Err(invalid_type(ty)),
@@ -324,9 +336,7 @@ fn read_tokens<'a>(
         let mut ts = Vec::with_capacity(token_readers.len());
 
         for (t, reader) in token_readers.iter_mut().enumerate() {
-            let prev_token = prev_tokens.and_then(|ts| ts.get(t).copied());
-
-            if let Some(token) = reader.read_token(prev_token)? {
+            if let Some(token) = reader.read_token(prev_tokens.map(|ts| ts.as_slice()), t)? {
                 ts.push(token);
             } else {
                 return Ok(ts);
