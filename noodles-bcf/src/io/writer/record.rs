@@ -1,41 +1,44 @@
-use std::io::{self, Write};
+use std::io;
 
 use noodles_vcf::{self as vcf, header::StringMaps, variant::Record};
 
 use super::num::write_u32_le;
 
-pub fn write_record<W, R>(
-    writer: &mut W,
+/// Appends a record to `dst`.
+pub fn write_record<R>(
+    dst: &mut Vec<u8>,
     header: &vcf::Header,
     string_maps: &StringMaps,
     record: &R,
 ) -> io::Result<()>
 where
-    W: Write,
     R: Record + ?Sized,
 {
     use crate::record::codec::encoder::{samples::write_samples, site::write_site};
 
-    let mut site_buf = Vec::new();
-    write_site(&mut site_buf, header, string_maps, record)?;
+    // l_shared and l_indiv are set once the site and samples are written.
+    let lengths_start = dst.len();
+    dst.extend_from_slice(&[0; 8]);
 
-    let l_shared = u32::try_from(site_buf.len())
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+    let site_start = dst.len();
+    write_site(dst, header, string_maps, record)?;
+    let samples_start = dst.len();
 
-    let mut samples_buf = Vec::new();
     let samples = record.samples()?;
 
     if !samples.is_empty() {
-        write_samples(&mut samples_buf, header, string_maps, samples)?;
+        write_samples(dst, header, string_maps, samples)?;
     };
 
-    let l_indiv = u32::try_from(samples_buf.len())
+    let l_shared = u32::try_from(samples_start - site_start)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
 
-    write_u32_le(writer, l_shared)?;
-    write_u32_le(writer, l_indiv)?;
-    writer.write_all(&site_buf)?;
-    writer.write_all(&samples_buf)?;
+    let l_indiv = u32::try_from(dst.len() - samples_start)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+
+    let mut lengths = &mut dst[lengths_start..site_start];
+    write_u32_le(&mut lengths, l_shared)?;
+    write_u32_le(&mut lengths, l_indiv)?;
 
     Ok(())
 }
