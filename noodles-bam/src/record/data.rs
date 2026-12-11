@@ -56,7 +56,13 @@ impl<'r> Data<'r> {
             if src.is_empty() {
                 None
             } else {
-                Some(decode_field(&mut src))
+                match decode_field(&mut src) {
+                    Ok(field) => Some(Ok(field)),
+                    Err(e) => {
+                        src = &[];
+                        Some(Err(e))
+                    }
+                }
             }
         })
     }
@@ -172,13 +178,42 @@ mod tests {
         assert!(data.iter().next().is_none());
 
         let data = Data::new(&[b'N', b'H', b'C', 0x01]);
-        let actual: Vec<_> = data.iter().collect::<io::Result<_>>()?;
+        let mut iter = data.iter();
+        assert!(matches!(
+            iter.next(),
+            Some(Ok((Tag::ALIGNMENT_HIT_COUNT, Value::UInt8(1))))
+        ));
+        assert!(iter.next().is_none());
 
-        assert_eq!(actual.len(), 1);
+        let data = Data::new(&[
+            b'N', b'H', b'C', 0x01, // NH:C:1
+            b'C', b'O', b'Z', b'n', b'd', b'l', b's', 0x00, // CO:Z:ndls
+        ]);
+        let mut iter = data.iter();
+        assert!(matches!(
+            iter.next(),
+            Some(Ok((Tag::ALIGNMENT_HIT_COUNT, Value::UInt8(1))))
+        ));
+        assert!(matches!(
+            iter.next(),
+            Some(Ok((Tag::COMMENT, Value::String(s)))) if s == b"ndls"
+        ));
+        assert!(iter.next().is_none());
 
-        let (actual_tag, actual_value) = &actual[0];
-        assert_eq!(actual_tag, &Tag::ALIGNMENT_HIT_COUNT);
-        assert!(matches!(actual_value, Value::UInt8(1)));
+        let data = Data::new(&[
+            b'N', b'H', b'C', 0x01, // NH:C:1
+            b'Z', b'Z', b'!', 0x00, // ZZ:!:0
+        ]);
+        let mut iter = data.iter();
+        assert!(matches!(
+            iter.next(),
+            Some(Ok((Tag::ALIGNMENT_HIT_COUNT, Value::UInt8(1))))
+        ));
+        assert!(matches!(
+            iter.next(),
+            Some(Err(e)) if e.kind() == io::ErrorKind::InvalidData
+        ));
+        assert!(iter.next().is_none());
 
         Ok(())
     }

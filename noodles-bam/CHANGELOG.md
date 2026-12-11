@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+  * bam/record/data: Stop iterating over fields on error ([#515]).
+
+[#515]: https://github.com/zaeleus/noodles/issues/515
+
 ## 0.100.0 - 2026-12-03
 
 ### Fixed
