@@ -28,6 +28,7 @@ pin_project! {
         #[pin]
         reader: &'r mut bgzf::r#async::io::Reader<R>,
         chunks: vec::IntoIter<Chunk>,
+        chunks_are_disjoint_and_sorted: bool,
         state: State,
     }
 }
@@ -38,10 +39,24 @@ where
 {
     /// Creates an async query reader.
     pub fn new(reader: &'r mut bgzf::r#async::io::Reader<R>, chunks: Vec<Chunk>) -> Self {
+        let chunks_are_disjoint_and_sorted = chunks.windows(2).all(|w| w[0].end() <= w[1].start());
+
         Self {
             reader,
             chunks: chunks.into_iter(),
+            chunks_are_disjoint_and_sorted,
             state: State::Seek,
+        }
+    }
+
+    /// Skips data that cannot match because records start past the query interval.
+    ///
+    /// See [`crate::io::Query::skip_past_interval`].
+    pub fn skip_past_interval(&mut self) {
+        if self.chunks_are_disjoint_and_sorted {
+            self.state = State::Done;
+        } else if matches!(self.state, State::Read(_)) {
+            self.state = State::Seek;
         }
     }
 }

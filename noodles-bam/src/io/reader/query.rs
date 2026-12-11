@@ -140,11 +140,34 @@ where
         match reader.read_record(record)? {
             0 => return Ok(0),
             n => {
-                if intersects(record, reference_sequence_id, interval)? {
+                if is_past(record, reference_sequence_id, interval)? {
+                    reader.get_mut().skip_past_interval();
+                } else if intersects(record, reference_sequence_id, interval)? {
                     return Ok(n);
                 }
             }
         }
+    }
+}
+
+/// Returns whether a record starts past the end of the query interval, i.e., it is on a later
+/// reference sequence, unplaced, or on the same one but starting after the interval end.
+pub(crate) fn is_past(
+    record: &Record,
+    reference_sequence_id: usize,
+    interval: Interval,
+) -> io::Result<bool> {
+    let Some(id) = record.reference_sequence_id().transpose()? else {
+        return Ok(true);
+    };
+
+    if id != reference_sequence_id {
+        return Ok(id > reference_sequence_id);
+    }
+
+    match (record.alignment_start().transpose()?, interval.end()) {
+        (Some(start), Some(end)) => Ok(start > end),
+        _ => Ok(false),
     }
 }
 
@@ -269,6 +292,103 @@ mod tests {
         let expected = [records[1].clone()];
 
         assert_eq!(actual, expected);
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_read_record_matches_a_filtered_scan() -> Result<(), Box<dyn std::error::Error>> {
+        const LEN: usize = 1 << 16;
+
+        let header = sam::Header::builder()
+            .add_reference_sequence(
+                "sq0",
+                Map::<ReferenceSequence>::new(const { NonZero::new(LEN).unwrap() }),
+            )
+            .add_reference_sequence(
+                "sq1",
+                Map::<ReferenceSequence>::new(const { NonZero::new(LEN).unwrap() }),
+            )
+            .build();
+
+        // Sorted records with spans from 1 to 4,000 bases, so some start well before the regions
+        // they intersect, then placed unmapped records and unplaced records at the end.
+        let mut records = Vec::new();
+        let mut state: u32 = 1;
+
+        for reference_sequence_id in 0..2 {
+            let mut start = 1;
+
+            while start < LEN - 4096 {
+                state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+                let span = 1 + (state >> 16) as usize % 4000;
+
+                let builder = RecordBuf::builder()
+                    .set_reference_sequence_id(reference_sequence_id)
+                    .set_alignment_start(Position::try_from(start)?);
+
+                let record = if state % 31 == 0 {
+                    builder.set_flags(Flags::UNMAPPED).build()
+                } else {
+                    builder
+                        .set_flags(Flags::default())
+                        .set_cigar([Op::new(Kind::Match, span)].into_iter().collect())
+                        .build()
+                };
+
+                records.push(record);
+                start += (state >> 20) as usize % 64;
+            }
+        }
+
+        for _ in 0..8 {
+            records.push(RecordBuf::builder().set_flags(Flags::UNMAPPED).build());
+        }
+
+        let src = write(&header, &records)?;
+        let index = index(&src)?;
+
+        let mut reader = crate::io::Reader::new(Cursor::new(src.clone()));
+        reader.read_header()?;
+        let all: Vec<_> = reader.records().collect::<Result<_, _>>()?;
+
+        let mut reader = crate::io::Reader::new(Cursor::new(src));
+
+        for raw_region in [
+            "sq0",
+            "sq0:1-1",
+            "sq0:1-1000",
+            "sq0:20000-20000",
+            "sq0:30000-50000",
+            "sq0:60000-65536",
+            "sq1",
+            "sq1:1-16384",
+            "sq1:16384-16385",
+            "sq1:40000-40999",
+        ] {
+            let region = raw_region.parse()?;
+            let reference_sequence_id =
+                crate::io::reader::resolve_region(header.reference_sequences(), &region)?;
+
+            let mut query = reader.query(&header, &index, &region)?;
+            let mut record = Record::default();
+            let mut actual = Vec::new();
+
+            while query.read_record(&mut record)? != 0 {
+                actual.push(record.clone());
+            }
+
+            let mut expected = Vec::new();
+
+            for record in &all {
+                if intersects(record, reference_sequence_id, region.interval())? {
+                    expected.push(record.clone());
+                }
+            }
+
+            assert!(!expected.is_empty(), "{raw_region}");
+            assert_eq!(actual, expected, "{raw_region}");
+        }
 
         Ok(())
     }
