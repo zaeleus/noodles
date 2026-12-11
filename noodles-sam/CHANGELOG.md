@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+  * sam/record/data: Stop iterating over fields on error ([#515]).
+
+[#515]: https://github.com/zaeleus/noodles/issues/515
+
 ## 0.95.0 - 2026-12-03
 
 ### Fixed

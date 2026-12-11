@@ -47,7 +47,13 @@ impl<'r> Data<'r> {
             if src.is_empty() {
                 None
             } else {
-                Some(parse_field(&mut src))
+                match parse_field(&mut src) {
+                    Ok(field) => Some(Ok(field)),
+                    Err(e) => {
+                        src = &[];
+                        Some(Err(e))
+                    }
+                }
             }
         })
     }
@@ -131,13 +137,36 @@ mod tests {
         assert!(data.iter().next().is_none());
 
         let data = Data::new(b"NH:i:1");
-        let actual: Vec<_> = data.iter().collect::<io::Result<_>>()?;
+        let mut iter = data.iter();
+        assert!(matches!(
+            iter.next(),
+            Some(Ok((Tag::ALIGNMENT_HIT_COUNT, Value::Int32(1))))
+        ));
+        assert!(iter.next().is_none());
 
-        assert_eq!(actual.len(), 1);
+        let data = Data::new(b"NH:i:1\tCO:Z:ndls");
+        let mut iter = data.iter();
+        assert!(matches!(
+            iter.next(),
+            Some(Ok((Tag::ALIGNMENT_HIT_COUNT, Value::Int32(1))))
+        ));
+        assert!(matches!(
+            iter.next(),
+            Some(Ok((Tag::COMMENT, Value::String(s)))) if s == b"ndls"
+        ));
+        assert!(iter.next().is_none());
 
-        let (actual_tag, actual_value) = &actual[0];
-        assert_eq!(actual_tag, &Tag::ALIGNMENT_HIT_COUNT);
-        assert!(matches!(actual_value, Value::Int32(1)));
+        let data = Data::new(b"NH:i:1\tZZ:!:0");
+        let mut iter = data.iter();
+        assert!(matches!(
+            iter.next(),
+            Some(Ok((Tag::ALIGNMENT_HIT_COUNT, Value::Int32(1))))
+        ));
+        assert!(matches!(
+            iter.next(),
+            Some(Err(e)) if e.kind() == io::ErrorKind::InvalidData
+        ));
+        assert!(iter.next().is_none());
 
         Ok(())
     }
