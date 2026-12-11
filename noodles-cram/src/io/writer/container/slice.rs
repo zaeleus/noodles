@@ -299,7 +299,11 @@ fn write_records(
         external_data_writers.insert(block_content_id, Vec::new());
     }
 
-    for block_content_id in compression_header.tag_encodings.keys() {
+    // Sorted, so the block order does not depend on the `HashMap` hasher seed.
+    let mut tag_block_content_ids: Vec<_> = compression_header.tag_encodings.keys().collect();
+    tag_block_content_ids.sort_unstable();
+
+    for block_content_id in tag_block_content_ids {
         external_data_writers.insert(*block_content_id, Vec::new());
     }
 
