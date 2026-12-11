@@ -104,7 +104,8 @@ fn read_selector_table(src: &mut &[u8]) -> io::Result<Vec<u8>> {
 
 pub fn read_array(src: &mut &[u8], n: usize) -> io::Result<Vec<u8>> {
     let (mut j, mut z) = (0, 0);
-    let mut last = 0;
+    // No run precedes the first, so a first run of 0 is not a repeat.
+    let mut last = None;
 
     let mut runs = vec![0; n];
 
@@ -115,7 +116,7 @@ pub fn read_array(src: &mut &[u8], n: usize) -> io::Result<Vec<u8>> {
         j += 1;
         z += usize::from(run);
 
-        if run == last {
+        if last == Some(run) {
             let copy = read_u8(src)?;
 
             for _ in 0..copy {
@@ -126,7 +127,7 @@ pub fn read_array(src: &mut &[u8], n: usize) -> io::Result<Vec<u8>> {
             z += usize::from(run) * usize::from(copy);
         }
 
-        last = run;
+        last = Some(run);
     }
 
     let mut a = vec![0; n];
