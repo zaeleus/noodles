@@ -5,13 +5,10 @@ use std::{
 
 use noodles_vcf::variant::record::info::field::{self, value::array::Values};
 
-use crate::{
-    io::writer::num::{write_i8, write_i16_le, write_i32_le},
-    record::codec::{
-        Value,
-        encoder::value::{self, write_type},
-        value::{Array, Float, Int8, Int16, Int32, Type},
-    },
+use crate::record::codec::{
+    Value,
+    encoder::value::{self, write_type},
+    value::{Float, Int8, Int16, Int32, Type},
 };
 
 const MISSING_VALUE: char = '.';
@@ -125,10 +122,56 @@ fn write_integer_array_value<W>(
 where
     W: Write,
 {
-    let mut vs = Vec::with_capacity(values.len());
+    write_integer_array_items(writer, values.iter(), &mut Vec::new())
+}
+
+/// Scratch for the raw INFO array writers, kept across fields.
+#[derive(Default)]
+pub(crate) struct ArrayBufs {
+    pub(super) integers: Vec<Option<i32>>,
+    pub(super) floats: Vec<f32>,
+}
+
+/// Splits a raw array as `<&str as Values<_>>::iter` does: `.` is missing, an empty item an error.
+fn raw_items<T>(src: &str) -> impl Iterator<Item = io::Result<Option<T>>> + '_
+where
+    T: std::str::FromStr,
+    T::Err: Into<Box<dyn std::error::Error + Send + Sync>>,
+{
+    src.split(DELIMITER).map(|s| match s {
+        "." => Ok(None),
+        "" => Err(io::Error::new(io::ErrorKind::InvalidData, "empty value")),
+        _ => s
+            .parse()
+            .map(Some)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e)),
+    })
+}
+
+pub(super) fn write_raw_integer_array_value<W>(
+    writer: &mut W,
+    src: &str,
+    vs: &mut Vec<Option<i32>>,
+) -> io::Result<()>
+where
+    W: Write,
+{
+    write_integer_array_items(writer, raw_items(src), vs)
+}
+
+fn write_integer_array_items<W, I>(
+    writer: &mut W,
+    values: I,
+    vs: &mut Vec<Option<i32>>,
+) -> io::Result<()>
+where
+    W: Write,
+    I: Iterator<Item = io::Result<Option<i32>>>,
+{
+    vs.clear();
     let (mut min, mut max) = (i32::MAX, i32::MIN);
 
-    for result in values.iter() {
+    for result in values {
         let value = result?;
 
         if let Some(n) = value {
@@ -154,11 +197,11 @@ where
     }
 
     if min >= i32::from(Int8::MIN_VALUE) && max <= i32::from(Int8::MAX_VALUE) {
-        write_int8_array_value(writer, &vs)
+        write_int8_array_value(writer, vs)
     } else if min >= i32::from(Int16::MIN_VALUE) && max <= i32::from(Int16::MAX_VALUE) {
-        write_int16_array_value(writer, &vs)
+        write_int16_array_value(writer, vs)
     } else {
-        write_int32_array_value(writer, &vs)
+        write_int32_array_value(writer, vs)
     }
 }
 
@@ -168,16 +211,10 @@ where
 {
     write_type(writer, Some(Type::Int8(values.len())))?;
 
-    for &value in values {
-        let n = match value {
-            Some(n) => n as i8,
-            None => i8::from(Int8::Missing),
-        };
-
-        write_i8(writer, n)?;
-    }
-
-    Ok(())
+    write_le_values(writer, values, |value| match value {
+        Some(n) => (n as i8).to_le_bytes(),
+        None => i8::from(Int8::Missing).to_le_bytes(),
+    })
 }
 
 fn write_int16_array_value<W>(writer: &mut W, values: &[Option<i32>]) -> io::Result<()>
@@ -186,16 +223,10 @@ where
 {
     write_type(writer, Some(Type::Int16(values.len())))?;
 
-    for &value in values {
-        let n = match value {
-            Some(n) => n as i16,
-            None => i16::from(Int16::Missing),
-        };
-
-        write_i16_le(writer, n)?;
-    }
-
-    Ok(())
+    write_le_values(writer, values, |value| match value {
+        Some(n) => (n as i16).to_le_bytes(),
+        None => i16::from(Int16::Missing).to_le_bytes(),
+    })
 }
 
 fn write_int32_array_value<W>(writer: &mut W, values: &[Option<i32>]) -> io::Result<()>
@@ -204,13 +235,33 @@ where
 {
     write_type(writer, Some(Type::Int32(values.len())))?;
 
-    for &value in values {
-        let n = match value {
-            Some(n) => n,
-            None => i32::from(Int32::Missing),
-        };
+    write_le_values(writer, values, |value| match value {
+        Some(n) => n.to_le_bytes(),
+        None => i32::from(Int32::Missing).to_le_bytes(),
+    })
+}
 
-        write_i32_le(writer, n)?;
+/// Writes each value's `N` little-endian bytes, filling a stack buffer and writing it once per
+/// chunk instead of once per value.
+fn write_le_values<W, T, const N: usize>(
+    writer: &mut W,
+    values: &[T],
+    encode: impl Fn(T) -> [u8; N],
+) -> io::Result<()>
+where
+    W: Write,
+    T: Copy,
+{
+    let mut buf = [0; 64];
+
+    for chunk in values.chunks(buf.len() / N) {
+        let (cells, _) = buf.as_chunks_mut::<N>();
+
+        for (cell, &v) in cells.iter_mut().zip(chunk) {
+            *cell = encode(v);
+        }
+
+        writer.write_all(&buf[..chunk.len() * N])?;
     }
 
     Ok(())
@@ -223,28 +274,53 @@ fn write_float_array_value<W>(
 where
     W: Write,
 {
-    if values.len() == 0 {
+    write_float_array_items(writer, values.iter(), &mut Vec::new())
+}
+
+pub(super) fn write_raw_float_array_value<W>(
+    writer: &mut W,
+    src: &str,
+    vs: &mut Vec<f32>,
+) -> io::Result<()>
+where
+    W: Write,
+{
+    write_float_array_items(writer, raw_items(src), vs)
+}
+
+fn write_float_array_items<W, I>(writer: &mut W, values: I, vs: &mut Vec<f32>) -> io::Result<()>
+where
+    W: Write,
+    I: Iterator<Item = io::Result<Option<f32>>>,
+{
+    vs.clear();
+
+    for result in values {
+        let n = match result? {
+            Some(n) => match Float::from(n) {
+                Float::Value(n) => n,
+                _ => {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        format!("invalid info field float array value: {n}"),
+                    ));
+                }
+            },
+            None => f32::from(Float::Missing),
+        };
+
+        vs.push(n);
+    }
+
+    if vs.is_empty() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "info field float array cannot be empty",
         ));
     }
 
-    let vs: Vec<_> = values
-        .iter()
-        .map(|result| match result? {
-            Some(n) => match Float::from(n) {
-                Float::Value(n) => Ok(n),
-                _ => Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    format!("invalid info field float array value: {n}"),
-                )),
-            },
-            None => Ok(f32::from(Float::Missing)),
-        })
-        .collect::<io::Result<_>>()?;
-
-    value::write_value(writer, Some(Value::Array(Array::Float(Box::new(vs)))))
+    write_type(writer, Some(Type::Float(vs.len())))?;
+    write_le_values(writer, vs, f32::to_le_bytes)
 }
 
 fn write_character_array_value<W>(

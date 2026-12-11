@@ -5,7 +5,7 @@ use std::{
     io::{self, Write},
 };
 
-use self::field::write_field;
+use self::field::{validate_field_key, write_field};
 use super::MISSING;
 use crate::{Header, variant::record::Info};
 
@@ -42,6 +42,22 @@ where
     I: Info,
 {
     const DELIMITER: &[u8] = b";";
+
+    // The fields of a parsed record are already the output. An empty set of fields is still
+    // written as missing rather than as nothing.
+    if let Some(src) = info.as_text() {
+        if src.is_empty() {
+            return writer.write_all(MISSING).map_err(WriteError::Io);
+        }
+
+        // Only the keys are checked: the values stay as they are, undecoded.
+        for field in src.split(';') {
+            let key = field.split_once('=').map_or(field, |(key, _)| key);
+            validate_field_key(key).map_err(WriteError::InvalidField)?;
+        }
+
+        return writer.write_all(src.as_bytes()).map_err(WriteError::Io);
+    }
 
     if info.is_empty() {
         writer.write_all(MISSING).map_err(WriteError::Io)?;
@@ -108,6 +124,30 @@ mod tests {
         .collect();
 
         t(&mut buf, &header, &info, b"NS=2;DB")?;
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_write_info_with_record_info() -> Result<(), Box<dyn std::error::Error>> {
+        let header = Header::default();
+        let mut buf = Vec::new();
+
+        let record = crate::Record::try_from(&b"sq0\t1\t.\tA\t.\t.\t.\t."[..])?;
+        write_info(&mut buf, &header, record.info())?;
+        assert_eq!(buf, b".");
+
+        let record = crate::Record::try_from(&b"sq0\t1\t.\tA\t.\t.\t.\tNS=2;DB"[..])?;
+        buf.clear();
+        write_info(&mut buf, &header, record.info())?;
+        assert_eq!(buf, b"NS=2;DB");
+
+        let record = crate::Record::try_from(&b"sq0\t1\t.\tA\t.\t.\t.\tNS=2;0DB"[..])?;
+        buf.clear();
+        assert!(matches!(
+            write_info(&mut buf, &header, record.info()),
+            Err(WriteError::InvalidField(_))
+        ));
 
         Ok(())
     }

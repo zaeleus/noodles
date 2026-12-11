@@ -7,6 +7,7 @@ use std::io;
 pub use self::genotype::Genotype;
 use crate::{
     Header,
+    header::record::value::map::format::{Number, Type},
     io::reader::record_buf::value::percent_decode,
     variant::record::samples::{
         keys::key,
@@ -19,8 +20,32 @@ pub(crate) fn parse_value<'a>(
     header: &Header,
     key: &str,
 ) -> io::Result<Option<Value<'a>>> {
-    use crate::header::record::value::map::format::{Number, Type, definition::definition};
+    parse_value_as(src, key, || value_type(header, key))
+}
 
+/// Returns the (Number, Type) of a format key: the header's definition, else the reserved one.
+pub(crate) fn value_type(header: &Header, key: &str) -> (Number, Type) {
+    use crate::header::record::value::map::format::definition::definition;
+
+    header
+        .formats()
+        .get(key)
+        .map(|format| (format.number(), format.ty()))
+        .or_else(|| definition(header.file_format(), key).map(|(n, t, _)| (n, t)))
+        .unwrap_or_default()
+}
+
+/// Parses a sample value whose (Number, Type) `ty` gives, looked up only when needed.
+///
+/// `.` is a missing value (`Ok(None)`); a `GT` key is always parsed as a genotype.
+///
+/// This is not part of the public API. It is used by noodles-bcf to encode samples from their VCF
+/// text.
+#[doc(hidden)]
+pub fn parse_value_as<'a, F>(src: &'a str, key: &str, ty: F) -> io::Result<Option<Value<'a>>>
+where
+    F: FnOnce() -> (Number, Type),
+{
     const MISSING: &str = ".";
 
     if src.is_empty() {
@@ -31,12 +56,7 @@ pub(crate) fn parse_value<'a>(
         return Ok(Some(parse_genotype_value(src)));
     }
 
-    let (number, ty) = header
-        .formats()
-        .get(key)
-        .map(|format| (format.number(), format.ty()))
-        .or_else(|| definition(header.file_format(), key).map(|(n, t, _)| (n, t)))
-        .unwrap_or_default();
+    let (number, ty) = ty();
 
     let value = match (number, ty) {
         (Number::Count(0), _) => {
