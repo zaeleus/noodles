@@ -271,7 +271,8 @@ impl Data {
         self.get_index_of(tag).map(|i| self.0.swap_remove(i))
     }
 
-    pub(super) fn as_mut_vec(&mut self) -> &mut Vec<(Tag, Value)> {
+    #[doc(hidden)]
+    pub fn as_mut_vec(&mut self) -> &mut Vec<(Tag, Value)> {
         &mut self.0
     }
 }

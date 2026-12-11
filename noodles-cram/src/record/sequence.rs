@@ -34,7 +34,7 @@ impl<'r, 'c: 'r> Sequence<'r, 'c> {
         }
     }
 
-    fn clone_into_vec(&self, dst: &mut Vec<u8>) {
+    pub(super) fn clone_into_vec(&self, dst: &mut Vec<u8>) {
         dst.clear();
         dst.reserve(self.read_length);
 

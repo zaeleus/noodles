@@ -25,7 +25,7 @@ impl<'r, 'c: 'r> Cigar<'r, 'c> {
         }
     }
 
-    fn clone_into_vec(&self, dst: &mut Vec<Op>) {
+    pub(super) fn clone_into_vec(&self, dst: &mut Vec<Op>) {
         dst.clear();
 
         if self.is_unmapped {
