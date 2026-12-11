@@ -1,10 +1,6 @@
 mod header;
 
-use std::{
-    array,
-    io::{self, Write},
-    num::NonZero,
-};
+use std::{array, io, num::NonZero};
 
 use bstr::ByteSlice;
 use lexical_core::FormattedSize;
@@ -13,10 +9,7 @@ use self::header::{CompressionMethod, read_header};
 use super::{TYPE_COUNT, Type};
 use crate::{
     codecs::{aac, rans_nx16},
-    io::{
-        reader::num::{read_u8, read_u32_le, read_uint7_as},
-        writer::num::write_u8,
-    },
+    io::reader::num::{read_u8, read_u32_le, read_uint7_as},
 };
 
 // § 5 "Name tokenisation codec" (2025-04-07): "A maximum of 128 tokens are permitted within any
@@ -363,16 +356,13 @@ fn write_names(mut dst: &mut [u8], tokens: &[Vec<Token>]) -> io::Result<()> {
     }
 }
 
-fn write_name<W>(writer: &mut W, tokens: &[Token]) -> io::Result<()>
-where
-    W: Write,
-{
+fn write_name(dst: &mut &mut [u8], tokens: &[Token]) -> io::Result<()> {
     for token in tokens {
         match token {
-            Token::Char(c) => write_u8(writer, *c)?,
-            Token::String(s) => writer.write_all(s)?,
-            Token::Digits(d) => write_digits(writer, *d)?,
-            Token::PaddedDigits(d, l) => write_padded_digits(writer, *d, *l)?,
+            Token::Char(c) => write_u8(dst, *c)?,
+            Token::String(s) => write_string(dst, s)?,
+            Token::Digits(d) => write_digits(dst, *d)?,
+            Token::PaddedDigits(d, l) => write_padded_digits(dst, *d, *l)?,
             Token::Nop => {}
         }
     }
@@ -380,31 +370,48 @@ where
     Ok(())
 }
 
-fn write_digits<W>(writer: &mut W, n: u32) -> io::Result<()>
-where
-    W: Write,
-{
-    let mut buf = [0; u32::FORMATTED_SIZE_DECIMAL];
-    let s = lexical_core::write(n, &mut buf);
-    writer.write_all(s)
+fn write_u8(dst: &mut &mut [u8], n: u8) -> io::Result<()> {
+    let d = dst.split_off_first_mut().ok_or_else(write_zero)?;
+    *d = n;
+    Ok(())
 }
 
-fn write_padded_digits<W>(writer: &mut W, n: u32, width: u8) -> io::Result<()>
-where
-    W: Write,
-{
-    const ZEROES: [u8; u8::MAX as usize] = [b'0'; u8::MAX as usize];
+fn write_string(dst: &mut &mut [u8], src: &[u8]) -> io::Result<()> {
+    let buf = dst.split_off_mut(..src.len()).ok_or_else(write_zero)?;
+    buf.copy_from_slice(src);
+    Ok(())
+}
+
+fn write_digits(dst: &mut &mut [u8], n: u32) -> io::Result<()> {
+    if dst.len() >= u32::FORMATTED_SIZE_DECIMAL {
+        let len = lexical_core::write(n, dst).len();
+        dst.split_off_mut(..len).unwrap();
+        Ok(())
+    } else {
+        let mut buf = [0; u32::FORMATTED_SIZE_DECIMAL];
+        let s = lexical_core::write(n, &mut buf);
+        write_string(dst, s)
+    }
+}
+
+fn write_padded_digits(dst: &mut &mut [u8], n: u32, width: u8) -> io::Result<()> {
+    const ZERO: u8 = b'0';
 
     let mut buf = [0; u32::FORMATTED_SIZE_DECIMAL];
     let s = lexical_core::write(n, &mut buf);
 
-    let pad = usize::from(width).saturating_sub(s.len());
+    let len = s.len().max(usize::from(width));
+    let d = dst.split_off_mut(..len).ok_or_else(write_zero)?;
+
+    let pad = len - s.len();
 
     if pad > 0 {
-        writer.write_all(&ZEROES[..pad])?;
+        d[..pad].fill(ZERO);
     }
 
-    writer.write_all(s)
+    d[pad..].copy_from_slice(s);
+
+    Ok(())
 }
 
 fn split_off<'a>(src: &mut &'a [u8], len: usize) -> io::Result<&'a [u8]> {
@@ -414,6 +421,10 @@ fn split_off<'a>(src: &mut &'a [u8], len: usize) -> io::Result<&'a [u8]> {
 
 fn invalid_type(ty: Type) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, format!("invalid type: {ty:?}"))
+}
+
+fn write_zero() -> io::Error {
+    io::Error::from(io::ErrorKind::WriteZero)
 }
 
 #[cfg(test)]
@@ -562,19 +573,26 @@ I17_08765:2:124:45613:16161#9\0\
 
     #[test]
     fn test_write_digits() -> io::Result<()> {
-        fn t(buf: &mut Vec<u8>, n: u32, expected: &[u8]) -> io::Result<()> {
-            buf.clear();
-            write_digits(buf, n)?;
-            assert_eq!(buf, expected);
+        fn t(n: u32, expected: &[u8]) -> io::Result<()> {
+            let mut dst = [0; u32::FORMATTED_SIZE_DECIMAL];
+            let mut buf = &mut dst[..];
+            write_digits(&mut buf, n)?;
+            let len = u32::FORMATTED_SIZE_DECIMAL - buf.len();
+            assert_eq!(&dst[..len], expected);
+
+            let mut dst = vec![0; expected.len()];
+            let mut buf = &mut dst[..];
+            write_digits(&mut buf, n)?;
+            assert!(buf.is_empty());
+            assert_eq!(dst, expected);
+
             Ok(())
         }
 
-        let mut buf = Vec::new();
-
-        t(&mut buf, 0, b"0")?;
-        t(&mut buf, 8, b"8")?;
-        t(&mut buf, 13, b"13")?;
-        t(&mut buf, u32::MAX, b"4294967295")?;
+        t(0, b"0")?;
+        t(8, b"8")?;
+        t(13, b"13")?;
+        t(u32::MAX, b"4294967295")?;
 
         let mut dst = [0; 1];
         assert!(matches!(
@@ -587,20 +605,20 @@ I17_08765:2:124:45613:16161#9\0\
 
     #[test]
     fn test_write_padded_digits() -> io::Result<()> {
-        fn t(buf: &mut Vec<u8>, n: u32, width: u8, expected: &[u8]) -> io::Result<()> {
-            buf.clear();
-            write_padded_digits(buf, n, width)?;
-            assert_eq!(buf, expected);
+        fn t(n: u32, width: u8, expected: &[u8]) -> io::Result<()> {
+            let mut dst = vec![0; expected.len()];
+            let mut buf = &mut dst[..];
+            write_padded_digits(&mut buf, n, width)?;
+            assert!(buf.is_empty());
+            assert_eq!(dst, expected);
             Ok(())
         }
 
-        let mut buf = Vec::new();
-
-        t(&mut buf, 0, 0, b"0")?;
-        t(&mut buf, 0, 3, b"000")?;
-        t(&mut buf, 8, 3, b"008")?;
-        t(&mut buf, 10946, 3, b"10946")?;
-        t(&mut buf, u32::MAX, 10, b"4294967295")?;
+        t(0, 0, b"0")?;
+        t(0, 3, b"000")?;
+        t(8, 3, b"008")?;
+        t(10946, 3, b"10946")?;
+        t(u32::MAX, 10, b"4294967295")?;
 
         // failed for padding
         let mut dst = [0; 1];
