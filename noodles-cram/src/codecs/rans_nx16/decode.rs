@@ -61,7 +61,7 @@ pub fn decode(mut src: &[u8], mut uncompressed_size: usize) -> io::Result<Vec<u8
     }
 
     if let Some(ctx) = bit_pack_context {
-        dst = bit_pack::decode(&dst, &ctx);
+        dst = bit_pack::decode(&dst, &ctx)?;
     }
 
     Ok(dst)
