@@ -38,10 +38,7 @@ impl<T> ReorderReceiver<T> {
         Ok(None)
     }
 
-    pub(super) fn drain<F>(mut self, mut f: F) -> Option<io::Error>
-    where
-        F: FnMut(T) -> Option<io::Error>,
-    {
+    pub(super) fn drain(mut self) -> impl Iterator<Item = io::Result<T>> {
         while let Ok((id, result)) = self.rx.recv() {
             let i = id % self.results.len();
             self.results[i] = Some(result);
@@ -50,13 +47,7 @@ impl<T> ReorderReceiver<T> {
         let len = self.results.len();
         self.results.rotate_left(self.next_id % len);
 
-        self.results
-            .into_iter()
-            .flatten()
-            .find_map(|result| match result {
-                Ok(v) => f(v),
-                Err(e) => Some(e),
-            })
+        self.results.into_iter().flatten()
     }
 }
 

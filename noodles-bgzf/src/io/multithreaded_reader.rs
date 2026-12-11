@@ -126,7 +126,11 @@ impl<R> MultithreadedReader<R> {
             } => {
                 drop(recycle_tx);
 
-                let drain_err = reorder_rx.drain(|batch| batch.err);
+                let drain_err = reorder_rx.drain().find_map(|result| match result {
+                    Ok(batch) => batch.err,
+                    Err(e) => Some(e),
+                });
+
                 let err = self.batch.err.take().or(drain_err);
 
                 let inner = reader_handle.join().unwrap();
@@ -246,7 +250,7 @@ where
         drop(recycle_tx);
 
         // Discard read errors.
-        let _ = reorder_rx.drain(|_| None);
+        reorder_rx.drain().for_each(drop);
 
         let inner = reader_handle.join().unwrap();
 
