@@ -372,7 +372,7 @@ where
             Token::Char(c) => write_u8(writer, *c)?,
             Token::String(s) => writer.write_all(s)?,
             Token::Digits(d) => write_digits(writer, *d)?,
-            Token::PaddedDigits(d, l) => write!(writer, "{:0width$}", d, width = usize::from(*l))?,
+            Token::PaddedDigits(d, l) => write_padded_digits(writer, *d, *l)?,
             Token::Nop => {}
         }
     }
@@ -386,6 +386,24 @@ where
 {
     let mut buf = [0; u32::FORMATTED_SIZE_DECIMAL];
     let s = lexical_core::write(n, &mut buf);
+    writer.write_all(s)
+}
+
+fn write_padded_digits<W>(writer: &mut W, n: u32, width: u8) -> io::Result<()>
+where
+    W: Write,
+{
+    const ZEROES: [u8; u8::MAX as usize] = [b'0'; u8::MAX as usize];
+
+    let mut buf = [0; u32::FORMATTED_SIZE_DECIMAL];
+    let s = lexical_core::write(n, &mut buf);
+
+    let pad = usize::from(width).saturating_sub(s.len());
+
+    if pad > 0 {
+        writer.write_all(&ZEROES[..pad])?;
+    }
+
     writer.write_all(s)
 }
 
@@ -561,6 +579,40 @@ I17_08765:2:124:45613:16161#9\0\
         let mut dst = [0; 1];
         assert!(matches!(
             write_digits(&mut &mut dst[..], 13),
+            Err(e) if e.kind() == io::ErrorKind::WriteZero
+        ));
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_write_padded_digits() -> io::Result<()> {
+        fn t(buf: &mut Vec<u8>, n: u32, width: u8, expected: &[u8]) -> io::Result<()> {
+            buf.clear();
+            write_padded_digits(buf, n, width)?;
+            assert_eq!(buf, expected);
+            Ok(())
+        }
+
+        let mut buf = Vec::new();
+
+        t(&mut buf, 0, 0, b"0")?;
+        t(&mut buf, 0, 3, b"000")?;
+        t(&mut buf, 8, 3, b"008")?;
+        t(&mut buf, 10946, 3, b"10946")?;
+        t(&mut buf, u32::MAX, 10, b"4294967295")?;
+
+        // failed for padding
+        let mut dst = [0; 1];
+        assert!(matches!(
+            write_padded_digits(&mut &mut dst[..], 8, 3),
+            Err(e) if e.kind() == io::ErrorKind::WriteZero
+        ));
+
+        // failed for digits
+        let mut dst = [0; 2];
+        assert!(matches!(
+            write_padded_digits(&mut &mut dst[..], 8, 3),
             Err(e) if e.kind() == io::ErrorKind::WriteZero
         ));
 
