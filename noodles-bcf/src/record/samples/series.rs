@@ -2,7 +2,7 @@
 
 pub mod value;
 
-use std::{borrow::Cow, io, mem, ops::Range, str};
+use std::{borrow::Cow, io, iter, mem, ops::Range, str};
 
 use memchr::memchr;
 use noodles_vcf::{
@@ -47,20 +47,40 @@ impl<'r> Series<'r> {
             return None;
         }
 
-        let name = match self.name(header) {
-            Ok(name) => name,
-            Err(e) => return Some(Some(Err(e))),
-        };
+        match self.definition(header) {
+            Ok(definition) => self.get_with_definition(header, definition, i),
+            Err(e) => Some(Some(Err(e))),
+        }
+    }
+
+    /// Returns the number and type of the series, or `None` for a genotype series.
+    #[inline(always)]
+    fn definition(&self, header: &vcf::Header) -> io::Result<Option<(Number, format::Type)>> {
+        let name = self.name(header)?;
 
         if name == key::GENOTYPE {
-            return get_genotype_value(self.src, self.ty, header, i);
+            return Ok(None);
         }
 
-        let (number, ty) = header
+        let definition = header
             .formats()
             .get(name)
             .map(|format| (format.number(), format.ty()))
             .expect("missing type definition");
+
+        Ok(Some(definition))
+    }
+
+    #[inline(always)]
+    fn get_with_definition(
+        &self,
+        header: &vcf::Header,
+        definition: Option<(Number, format::Type)>,
+        i: usize,
+    ) -> Option<Option<io::Result<Value<'r>>>> {
+        let Some((number, ty)) = definition else {
+            return get_genotype_value(self.src, self.ty, header, i);
+        };
 
         match (number, ty, self.ty) {
             (Number::Count(0), _, _) => todo!("invalid number for type"),
@@ -127,12 +147,60 @@ impl vcf::variant::record::samples::Series for Series<'_> {
         &'a self,
         header: &'h vcf::Header,
     ) -> Box<dyn Iterator<Item = io::Result<Option<Value<'a>>>> + 'a> {
-        Box::new((0..self.len()).map(|i| {
-            self.get(header, i)
+        if self.len() == 0 {
+            return Box::new(iter::empty());
+        }
+
+        let definition = match self.definition(header) {
+            Ok(definition) => definition,
+            Err(e) => return Box::new(iter::once(Err(e))),
+        };
+
+        Box::new((0..self.len()).map(move |i| {
+            self.get_with_definition(header, definition, i)
                 .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidData))?
                 .transpose()
         }))
     }
+}
+
+/// The string map index, type, and position in the samples buffer of a series.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Layout {
+    id: usize,
+    ty: Type,
+    start: usize,
+    end: usize,
+}
+
+impl Layout {
+    pub(super) fn series<'r>(&self, src: &'r [u8], sample_count: usize) -> Series<'r> {
+        Series {
+            id: self.id,
+            ty: self.ty,
+            sample_count,
+            src: &src[self.start..self.end],
+        }
+    }
+}
+
+pub(super) fn read_layout(src: &[u8], sample_count: usize) -> io::Result<Vec<Layout>> {
+    let mut layout = Vec::new();
+    let mut rest = src;
+
+    while !rest.is_empty() {
+        let series = read_series(&mut rest, sample_count)?;
+        let end = src.len() - rest.len();
+
+        layout.push(Layout {
+            id: series.id,
+            ty: series.ty,
+            start: end - series.src.len(),
+            end,
+        });
+    }
+
+    Ok(layout)
 }
 
 pub(super) fn read_series<'a>(src: &mut &'a [u8], sample_count: usize) -> io::Result<Series<'a>> {
@@ -1301,5 +1369,26 @@ mod tests {
             .collect();
 
         assert_eq!(actual, [Some(5), Some(8), None]);
+    }
+
+    #[test]
+    fn test_iter_with_invalid_string_map_id() {
+        let header = build_header_with_format(NAME, Number::Count(1), format::Type::Integer);
+        let id = usize::MAX;
+
+        let series = Series {
+            id,
+            ty: Type::Int8(1),
+            sample_count: 2,
+            src: &[0x05, 0x08],
+        };
+
+        let mut iter = series.iter(&header);
+
+        assert!(matches!(
+            iter.next(),
+            Some(Err(e)) if e.kind() == io::ErrorKind::InvalidData
+        ));
+        assert!(iter.next().is_none());
     }
 }
