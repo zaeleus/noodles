@@ -11,7 +11,7 @@ use crate::{
 pub fn decode(mut src: &[u8], ctx: &Context<'_>) -> io::Result<Vec<u8>> {
     let mut context_src = &ctx.src[..];
 
-    let mut rle_alphabet = [false; ALPHABET_SIZE];
+    let mut rle_alphabet = [0; ALPHABET_SIZE];
     read_rle_alphabet(&mut context_src, &mut rle_alphabet)?;
 
     let mut dst = vec![0; ctx.len];
@@ -22,23 +22,22 @@ pub fn decode(mut src: &[u8], ctx: &Context<'_>) -> io::Result<Vec<u8>> {
             return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
         };
 
-        let is_rle = rle_alphabet[usize::from(sym)];
+        let mask = rle_alphabet[usize::from(sym)];
 
         if let Some(chunk) = buf.first_chunk_mut::<16>()
             && let Some(&n) = context_src.first()
         {
-            let m = usize::from(is_rle);
-            let len = m * usize::from(n) + 1;
+            let len = usize::from(n & mask) + 1;
 
             if len <= 16 {
                 *chunk = [sym; 16];
                 buf = &mut buf[len..];
-                context_src = &context_src[m..];
+                context_src = &context_src[usize::from(mask & 1)..];
                 continue;
             }
         }
 
-        let len = if is_rle {
+        let len = if mask != 0 {
             read_uint7_as(&mut context_src).and_then(|n: usize| {
                 n.checked_add(1)
                     .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "invalid run length"))
@@ -57,7 +56,7 @@ pub fn decode(mut src: &[u8], ctx: &Context<'_>) -> io::Result<Vec<u8>> {
     Ok(dst)
 }
 
-fn read_rle_alphabet(src: &mut &[u8], dst: &mut [bool; ALPHABET_SIZE]) -> io::Result<()> {
+fn read_rle_alphabet(src: &mut &[u8], dst: &mut [u8; ALPHABET_SIZE]) -> io::Result<()> {
     let symbol_count = {
         let n = read_u8(src).map(usize::from)?;
         if n == 0 { ALPHABET_SIZE } else { n }
@@ -65,7 +64,7 @@ fn read_rle_alphabet(src: &mut &[u8], dst: &mut [bool; ALPHABET_SIZE]) -> io::Re
 
     for _ in 0..symbol_count {
         let sym = read_u8(src)?;
-        dst[usize::from(sym)] = true;
+        dst[usize::from(sym)] = u8::MAX;
     }
 
     Ok(())
