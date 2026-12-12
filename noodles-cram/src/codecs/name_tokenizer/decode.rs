@@ -1,6 +1,6 @@
 mod header;
 
-use std::{array, io, num::NonZero};
+use std::{array, io, num::NonZero, ops::Range};
 
 use bstr::ByteSlice;
 use lexical_core::FormattedSize;
@@ -24,17 +24,39 @@ pub fn decode(mut src: &[u8]) -> io::Result<Vec<u8>> {
     let bufs = read_buffers(&mut src, name_count, compression_method)?;
     let mut readers = build_readers(&bufs);
 
-    let mut tokens = Vec::with_capacity(name_count.get());
+    let token_count = readers.len().saturating_sub(1);
+    let mut tokens = Tokens::with_capacity(name_count.get(), token_count);
 
     for i in 0..name_count.get() {
-        let ts = read_tokens(&mut readers, &tokens, i)?;
-        tokens.push(ts);
+        read_tokens(&mut readers, &mut tokens, i)?;
     }
 
     let mut dst = vec![0; uncompressed_size];
     write_names(&mut dst, &tokens)?;
 
     Ok(dst)
+}
+
+struct Tokens<'a> {
+    tokens: Vec<Token<'a>>,
+    ranges: Vec<Range<usize>>,
+}
+
+impl<'a> Tokens<'a> {
+    fn with_capacity(name_count: usize, token_count: usize) -> Self {
+        Self {
+            tokens: Vec::with_capacity(name_count.saturating_mul(token_count)),
+            ranges: Vec::with_capacity(name_count),
+        }
+    }
+
+    fn get_range(&self, i: usize) -> Option<Range<usize>> {
+        self.ranges.get(i).cloned()
+    }
+
+    fn tokens(&self) -> impl Iterator<Item = &[Token<'a>]> {
+        self.ranges.iter().map(|r| &self.tokens[r.clone()])
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -308,9 +330,9 @@ fn build_readers(bufs: &[[Buffer; TYPE_COUNT]]) -> Vec<TokenReader<'_>> {
 
 fn read_tokens<'a>(
     readers: &mut [TokenReader<'a>],
-    tokens: &[Vec<Token<'a>>],
+    tokens: &mut Tokens<'a>,
     i: usize,
-) -> io::Result<Vec<Token<'a>>> {
+) -> io::Result<()> {
     let (meta_reader, token_readers) = readers
         .split_first_mut()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "empty readers"))?;
@@ -327,19 +349,26 @@ fn read_tokens<'a>(
     })?;
 
     if ty == Type::Dup {
-        tokens
-            .get(j)
-            .cloned()
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "invalid duplicate distance"))
+        let range = tokens.get_range(j).ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidData, "invalid duplicate distance")
+        })?;
+
+        tokens.ranges.push(range);
+
+        Ok(())
     } else {
-        let prev_tokens = tokens.get(j);
-        let mut ts = Vec::with_capacity(token_readers.len());
+        let prev_range = tokens.get_range(j);
+        let start = tokens.tokens.len();
 
         for (t, reader) in token_readers.iter_mut().enumerate() {
-            if let Some(token) = reader.read_token(prev_tokens.map(|ts| ts.as_slice()), t)? {
-                ts.push(token);
+            let prev_tokens = prev_range.as_ref().map(|r| &tokens.tokens[r.clone()]);
+
+            if let Some(token) = reader.read_token(prev_tokens, t)? {
+                tokens.tokens.push(token);
             } else {
-                return Ok(ts);
+                let end = tokens.tokens.len();
+                tokens.ranges.push(start..end);
+                return Ok(());
             }
         }
 
@@ -350,8 +379,8 @@ fn read_tokens<'a>(
     }
 }
 
-fn write_names(mut dst: &mut [u8], tokens: &[Vec<Token>]) -> io::Result<()> {
-    for ts in tokens {
+fn write_names(mut dst: &mut [u8], tokens: &Tokens<'_>) -> io::Result<()> {
+    for ts in tokens.tokens() {
         write_name(&mut dst, ts)?;
         write_u8(&mut dst, NUL)?;
     }
@@ -557,10 +586,16 @@ I17_08765:2:124:45613:16161#9\0\
 
     #[test]
     fn test_write_names() -> io::Result<()> {
-        let tokens = [
-            vec![Token::Char(b'r'), Token::Digits(1)],
-            vec![Token::String(b"r"), Token::PaddedDigits(2, 3), Token::Nop],
-        ];
+        let tokens = Tokens {
+            tokens: vec![
+                Token::Char(b'r'),
+                Token::Digits(1),
+                Token::String(b"r"),
+                Token::PaddedDigits(2, 3),
+                Token::Nop,
+            ],
+            ranges: vec![0..2, 2..5],
+        };
 
         let mut dst = [0; 8];
         write_names(&mut dst, &tokens)?;
