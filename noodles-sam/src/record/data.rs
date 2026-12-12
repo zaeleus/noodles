@@ -156,6 +156,19 @@ mod tests {
         ));
         assert!(iter.next().is_none());
 
+        // a field with an empty array value (#534)
+        let data = Data::new(b"ML:B:C\tNH:i:1");
+        let mut iter = data.iter();
+        assert!(matches!(
+            iter.next(),
+            Some(Ok((Tag::BASE_MODIFICATION_PROBABILITIES, Value::Array(_))))
+        ));
+        assert!(matches!(
+            iter.next(),
+            Some(Ok((Tag::ALIGNMENT_HIT_COUNT, Value::Int32(1))))
+        ));
+        assert!(iter.next().is_none());
+
         let data = Data::new(b"NH:i:1\tZZ:!:0");
         let mut iter = data.iter();
         assert!(matches!(
