@@ -63,12 +63,12 @@ impl Name {
     }
 }
 
-struct Tokens<'a> {
-    tokens: Vec<Token<'a>>,
+struct Tokens {
+    tokens: Vec<Token>,
     names: Vec<Name>,
 }
 
-impl<'a> Tokens<'a> {
+impl Tokens {
     fn with_capacity(name_count: usize, token_count: usize) -> Self {
         Self {
             tokens: Vec::with_capacity(name_count.saturating_mul(token_count)),
@@ -82,11 +82,23 @@ impl<'a> Tokens<'a> {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Token<'a> {
+enum Token {
     Char(u8),
-    String(&'a [u8]),
-    Digits(u32),
-    PaddedDigits(u32, u8),
+    String {
+        start: usize,
+        len: usize,
+    },
+    Digits {
+        value: u32,
+        start: usize,
+        len: usize,
+    },
+    PaddedDigits {
+        value: u32,
+        width: u8,
+        start: usize,
+        len: usize,
+    },
     Nop,
 }
 
@@ -110,40 +122,133 @@ impl<'a> TokenReader<'a> {
         })
     }
 
-    fn read_token(
+    fn decode_token(
         &mut self,
-        prev_tokens: Option<&[Token<'a>]>,
+        prev_tokens: Option<&[Token]>,
         t: usize,
-    ) -> io::Result<Option<Token<'a>>> {
+        writer: &mut Writer<'_>,
+    ) -> io::Result<Option<Token>> {
         match self.read_type()? {
-            Type::Char => read_char(&mut self.0[usize::from(Type::Char)]).map(Some),
-            Type::String => read_string(&mut self.0[usize::from(Type::String)]).map(Some),
-            Type::Digits => read_digits(&mut self.0[usize::from(Type::Digits)]).map(Some),
+            Type::Char => {
+                let b = read_char(&mut self.0[usize::from(Type::Char)])?;
+                writer.write_u8(b)?;
+                Ok(Some(Token::Char(b)))
+            }
+            Type::String => {
+                let s = read_string(&mut self.0[usize::from(Type::String)])?;
+                let start = writer.position();
+
+                writer.write_string(s)?;
+
+                Ok(Some(Token::String {
+                    start,
+                    len: s.len(),
+                }))
+            }
+            Type::Digits => {
+                let n = read_u32_le(&mut self.0[usize::from(Type::Digits)])?;
+                let start = writer.position();
+
+                writer.write_digits(n)?;
+
+                Ok(Some(Token::Digits {
+                    value: n,
+                    start,
+                    len: writer.position() - start,
+                }))
+            }
             Type::Digits0 => {
                 let n = read_u32_le(&mut self.0[usize::from(Type::Digits0)])?;
                 let width = read_u8(&mut self.0[usize::from(Type::DZLen)])?;
-                Ok(Some(Token::PaddedDigits(n, width)))
+                let start = writer.position();
+
+                writer.write_padded_digits(n, width)?;
+
+                Ok(Some(Token::PaddedDigits {
+                    value: n,
+                    width,
+                    start,
+                    len: writer.position() - start,
+                }))
             }
             Type::Delta => {
                 let prev_token = prev_tokens.and_then(|ts| ts.get(t).copied());
-                read_delta(&mut self.0[usize::from(Type::Delta)], prev_token).map(Some)
+                let delta = read_u8(&mut self.0[usize::from(Type::Delta)]).map(u32::from)?;
+
+                let Some(Token::Digits { value, .. }) = prev_token else {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        format!("invalid previous token: {prev_token:?}"),
+                    ));
+                };
+
+                let n = value.checked_add(delta).ok_or_else(|| {
+                    io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "invalid delta: attempt to add with overflow",
+                    )
+                })?;
+
+                let start = writer.position();
+
+                writer.write_digits(n)?;
+
+                Ok(Some(Token::Digits {
+                    value: n,
+                    start,
+                    len: writer.position() - start,
+                }))
             }
             Type::Delta0 => {
                 let prev_token = prev_tokens.and_then(|ts| ts.get(t).copied());
-                read_delta0(&mut self.0[usize::from(Type::Delta0)], prev_token).map(Some)
+                let delta = read_u8(&mut self.0[usize::from(Type::Delta0)]).map(u32::from)?;
+
+                let Some(Token::PaddedDigits { value, width, .. }) = prev_token else {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        format!("invalid previous token: {prev_token:?}"),
+                    ));
+                };
+
+                let n = value.checked_add(delta).ok_or_else(|| {
+                    io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "invalid delta0: attempt to add with overflow",
+                    )
+                })?;
+
+                let start = writer.position();
+
+                writer.write_padded_digits(n, width)?;
+
+                Ok(Some(Token::PaddedDigits {
+                    value: n,
+                    width,
+                    start,
+                    len: writer.position() - start,
+                }))
             }
             Type::Match => {
                 let prev_token = prev_tokens.and_then(|ts| ts.get(t).copied());
 
-                prev_token
-                    .filter(|&token| token != Token::Nop)
-                    .ok_or_else(|| {
-                        io::Error::new(
-                            io::ErrorKind::InvalidData,
-                            format!("invalid match: invalid previous token: {prev_token:?}"),
-                        )
-                    })
-                    .map(Some)
+                match prev_token {
+                    Some(token @ Token::Char(b)) => {
+                        writer.write_u8(b)?;
+                        Ok(Some(token))
+                    }
+                    Some(
+                        token @ (Token::String { start, len }
+                        | Token::Digits { start, len, .. }
+                        | Token::PaddedDigits { start, len, .. }),
+                    ) => {
+                        writer.copy_within(start, len)?;
+                        Ok(Some(token))
+                    }
+                    Some(Token::Nop) | None => Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        format!("invalid match: invalid previous token: {prev_token:?}"),
+                    )),
+                }
             }
             Type::Nop => Ok(Some(Token::Nop)),
             Type::End => Ok(None),
@@ -152,7 +257,7 @@ impl<'a> TokenReader<'a> {
     }
 }
 
-fn read_string<'a>(src: &mut &'a [u8]) -> io::Result<Token<'a>> {
+fn read_string<'a>(src: &mut &'a [u8]) -> io::Result<&'a [u8]> {
     let i = src
         .as_bstr()
         .find_byte(NUL)
@@ -162,58 +267,16 @@ fn read_string<'a>(src: &mut &'a [u8]) -> io::Result<Token<'a>> {
 
     *src = &rest[1..];
 
-    Ok(Token::String(buf))
+    Ok(buf)
 }
 
-fn read_char<'a>(src: &mut &'a [u8]) -> io::Result<Token<'a>> {
+fn read_char(src: &mut &[u8]) -> io::Result<u8> {
     match read_u8(src)? {
         NUL => Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "invalid character token: NUL",
         )),
-        b => Ok(Token::Char(b)),
-    }
-}
-
-fn read_digits<'a>(src: &mut &'a [u8]) -> io::Result<Token<'a>> {
-    read_u32_le(src).map(Token::Digits)
-}
-
-fn read_delta<'a>(src: &mut &'a [u8], prev_token: Option<Token<'a>>) -> io::Result<Token<'a>> {
-    let delta = read_u8(src).map(u32::from)?;
-
-    if let Some(Token::Digits(n)) = prev_token {
-        n.checked_add(delta).map(Token::Digits).ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::InvalidData,
-                "invalid delta: attempt to add with overflow",
-            )
-        })
-    } else {
-        Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            format!("invalid previous token: {prev_token:?}"),
-        ))
-    }
-}
-
-fn read_delta0<'a>(src: &mut &'a [u8], prev_token: Option<Token<'a>>) -> io::Result<Token<'a>> {
-    let delta = read_u8(src).map(u32::from)?;
-
-    if let Some(Token::PaddedDigits(n, width)) = prev_token {
-        n.checked_add(delta)
-            .map(|m| Token::PaddedDigits(m, width))
-            .ok_or_else(|| {
-                io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "invalid delta0: attempt to add with overflow",
-                )
-            })
-    } else {
-        Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            format!("invalid previous token: {prev_token:?}"),
-        ))
+        b => Ok(b),
     }
 }
 
@@ -353,7 +416,7 @@ fn build_readers(bufs: &[[Buffer; TYPE_COUNT]]) -> Vec<TokenReader<'_>> {
 fn decode_name<'a>(
     meta_reader: &mut TokenReader<'a>,
     token_readers: &mut [TokenReader<'a>],
-    tokens: &mut Tokens<'a>,
+    tokens: &mut Tokens,
     i: usize,
     writer: &mut Writer<'_>,
 ) -> io::Result<()> {
@@ -385,8 +448,7 @@ fn decode_name<'a>(
         for (t, reader) in token_readers.iter_mut().enumerate() {
             let prev_tokens = prev_range.as_ref().map(|r| &tokens.tokens[r.clone()]);
 
-            if let Some(token) = reader.read_token(prev_tokens, t)? {
-                write_token(writer, token)?;
+            if let Some(token) = reader.decode_token(prev_tokens, t, writer)? {
                 tokens.tokens.push(token);
             } else {
                 writer.write_u8(NUL)?;
@@ -473,16 +535,6 @@ impl<'a> Writer<'a> {
         self.pos = end;
 
         Ok(())
-    }
-}
-
-fn write_token(writer: &mut Writer<'_>, token: Token<'_>) -> io::Result<()> {
-    match token {
-        Token::Char(c) => writer.write_u8(c),
-        Token::String(s) => writer.write_string(s),
-        Token::Digits(d) => writer.write_digits(d),
-        Token::PaddedDigits(d, l) => writer.write_padded_digits(d, l),
-        Token::Nop => Ok(()),
     }
 }
 
@@ -621,7 +673,7 @@ I17_08765:2:124:45613:16161#9\0\
 
     #[test]
     fn test_read_char() -> io::Result<()> {
-        assert_eq!(read_char(&mut &b"n"[..])?, Token::Char(b'n'));
+        assert_eq!(read_char(&mut &b"n"[..])?, b'n');
 
         assert!(matches!(
             read_char(&mut &[0x00][..]),
