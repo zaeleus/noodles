@@ -1,6 +1,6 @@
 mod header;
 
-use std::{array, io, num::NonZero, ops::Range};
+use std::{array, io, num::NonZero};
 
 use bstr::ByteSlice;
 use lexical_core::FormattedSize;
@@ -47,20 +47,27 @@ pub fn decode(mut src: &[u8]) -> io::Result<Vec<u8>> {
     Ok(dst)
 }
 
-#[derive(Clone, Copy)]
-struct Name {
-    tokens_start: usize,
-    tokens_len: usize,
-    dst_start: usize,
-    dst_len: usize,
+#[derive(Clone, Copy, Default)]
+struct TokenSpan {
+    start: usize,
+    len: usize,
 }
 
-impl Name {
-    fn tokens_range(&self) -> Range<usize> {
-        let start = self.tokens_start;
-        let end = start + self.tokens_len;
-        start..end
+impl TokenSpan {
+    fn get(self, tokens: &[Token], i: usize) -> Option<Token> {
+        if i < self.len {
+            tokens.get(self.start + i).copied()
+        } else {
+            None
+        }
     }
+}
+
+#[derive(Clone, Copy)]
+struct Name {
+    tokens: TokenSpan,
+    dst_start: usize,
+    dst_len: usize,
 }
 
 struct Tokens {
@@ -124,7 +131,8 @@ impl<'a> TokenReader<'a> {
 
     fn decode_token(
         &mut self,
-        prev_tokens: Option<&[Token]>,
+        tokens: &[Token],
+        prev_span: TokenSpan,
         t: usize,
         writer: &mut Writer<'_>,
     ) -> io::Result<Option<Token>> {
@@ -172,7 +180,7 @@ impl<'a> TokenReader<'a> {
                 }))
             }
             Type::Delta => {
-                let prev_token = prev_tokens.and_then(|ts| ts.get(t).copied());
+                let prev_token = prev_span.get(tokens, t);
                 let delta = read_u8(&mut self.0[usize::from(Type::Delta)]).map(u32::from)?;
 
                 let Some(Token::Digits { value, .. }) = prev_token else {
@@ -200,7 +208,7 @@ impl<'a> TokenReader<'a> {
                 }))
             }
             Type::Delta0 => {
-                let prev_token = prev_tokens.and_then(|ts| ts.get(t).copied());
+                let prev_token = prev_span.get(tokens, t);
                 let delta = read_u8(&mut self.0[usize::from(Type::Delta0)]).map(u32::from)?;
 
                 let Some(Token::PaddedDigits { value, width, .. }) = prev_token else {
@@ -229,7 +237,7 @@ impl<'a> TokenReader<'a> {
                 }))
             }
             Type::Match => {
-                let prev_token = prev_tokens.and_then(|ts| ts.get(t).copied());
+                let prev_token = prev_span.get(tokens, t);
 
                 match prev_token {
                     Some(token @ Token::Char(b)) => {
@@ -441,23 +449,27 @@ fn decode_name<'a>(
 
         Ok(())
     } else {
-        let prev_range = tokens.get_name(j).map(|name| name.tokens_range());
+        let prev_span = tokens
+            .get_name(j)
+            .map(|name| name.tokens)
+            .unwrap_or_default();
+
         let tokens_start = tokens.tokens.len();
         let dst_start = writer.position();
 
         for (t, reader) in token_readers.iter_mut().enumerate() {
-            let prev_tokens = prev_range.as_ref().map(|r| &tokens.tokens[r.clone()]);
-
-            if let Some(token) = reader.decode_token(prev_tokens, t, writer)? {
+            if let Some(token) = reader.decode_token(&tokens.tokens, prev_span, t, writer)? {
                 tokens.tokens.push(token);
             } else {
                 writer.write_u8(NUL)?;
 
                 tokens.names.push(Name {
+                    tokens: TokenSpan {
+                        start: tokens_start,
+                        len: tokens.tokens.len() - tokens_start,
+                    },
                     dst_start,
                     dst_len: writer.position() - dst_start,
-                    tokens_start,
-                    tokens_len: tokens.tokens.len() - tokens_start,
                 });
 
                 return Ok(());
