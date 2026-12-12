@@ -213,10 +213,7 @@ impl<'a> TokenReader<'a> {
                 let delta = read_u8(&mut self.delta).map(u32::from)?;
 
                 let Some(Token::Digits { value, .. }) = prev_token else {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidData,
-                        format!("invalid previous token: {prev_token:?}"),
-                    ));
+                    return Err(invalid_previous_token());
                 };
 
                 let n = value.checked_add(delta).ok_or_else(|| {
@@ -241,10 +238,7 @@ impl<'a> TokenReader<'a> {
                 let delta = read_u8(&mut self.delta0).map(u32::from)?;
 
                 let Some(Token::PaddedDigits { value, width, .. }) = prev_token else {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidData,
-                        format!("invalid previous token: {prev_token:?}"),
-                    ));
+                    return Err(invalid_previous_token());
                 };
 
                 let n = value.checked_add(delta).ok_or_else(|| {
@@ -281,10 +275,7 @@ impl<'a> TokenReader<'a> {
                         writer.copy_within(start, len)?;
                         Ok(Some(token))
                     }
-                    Some(Token::Nop) | None => Err(io::Error::new(
-                        io::ErrorKind::InvalidData,
-                        format!("invalid match: invalid previous token: {prev_token:?}"),
-                    )),
+                    Some(Token::Nop) | None => Err(invalid_previous_token()),
                 }
             }
             Type::Nop => Ok(Some(Token::Nop)),
@@ -645,6 +636,10 @@ fn split_off<'a>(src: &mut &'a [u8], len: usize) -> io::Result<&'a [u8]> {
 
 fn invalid_type(ty: Type) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, format!("invalid type: {ty:?}"))
+}
+
+fn invalid_previous_token() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, "invalid previous token")
 }
 
 fn write_zero() -> io::Error {
