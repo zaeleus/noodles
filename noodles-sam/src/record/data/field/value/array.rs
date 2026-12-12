@@ -49,27 +49,13 @@ mod tests {
 
     #[test]
     fn test_parse_array() -> io::Result<()> {
-        let src = b"c,0";
-        assert!(matches!(parse_array(&mut &src[..])?, Array::Int8(_)));
-
-        let src = b"C,0";
-        assert!(matches!(parse_array(&mut &src[..])?, Array::UInt8(_)));
-
-        let src = b"s,0";
-        assert!(matches!(parse_array(&mut &src[..])?, Array::Int16(_)));
-
-        let src = b"S,0";
-        assert!(matches!(parse_array(&mut &src[..])?, Array::UInt16(_)));
-
-        let src = b"i,0";
-        assert!(matches!(parse_array(&mut &src[..])?, Array::Int32(_)));
-
-        let src = b"I,0";
-        assert!(matches!(parse_array(&mut &src[..])?, Array::UInt32(_)));
-
-        let src = b"f,0.0";
-        assert!(matches!(parse_array(&mut &src[..])?, Array::Float(_)));
-
+        assert!(matches!(parse_array(&mut &b"c,0"[..])?, Array::Int8(_)));
+        assert!(matches!(parse_array(&mut &b"C,0"[..])?, Array::UInt8(_)));
+        assert!(matches!(parse_array(&mut &b"s,0"[..])?, Array::Int16(_)));
+        assert!(matches!(parse_array(&mut &b"S,0"[..])?, Array::UInt16(_)));
+        assert!(matches!(parse_array(&mut &b"i,0"[..])?, Array::Int32(_)));
+        assert!(matches!(parse_array(&mut &b"I,0"[..])?, Array::UInt32(_)));
+        assert!(matches!(parse_array(&mut &b"f,0"[..])?, Array::Float(_)));
         Ok(())
     }
 }
