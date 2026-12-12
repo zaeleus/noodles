@@ -31,13 +31,13 @@ pub fn decode(mut src: &[u8]) -> io::Result<Vec<u8>> {
     let mut tokens = Tokens::with_capacity(name_count.get(), token_readers.len());
 
     let mut dst = vec![0; uncompressed_size];
-    let mut buf = &mut dst[..];
+    let mut writer = Writer::new(&mut dst);
 
     for i in 0..name_count.get() {
-        decode_name(meta_reader, token_readers, &mut tokens, i, &mut buf)?;
+        decode_name(meta_reader, token_readers, &mut tokens, i, &mut writer)?;
     }
 
-    if !buf.is_empty() {
+    if !writer.is_full() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "invalid destination buffer",
@@ -47,21 +47,37 @@ pub fn decode(mut src: &[u8]) -> io::Result<Vec<u8>> {
     Ok(dst)
 }
 
+#[derive(Clone, Copy)]
+struct Name {
+    tokens_start: usize,
+    tokens_len: usize,
+    dst_start: usize,
+    dst_len: usize,
+}
+
+impl Name {
+    fn tokens_range(&self) -> Range<usize> {
+        let start = self.tokens_start;
+        let end = start + self.tokens_len;
+        start..end
+    }
+}
+
 struct Tokens<'a> {
     tokens: Vec<Token<'a>>,
-    ranges: Vec<Range<usize>>,
+    names: Vec<Name>,
 }
 
 impl<'a> Tokens<'a> {
     fn with_capacity(name_count: usize, token_count: usize) -> Self {
         Self {
             tokens: Vec::with_capacity(name_count.saturating_mul(token_count)),
-            ranges: Vec::with_capacity(name_count),
+            names: Vec::with_capacity(name_count),
         }
     }
 
-    fn get_range(&self, i: usize) -> Option<Range<usize>> {
-        self.ranges.get(i).cloned()
+    fn get_name(&self, i: usize) -> Option<Name> {
+        self.names.get(i).copied()
     }
 }
 
@@ -339,7 +355,7 @@ fn decode_name<'a>(
     token_readers: &mut [TokenReader<'a>],
     tokens: &mut Tokens<'a>,
     i: usize,
-    dst: &mut &mut [u8],
+    writer: &mut Writer<'_>,
 ) -> io::Result<()> {
     let ty = meta_reader.read_type()?;
     let dist = meta_reader.read_distance(ty)?;
@@ -352,30 +368,36 @@ fn decode_name<'a>(
     })?;
 
     if ty == Type::Dup {
-        let range = tokens.get_range(j).ok_or_else(|| {
+        let name = tokens.get_name(j).ok_or_else(|| {
             io::Error::new(io::ErrorKind::InvalidData, "invalid duplicate distance")
         })?;
 
-        write_name(dst, &tokens.tokens[range.clone()])?;
-        write_u8(dst, NUL)?;
+        writer.copy_within(name.dst_start, name.dst_len)?;
 
-        tokens.ranges.push(range);
+        tokens.names.push(name);
 
         Ok(())
     } else {
-        let prev_range = tokens.get_range(j);
-        let start = tokens.tokens.len();
+        let prev_range = tokens.get_name(j).map(|name| name.tokens_range());
+        let tokens_start = tokens.tokens.len();
+        let dst_start = writer.position();
 
         for (t, reader) in token_readers.iter_mut().enumerate() {
             let prev_tokens = prev_range.as_ref().map(|r| &tokens.tokens[r.clone()]);
 
             if let Some(token) = reader.read_token(prev_tokens, t)? {
-                write_token(dst, token)?;
+                write_token(writer, token)?;
                 tokens.tokens.push(token);
             } else {
-                write_u8(dst, NUL)?;
-                let end = tokens.tokens.len();
-                tokens.ranges.push(start..end);
+                writer.write_u8(NUL)?;
+
+                tokens.names.push(Name {
+                    dst_start,
+                    dst_len: writer.position() - dst_start,
+                    tokens_start,
+                    tokens_len: tokens.tokens.len() - tokens_start,
+                });
+
                 return Ok(());
             }
         }
@@ -387,34 +409,81 @@ fn decode_name<'a>(
     }
 }
 
-fn write_token(dst: &mut &mut [u8], token: Token<'_>) -> io::Result<()> {
+struct Writer<'a> {
+    dst: &'a mut [u8],
+    pos: usize,
+}
+
+impl<'a> Writer<'a> {
+    fn new(dst: &'a mut [u8]) -> Self {
+        Self { dst, pos: 0 }
+    }
+
+    fn position(&self) -> usize {
+        self.pos
+    }
+
+    fn is_full(&self) -> bool {
+        self.pos == self.dst.len()
+    }
+
+    fn write_u8(&mut self, n: u8) -> io::Result<()> {
+        let d = self.dst.get_mut(self.pos).ok_or_else(write_zero)?;
+        *d = n;
+        self.pos += 1;
+        Ok(())
+    }
+
+    fn write_string(&mut self, src: &[u8]) -> io::Result<()> {
+        let end = self.pos.checked_add(src.len()).ok_or_else(write_zero)?;
+        let dst = self.dst.get_mut(self.pos..end).ok_or_else(write_zero)?;
+
+        dst.copy_from_slice(src);
+
+        self.pos = end;
+
+        Ok(())
+    }
+
+    fn write_digits(&mut self, n: u32) -> io::Result<()> {
+        let mut unfilled = &mut self.dst[self.pos..];
+        let remaining = unfilled.len();
+        write_digits(&mut unfilled, n)?;
+        self.pos += remaining - unfilled.len();
+        Ok(())
+    }
+
+    fn write_padded_digits(&mut self, n: u32, width: u8) -> io::Result<()> {
+        let mut unfilled = &mut self.dst[self.pos..];
+        let remaining = unfilled.len();
+        write_padded_digits(&mut unfilled, n, width)?;
+        self.pos += remaining - unfilled.len();
+        Ok(())
+    }
+
+    fn copy_within(&mut self, start: usize, len: usize) -> io::Result<()> {
+        let end = self.pos.checked_add(len).ok_or_else(write_zero)?;
+
+        if end > self.dst.len() {
+            return Err(write_zero());
+        }
+
+        self.dst.copy_within(start..start + len, self.pos);
+
+        self.pos = end;
+
+        Ok(())
+    }
+}
+
+fn write_token(writer: &mut Writer<'_>, token: Token<'_>) -> io::Result<()> {
     match token {
-        Token::Char(c) => write_u8(dst, c),
-        Token::String(s) => write_string(dst, s),
-        Token::Digits(d) => write_digits(dst, d),
-        Token::PaddedDigits(d, l) => write_padded_digits(dst, d, l),
+        Token::Char(c) => writer.write_u8(c),
+        Token::String(s) => writer.write_string(s),
+        Token::Digits(d) => writer.write_digits(d),
+        Token::PaddedDigits(d, l) => writer.write_padded_digits(d, l),
         Token::Nop => Ok(()),
     }
-}
-
-fn write_name(dst: &mut &mut [u8], tokens: &[Token]) -> io::Result<()> {
-    for token in tokens {
-        match token {
-            Token::Char(c) => write_u8(dst, *c)?,
-            Token::String(s) => write_string(dst, s)?,
-            Token::Digits(d) => write_digits(dst, *d)?,
-            Token::PaddedDigits(d, l) => write_padded_digits(dst, *d, *l)?,
-            Token::Nop => {}
-        }
-    }
-
-    Ok(())
-}
-
-fn write_u8(dst: &mut &mut [u8], n: u8) -> io::Result<()> {
-    let d = dst.split_off_first_mut().ok_or_else(write_zero)?;
-    *d = n;
-    Ok(())
 }
 
 fn write_string(dst: &mut &mut [u8], src: &[u8]) -> io::Result<()> {
