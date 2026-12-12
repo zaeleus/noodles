@@ -16,8 +16,8 @@ impl<'a> Writer<'a> {
         self.pos
     }
 
-    pub(super) fn is_full(&self) -> bool {
-        self.pos == self.dst.len()
+    pub(super) fn remaining(&self) -> usize {
+        self.dst.len() - self.pos
     }
 
     pub(super) fn write_u8(&mut self, n: u8) -> io::Result<()> {
@@ -28,10 +28,14 @@ impl<'a> Writer<'a> {
     }
 
     pub(super) fn write_string(&mut self, src: &[u8]) -> io::Result<()> {
-        let end = self.pos.checked_add(src.len()).ok_or_else(write_zero)?;
-        let dst = self.dst.get_mut(self.pos..end).ok_or_else(write_zero)?;
+        let len = src.len();
 
-        dst.copy_from_slice(src);
+        if len > self.remaining() {
+            return Err(write_zero());
+        }
+
+        let end = self.pos + len;
+        self.dst[self.pos..end].copy_from_slice(src);
 
         self.pos = end;
 
@@ -39,72 +43,55 @@ impl<'a> Writer<'a> {
     }
 
     pub(super) fn write_digits(&mut self, n: u32) -> io::Result<()> {
-        let mut unfilled = &mut self.dst[self.pos..];
-        let remaining = unfilled.len();
-        write_digits(&mut unfilled, n)?;
-        self.pos += remaining - unfilled.len();
-        Ok(())
+        if self.remaining() >= u32::FORMATTED_SIZE_DECIMAL {
+            let len = lexical_core::write(n, &mut self.dst[self.pos..]).len();
+            self.pos += len;
+            Ok(())
+        } else {
+            let mut buf = [0; u32::FORMATTED_SIZE_DECIMAL];
+            let s = lexical_core::write(n, &mut buf);
+            self.write_string(s)
+        }
     }
 
     pub(super) fn write_padded_digits(&mut self, n: u32, width: u8) -> io::Result<()> {
-        let mut unfilled = &mut self.dst[self.pos..];
-        let remaining = unfilled.len();
-        write_padded_digits(&mut unfilled, n, width)?;
-        self.pos += remaining - unfilled.len();
-        Ok(())
-    }
+        const ZERO: u8 = b'0';
 
-    pub(super) fn copy_within(&mut self, start: usize, len: usize) -> io::Result<()> {
-        let end = self.pos.checked_add(len).ok_or_else(write_zero)?;
+        let mut buf = [0; u32::FORMATTED_SIZE_DECIMAL];
+        let s = lexical_core::write(n, &mut buf);
 
-        if end > self.dst.len() {
+        let len = s.len().max(usize::from(width));
+
+        if len > self.remaining() {
             return Err(write_zero());
         }
 
-        self.dst.copy_within(start..start + len, self.pos);
+        let pad = len - s.len();
+        let end = self.pos + len;
+        let dst = &mut self.dst[self.pos..end];
+
+        if pad > 0 {
+            dst[..pad].fill(ZERO);
+        }
+
+        dst[pad..].copy_from_slice(s);
 
         self.pos = end;
 
         Ok(())
     }
-}
 
-fn write_string(dst: &mut &mut [u8], src: &[u8]) -> io::Result<()> {
-    let buf = dst.split_off_mut(..src.len()).ok_or_else(write_zero)?;
-    buf.copy_from_slice(src);
-    Ok(())
-}
+    pub(super) fn copy_within(&mut self, start: usize, len: usize) -> io::Result<()> {
+        if len > self.remaining() {
+            return Err(write_zero());
+        }
 
-fn write_digits(dst: &mut &mut [u8], n: u32) -> io::Result<()> {
-    if dst.len() >= u32::FORMATTED_SIZE_DECIMAL {
-        let len = lexical_core::write(n, dst).len();
-        dst.split_off_mut(..len).unwrap();
+        self.dst.copy_within(start..start + len, self.pos);
+
+        self.pos += len;
+
         Ok(())
-    } else {
-        let mut buf = [0; u32::FORMATTED_SIZE_DECIMAL];
-        let s = lexical_core::write(n, &mut buf);
-        write_string(dst, s)
     }
-}
-
-fn write_padded_digits(dst: &mut &mut [u8], n: u32, width: u8) -> io::Result<()> {
-    const ZERO: u8 = b'0';
-
-    let mut buf = [0; u32::FORMATTED_SIZE_DECIMAL];
-    let s = lexical_core::write(n, &mut buf);
-
-    let len = s.len().max(usize::from(width));
-    let d = dst.split_off_mut(..len).ok_or_else(write_zero)?;
-
-    let pad = len - s.len();
-
-    if pad > 0 {
-        d[..pad].fill(ZERO);
-    }
-
-    d[pad..].copy_from_slice(s);
-
-    Ok(())
 }
 
 fn write_zero() -> io::Error {
@@ -119,15 +106,15 @@ mod tests {
     fn test_write_digits() -> io::Result<()> {
         fn t(n: u32, expected: &[u8]) -> io::Result<()> {
             let mut dst = [0; u32::FORMATTED_SIZE_DECIMAL];
-            let mut buf = &mut dst[..];
-            write_digits(&mut buf, n)?;
-            let len = u32::FORMATTED_SIZE_DECIMAL - buf.len();
+            let mut writer = Writer::new(&mut dst);
+            writer.write_digits(n)?;
+            let len = writer.position();
             assert_eq!(&dst[..len], expected);
 
             let mut dst = vec![0; expected.len()];
-            let mut buf = &mut dst[..];
-            write_digits(&mut buf, n)?;
-            assert!(buf.is_empty());
+            let mut writer = Writer::new(&mut dst);
+            writer.write_digits(n)?;
+            assert_eq!(writer.remaining(), 0);
             assert_eq!(dst, expected);
 
             Ok(())
@@ -139,8 +126,9 @@ mod tests {
         t(u32::MAX, b"4294967295")?;
 
         let mut dst = [0; 1];
+        let mut writer = Writer::new(&mut dst);
         assert!(matches!(
-            write_digits(&mut &mut dst[..], 13),
+            writer.write_digits(13),
             Err(e) if e.kind() == io::ErrorKind::WriteZero
         ));
 
@@ -151,9 +139,9 @@ mod tests {
     fn test_write_padded_digits() -> io::Result<()> {
         fn t(n: u32, width: u8, expected: &[u8]) -> io::Result<()> {
             let mut dst = vec![0; expected.len()];
-            let mut buf = &mut dst[..];
-            write_padded_digits(&mut buf, n, width)?;
-            assert!(buf.is_empty());
+            let mut writer = Writer::new(&mut dst);
+            writer.write_padded_digits(n, width)?;
+            assert_eq!(writer.remaining(), 0);
             assert_eq!(dst, expected);
             Ok(())
         }
@@ -166,15 +154,17 @@ mod tests {
 
         // failed for padding
         let mut dst = [0; 1];
+        let mut writer = Writer::new(&mut dst);
         assert!(matches!(
-            write_padded_digits(&mut &mut dst[..], 8, 3),
+            writer.write_padded_digits(8, 3),
             Err(e) if e.kind() == io::ErrorKind::WriteZero
         ));
 
         // failed for digits
         let mut dst = [0; 2];
+        let mut writer = Writer::new(&mut dst);
         assert!(matches!(
-            write_padded_digits(&mut &mut dst[..], 8, 3),
+            writer.write_padded_digits(8, 3),
             Err(e) if e.kind() == io::ErrorKind::WriteZero
         ));
 

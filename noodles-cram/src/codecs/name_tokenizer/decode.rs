@@ -44,7 +44,7 @@ pub fn decode(mut src: &[u8]) -> io::Result<Vec<u8>> {
         )?;
     }
 
-    if !writer.is_full() {
+    if writer.remaining() != 0 {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "invalid destination buffer",
