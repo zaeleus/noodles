@@ -28,7 +28,9 @@ pub fn decode(mut src: &[u8]) -> io::Result<Vec<u8>> {
         .split_first_mut()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "empty readers"))?;
 
-    let mut tokens = Tokens::with_capacity(name_count.get(), token_readers.len());
+    let diff_count = meta_reader.diff_count().min(name_count.get());
+    let token_count = diff_count.saturating_mul(token_readers.len().saturating_sub(1));
+    let mut tokens = Tokens::with_capacity(name_count.get(), token_count);
 
     let mut dst = vec![0; uncompressed_size];
     let mut writer = Writer::new(&mut dst);
@@ -78,7 +80,7 @@ struct Tokens {
 impl Tokens {
     fn with_capacity(name_count: usize, token_count: usize) -> Self {
         Self {
-            tokens: Vec::with_capacity(name_count.saturating_mul(token_count)),
+            tokens: Vec::with_capacity(token_count),
             names: Vec::with_capacity(name_count),
         }
     }
@@ -113,6 +115,10 @@ enum Token {
 struct TokenReader<'a>([&'a [u8]; TYPE_COUNT]);
 
 impl<'a> TokenReader<'a> {
+    fn diff_count(&self) -> usize {
+        self.0[usize::from(Type::Diff)].len() / size_of::<u32>()
+    }
+
     fn read_type(&mut self) -> io::Result<Type> {
         read_u8(&mut self.0[usize::from(Type::Type)]).and_then(decode_type)
     }
