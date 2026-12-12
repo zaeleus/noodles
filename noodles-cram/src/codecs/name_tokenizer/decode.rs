@@ -22,11 +22,7 @@ pub fn decode(mut src: &[u8]) -> io::Result<Vec<u8>> {
     let (uncompressed_size, name_count, compression_method) = read_header(&mut src)?;
 
     let bufs = read_buffers(&mut src, name_count, compression_method)?;
-    let mut readers = build_readers(&bufs);
-
-    let (meta_reader, token_readers) = readers
-        .split_first_mut()
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "empty readers"))?;
+    let (mut meta_reader, mut token_readers) = build_readers(&bufs)?;
 
     let diff_count = meta_reader.diff_count().min(name_count.get());
     let token_count = diff_count.saturating_mul(token_readers.len().saturating_sub(1));
@@ -36,7 +32,13 @@ pub fn decode(mut src: &[u8]) -> io::Result<Vec<u8>> {
     let mut writer = Writer::new(&mut dst);
 
     for i in 0..name_count.get() {
-        decode_name(meta_reader, token_readers, &mut tokens, i, &mut writer)?;
+        decode_name(
+            &mut meta_reader,
+            &mut token_readers,
+            &mut tokens,
+            i,
+            &mut writer,
+        )?;
     }
 
     if !writer.is_full() {
@@ -111,28 +113,49 @@ enum Token {
     Nop,
 }
 
-#[derive(Clone, Debug, Default)]
-struct TokenReader<'a>([&'a [u8]; TYPE_COUNT]);
+struct MetaReader<'a> {
+    ty: &'a [u8],
+    dup: &'a [u8],
+    diff: &'a [u8],
+}
 
-impl<'a> TokenReader<'a> {
+impl<'a> MetaReader<'a> {
     fn diff_count(&self) -> usize {
-        self.0[usize::from(Type::Diff)].len() / size_of::<u32>()
+        self.diff.len() / size_of::<u32>()
     }
 
     fn read_type(&mut self) -> io::Result<Type> {
-        read_u8(&mut self.0[usize::from(Type::Type)]).and_then(decode_type)
+        read_u8(&mut self.ty).and_then(decode_type)
     }
 
     fn read_distance(&mut self, ty: Type) -> io::Result<usize> {
         let reader = match ty {
-            Type::Dup => &mut self.0[usize::from(Type::Dup)],
-            Type::Diff => &mut self.0[usize::from(Type::Diff)],
+            Type::Dup => &mut self.dup,
+            Type::Diff => &mut self.diff,
             _ => return Err(invalid_type(ty)),
         };
 
         read_u32_le(reader).and_then(|n| {
             usize::try_from(n).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
         })
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+struct TokenReader<'a> {
+    ty: &'a [u8],
+    string: &'a [u8],
+    char: &'a [u8],
+    digits0: &'a [u8],
+    dzlen: &'a [u8],
+    digits: &'a [u8],
+    delta: &'a [u8],
+    delta0: &'a [u8],
+}
+
+impl<'a> TokenReader<'a> {
+    fn read_type(&mut self) -> io::Result<Type> {
+        read_u8(&mut self.ty).and_then(decode_type)
     }
 
     fn decode_token(
@@ -144,12 +167,12 @@ impl<'a> TokenReader<'a> {
     ) -> io::Result<Option<Token>> {
         match self.read_type()? {
             Type::Char => {
-                let b = read_char(&mut self.0[usize::from(Type::Char)])?;
+                let b = read_char(&mut self.char)?;
                 writer.write_u8(b)?;
                 Ok(Some(Token::Char(b)))
             }
             Type::String => {
-                let s = read_string(&mut self.0[usize::from(Type::String)])?;
+                let s = read_string(&mut self.string)?;
                 let start = writer.position();
 
                 writer.write_string(s)?;
@@ -160,7 +183,7 @@ impl<'a> TokenReader<'a> {
                 }))
             }
             Type::Digits => {
-                let n = read_u32_le(&mut self.0[usize::from(Type::Digits)])?;
+                let n = read_u32_le(&mut self.digits)?;
                 let start = writer.position();
 
                 writer.write_digits(n)?;
@@ -172,8 +195,8 @@ impl<'a> TokenReader<'a> {
                 }))
             }
             Type::Digits0 => {
-                let n = read_u32_le(&mut self.0[usize::from(Type::Digits0)])?;
-                let width = read_u8(&mut self.0[usize::from(Type::DZLen)])?;
+                let n = read_u32_le(&mut self.digits0)?;
+                let width = read_u8(&mut self.dzlen)?;
                 let start = writer.position();
 
                 writer.write_padded_digits(n, width)?;
@@ -187,7 +210,7 @@ impl<'a> TokenReader<'a> {
             }
             Type::Delta => {
                 let prev_token = prev_span.get(tokens, t);
-                let delta = read_u8(&mut self.0[usize::from(Type::Delta)]).map(u32::from)?;
+                let delta = read_u8(&mut self.delta).map(u32::from)?;
 
                 let Some(Token::Digits { value, .. }) = prev_token else {
                     return Err(io::Error::new(
@@ -215,7 +238,7 @@ impl<'a> TokenReader<'a> {
             }
             Type::Delta0 => {
                 let prev_token = prev_span.get(tokens, t);
-                let delta = read_u8(&mut self.0[usize::from(Type::Delta0)]).map(u32::from)?;
+                let delta = read_u8(&mut self.delta0).map(u32::from)?;
 
                 let Some(Token::PaddedDigits { value, width, .. }) = prev_token else {
                     return Err(io::Error::new(
@@ -411,24 +434,49 @@ fn decode_type(n: u8) -> io::Result<Type> {
     }
 }
 
-fn build_readers(bufs: &[[Buffer; TYPE_COUNT]]) -> Vec<TokenReader<'_>> {
-    bufs.iter()
-        .map(|bs| {
-            bs.each_ref().map(|buf| match buf {
-                Buffer::Empty => &[][..],
-                Buffer::Data(b) => b.as_slice(),
-                Buffer::Duplicate(j, ty) => match &bufs[*j][usize::from(*ty)] {
-                    Buffer::Data(b) => b.as_slice(),
-                    _ => unreachable!(),
-                },
-            })
+fn build_readers(
+    bufs: &[[Buffer; TYPE_COUNT]],
+) -> io::Result<(MetaReader<'_>, Vec<TokenReader<'_>>)> {
+    let (meta_bufs, token_bufs) = bufs
+        .split_first()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "empty readers"))?;
+
+    let meta_reader = MetaReader {
+        ty: resolve_slice(bufs, &meta_bufs[usize::from(Type::Type)]),
+        dup: resolve_slice(bufs, &meta_bufs[usize::from(Type::Dup)]),
+        diff: resolve_slice(bufs, &meta_bufs[usize::from(Type::Diff)]),
+    };
+
+    let token_readers = token_bufs
+        .iter()
+        .map(|bs| TokenReader {
+            ty: resolve_slice(bufs, &bs[usize::from(Type::Type)]),
+            string: resolve_slice(bufs, &bs[usize::from(Type::String)]),
+            char: resolve_slice(bufs, &bs[usize::from(Type::Char)]),
+            digits0: resolve_slice(bufs, &bs[usize::from(Type::Digits0)]),
+            dzlen: resolve_slice(bufs, &bs[usize::from(Type::DZLen)]),
+            digits: resolve_slice(bufs, &bs[usize::from(Type::Digits)]),
+            delta: resolve_slice(bufs, &bs[usize::from(Type::Delta)]),
+            delta0: resolve_slice(bufs, &bs[usize::from(Type::Delta0)]),
         })
-        .map(TokenReader)
-        .collect()
+        .collect();
+
+    Ok((meta_reader, token_readers))
+}
+
+fn resolve_slice<'a>(bufs: &'a [[Buffer; TYPE_COUNT]], buf: &'a Buffer) -> &'a [u8] {
+    match buf {
+        Buffer::Empty => &[][..],
+        Buffer::Data(b) => b.as_slice(),
+        Buffer::Duplicate(j, ty) => match &bufs[*j][usize::from(*ty)] {
+            Buffer::Data(b) => b.as_slice(),
+            _ => unreachable!(),
+        },
+    }
 }
 
 fn decode_name<'a>(
-    meta_reader: &mut TokenReader<'a>,
+    meta_reader: &mut MetaReader<'a>,
     token_readers: &mut [TokenReader<'a>],
     tokens: &mut Tokens,
     i: usize,
