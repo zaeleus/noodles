@@ -16,6 +16,10 @@ pub(super) fn parse_array<'a>(src: &mut &'a [u8]) -> io::Result<Array<'a>> {
 
     if !buf.is_empty() {
         consume_delimiter(&mut buf)?;
+
+        if buf.is_empty() {
+            return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
+        }
     }
 
     match subtype {
@@ -70,6 +74,11 @@ mod tests {
 
         assert!(matches!(
             parse_array(&mut &b"\t"[..]),
+            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof
+        ));
+
+        assert!(matches!(
+            parse_array(&mut &b"C,"[..]),
             Err(e) if e.kind() == io::ErrorKind::UnexpectedEof
         ));
 

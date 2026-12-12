@@ -8,6 +8,8 @@
 
   * sam/record/data/field/value/array: Fix parsing empty arrays ([#534]).
 
+    Empty arrays also can no longer have a trailing comma.
+
 [#515]: https://github.com/zaeleus/noodles/issues/515
 [#534]: https://github.com/zaeleus/noodles/issues/534
 
