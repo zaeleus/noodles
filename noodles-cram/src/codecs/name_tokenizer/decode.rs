@@ -24,15 +24,25 @@ pub fn decode(mut src: &[u8]) -> io::Result<Vec<u8>> {
     let bufs = read_buffers(&mut src, name_count, compression_method)?;
     let mut readers = build_readers(&bufs);
 
-    let token_count = readers.len().saturating_sub(1);
-    let mut tokens = Tokens::with_capacity(name_count.get(), token_count);
+    let (meta_reader, token_readers) = readers
+        .split_first_mut()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "empty readers"))?;
 
-    for i in 0..name_count.get() {
-        read_tokens(&mut readers, &mut tokens, i)?;
-    }
+    let mut tokens = Tokens::with_capacity(name_count.get(), token_readers.len());
 
     let mut dst = vec![0; uncompressed_size];
-    write_names(&mut dst, &tokens)?;
+    let mut buf = &mut dst[..];
+
+    for i in 0..name_count.get() {
+        decode_name(meta_reader, token_readers, &mut tokens, i, &mut buf)?;
+    }
+
+    if !buf.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "invalid destination buffer",
+        ));
+    }
 
     Ok(dst)
 }
@@ -52,10 +62,6 @@ impl<'a> Tokens<'a> {
 
     fn get_range(&self, i: usize) -> Option<Range<usize>> {
         self.ranges.get(i).cloned()
-    }
-
-    fn tokens(&self) -> impl Iterator<Item = &[Token<'a>]> {
-        self.ranges.iter().map(|r| &self.tokens[r.clone()])
     }
 }
 
@@ -328,17 +334,14 @@ fn build_readers(bufs: &[[Buffer; TYPE_COUNT]]) -> Vec<TokenReader<'_>> {
         .collect()
 }
 
-fn read_tokens<'a>(
-    readers: &mut [TokenReader<'a>],
+fn decode_name<'a>(
+    meta_reader: &mut TokenReader<'a>,
+    token_readers: &mut [TokenReader<'a>],
     tokens: &mut Tokens<'a>,
     i: usize,
+    dst: &mut &mut [u8],
 ) -> io::Result<()> {
-    let (meta_reader, token_readers) = readers
-        .split_first_mut()
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "empty readers"))?;
-
     let ty = meta_reader.read_type()?;
-
     let dist = meta_reader.read_distance(ty)?;
 
     let j = i.checked_sub(dist).ok_or_else(|| {
@@ -353,6 +356,9 @@ fn read_tokens<'a>(
             io::Error::new(io::ErrorKind::InvalidData, "invalid duplicate distance")
         })?;
 
+        write_name(dst, &tokens.tokens[range.clone()])?;
+        write_u8(dst, NUL)?;
+
         tokens.ranges.push(range);
 
         Ok(())
@@ -364,8 +370,10 @@ fn read_tokens<'a>(
             let prev_tokens = prev_range.as_ref().map(|r| &tokens.tokens[r.clone()]);
 
             if let Some(token) = reader.read_token(prev_tokens, t)? {
+                write_token(dst, token)?;
                 tokens.tokens.push(token);
             } else {
+                write_u8(dst, NUL)?;
                 let end = tokens.tokens.len();
                 tokens.ranges.push(start..end);
                 return Ok(());
@@ -379,19 +387,13 @@ fn read_tokens<'a>(
     }
 }
 
-fn write_names(mut dst: &mut [u8], tokens: &Tokens<'_>) -> io::Result<()> {
-    for ts in tokens.tokens() {
-        write_name(&mut dst, ts)?;
-        write_u8(&mut dst, NUL)?;
-    }
-
-    if dst.is_empty() {
-        Ok(())
-    } else {
-        Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "invalid destination buffer",
-        ))
+fn write_token(dst: &mut &mut [u8], token: Token<'_>) -> io::Result<()> {
+    match token {
+        Token::Char(c) => write_u8(dst, c),
+        Token::String(s) => write_string(dst, s),
+        Token::Digits(d) => write_digits(dst, d),
+        Token::PaddedDigits(d, l) => write_padded_digits(dst, d, l),
+        Token::Nop => Ok(()),
     }
 }
 
@@ -578,38 +580,6 @@ I17_08765:2:124:45613:16161#9\0\
 
         assert!(matches!(
             decode_type(13),
-            Err(e) if e.kind() == io::ErrorKind::InvalidData
-        ));
-
-        Ok(())
-    }
-
-    #[test]
-    fn test_write_names() -> io::Result<()> {
-        let tokens = Tokens {
-            tokens: vec![
-                Token::Char(b'r'),
-                Token::Digits(1),
-                Token::String(b"r"),
-                Token::PaddedDigits(2, 3),
-                Token::Nop,
-            ],
-            ranges: vec![0..2, 2..5],
-        };
-
-        let mut dst = [0; 8];
-        write_names(&mut dst, &tokens)?;
-        assert_eq!(dst, *b"r1\0r002\0");
-
-        let mut dst = [0; 6];
-        assert!(matches!(
-            write_names(&mut dst, &tokens),
-            Err(e) if e.kind() == io::ErrorKind::WriteZero
-        ));
-
-        let mut dst = [0; 10];
-        assert!(matches!(
-            write_names(&mut dst, &tokens),
             Err(e) if e.kind() == io::ErrorKind::InvalidData
         ));
 
