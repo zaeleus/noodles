@@ -26,7 +26,7 @@ pub fn decode(mut src: &[u8]) -> io::Result<Vec<u8>> {
 
     let diff_count = meta_reader.diff_count().min(name_count.get());
     let token_count = diff_count.saturating_mul(token_readers.len().saturating_sub(1));
-    let mut tokens = Tokens::with_capacity(name_count.get(), token_count);
+    let mut names = Names::with_capacity(name_count.get(), token_count);
 
     let mut dst = vec![0; uncompressed_size];
     let mut writer = Writer::new(&mut dst);
@@ -35,7 +35,7 @@ pub fn decode(mut src: &[u8]) -> io::Result<Vec<u8>> {
         decode_name(
             &mut meta_reader,
             &mut token_readers,
-            &mut tokens,
+            &mut names,
             i,
             &mut writer,
         )?;
@@ -74,21 +74,21 @@ struct Name {
     dst_len: usize,
 }
 
-struct Tokens {
+struct Names {
+    entries: Vec<Name>,
     tokens: Vec<Token>,
-    names: Vec<Name>,
 }
 
-impl Tokens {
+impl Names {
     fn with_capacity(name_count: usize, token_count: usize) -> Self {
         Self {
+            entries: Vec::with_capacity(name_count),
             tokens: Vec::with_capacity(token_count),
-            names: Vec::with_capacity(name_count),
         }
     }
 
-    fn get_name(&self, i: usize) -> Option<Name> {
-        self.names.get(i).copied()
+    fn get(&self, i: usize) -> Option<Name> {
+        self.entries.get(i).copied()
     }
 }
 
@@ -478,7 +478,7 @@ fn resolve_slice<'a>(bufs: &'a [[Buffer; TYPE_COUNT]], buf: &'a Buffer) -> &'a [
 fn decode_name<'a>(
     meta_reader: &mut MetaReader<'a>,
     token_readers: &mut [TokenReader<'a>],
-    tokens: &mut Tokens,
+    names: &mut Names,
     i: usize,
     writer: &mut Writer<'_>,
 ) -> io::Result<()> {
@@ -493,34 +493,30 @@ fn decode_name<'a>(
     })?;
 
     if ty == Type::Dup {
-        let name = tokens.get_name(j).ok_or_else(|| {
+        let name = names.get(j).ok_or_else(|| {
             io::Error::new(io::ErrorKind::InvalidData, "invalid duplicate distance")
         })?;
 
         writer.copy_within(name.dst_start, name.dst_len)?;
 
-        tokens.names.push(name);
+        names.entries.push(name);
 
         Ok(())
     } else {
-        let prev_span = tokens
-            .get_name(j)
-            .map(|name| name.tokens)
-            .unwrap_or_default();
-
-        let tokens_start = tokens.tokens.len();
+        let prev_span = names.get(j).map(|name| name.tokens).unwrap_or_default();
+        let tokens_start = names.tokens.len();
         let dst_start = writer.position();
 
         for (t, reader) in token_readers.iter_mut().enumerate() {
-            if let Some(token) = reader.decode_token(&tokens.tokens, prev_span, t, writer)? {
-                tokens.tokens.push(token);
+            if let Some(token) = reader.decode_token(&names.tokens, prev_span, t, writer)? {
+                names.tokens.push(token);
             } else {
                 writer.write_u8(NUL)?;
 
-                tokens.names.push(Name {
+                names.entries.push(Name {
                     tokens: TokenSpan {
                         start: tokens_start,
-                        len: tokens.tokens.len() - tokens_start,
+                        len: names.tokens.len() - tokens_start,
                     },
                     dst_start,
                     dst_len: writer.position() - dst_start,
