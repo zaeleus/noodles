@@ -21,6 +21,9 @@
     In rANS Nx16 and the adaptive arithmetic coder (AAC) decoders, this
     previously panicked when the uncompressed data was truncated.
 
+  * cram/codecs/fqzcomp/parameters: Validate run lengths and values in array
+    reader ([#504]).
+
   * cram/codecs/rans_nx16/decode/stripe: Validate decoded chunk sizes.
 
   * cram/codecs/rans_nx16/encode/order_1: Fix interleaving states ([#452]).

@@ -103,58 +103,87 @@ fn read_selector_table(src: &mut &[u8]) -> io::Result<Vec<u8>> {
 }
 
 pub fn read_array(src: &mut &[u8], n: usize) -> io::Result<Vec<u8>> {
-    let (mut j, mut z) = (0, 0);
-    let mut last = 0;
+    let mut dst = vec![0; n];
+    let mut buf = &mut dst[..];
 
-    let mut runs = vec![0; n];
+    let mut prev_run_len = 0;
+    let mut value: u8 = 0;
 
-    while z < n {
-        let run = read_u8(src)?;
+    while !buf.is_empty() {
+        let run_len = read_u8(src)?;
 
-        runs[j] = run;
-        j += 1;
-        z += usize::from(run);
+        let count = if run_len == prev_run_len {
+            let m = read_u8(src).map(usize::from)?;
+            m + 1
+        } else {
+            1
+        };
 
-        if run == last {
-            let copy = read_u8(src)?;
+        prev_run_len = run_len;
 
-            for _ in 0..copy {
-                runs[j] = run;
-                j += 1;
-            }
+        for _ in 0..count {
+            let end = usize::from(run_len);
 
-            z += usize::from(run) * usize::from(copy);
-        }
+            let chunk = buf
+                .split_off_mut(..end)
+                .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidData))?;
 
-        last = run;
-    }
+            chunk.fill(value);
 
-    let mut a = vec![0; n];
-
-    let mut i = 0;
-    j = 0;
-    z = 0;
-
-    while z < n {
-        let mut run_len = 0;
-
-        loop {
-            let part = runs[j];
-            j += 1;
-            run_len += usize::from(part);
-
-            if part != 255 {
-                break;
+            if run_len != u8::MAX && !buf.is_empty() {
+                value = value
+                    .checked_add(1)
+                    .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidData))?;
             }
         }
-
-        for _ in 0..run_len {
-            a[z] = i;
-            z += 1;
-        }
-
-        i += 1;
     }
 
-    Ok(a)
+    Ok(dst)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_read_array() -> io::Result<()> {
+        // § 6.2 "FQZComp Data Stream" (2025-04-07)
+        assert_eq!(
+            read_array(&mut &[1, 1, 0, 0, 1, 1, 2, 4][..], 10)?,
+            [0, 1, 3, 4, 5, 6, 7, 7, 7, 7]
+        );
+
+        assert_eq!(read_array(&mut &[255, 255, 0, 90][..], 600)?, vec![0; 600]);
+
+        assert_eq!(
+            read_array(&mut &[0x01, 0x01, 0xfe][..], 256)?,
+            (0..=255).collect::<Vec<_>>()
+        );
+
+        // run length > n
+        assert!(matches!(
+            read_array(&mut &[0x05][..], 4),
+            Err(e) if e.kind() == io::ErrorKind::InvalidData
+        ));
+
+        // repeated run length > n
+        assert!(matches!(
+            read_array(&mut &[0x02, 0x02, 0x01][..], 4),
+            Err(e) if e.kind() == io::ErrorKind::InvalidData
+        ));
+
+        // value > u8::MAX
+        assert!(matches!(
+            read_array(&mut &[0x01, 0x00, 0x00, 0xfe][..], 256),
+            Err(e) if e.kind() == io::ErrorKind::InvalidData
+        ));
+
+        // value > u8::MAX (#504)
+        assert!(matches!(
+            read_array(&mut &[0x00, 0xff, 0x00][..], 256),
+            Err(e) if e.kind() == io::ErrorKind::InvalidData
+        ));
+
+        Ok(())
+    }
 }
