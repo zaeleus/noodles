@@ -4,6 +4,10 @@
 
 ### Fixed
 
+  * sam/header/programs: Return error on missing previous program ID ([#531]).
+
+    This previously panicked.
+
   * sam/record/data: Stop iterating over fields on error ([#515]).
 
   * sam/record/data/field/value/array: Fix parsing empty arrays ([#534]).
@@ -11,6 +15,7 @@
     Empty arrays also can no longer have a trailing comma.
 
 [#515]: https://github.com/zaeleus/noodles/issues/515
+[#531]: https://github.com/zaeleus/noodles/issues/531
 [#534]: https://github.com/zaeleus/noodles/issues/534
 
 ## 0.95.0 - 2026-12-03

@@ -146,7 +146,8 @@ impl Programs {
     ///
     /// # Errors
     ///
-    /// This returns an `io::Error` if any program chain has a cycle.
+    /// This returns an `io::Error` if a previous program ID is missing or any program chain has a
+    /// cycle.
     ///
     /// # Examples
     ///
@@ -174,7 +175,7 @@ impl Programs {
 
         for (id, map) in &self.0 {
             if let Some(previous_program_id) = map.other_fields().get(&tag::PREVIOUS_PROGRAM_ID) {
-                if has_cycle(&self.0, previous_program_id.as_ref(), id.as_ref()) {
+                if has_cycle(&self.0, previous_program_id.as_ref(), id.as_ref())? {
                     return Err(io::Error::new(io::ErrorKind::InvalidData, "cycle detected"));
                 }
 
@@ -192,19 +193,20 @@ impl Programs {
     }
 }
 
-fn has_cycle<'a>(graph: &'a Inner, mut parent_id: &'a BStr, node_id: &'a BStr) -> bool {
+fn has_cycle<'a>(graph: &'a Inner, mut parent_id: &'a BStr, node_id: &'a BStr) -> io::Result<bool> {
     loop {
-        // SAFETY: `parent_id` is guaranteed to be in the graph.
-        let node = &graph[parent_id];
+        let node = graph.get(parent_id).ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidData, "invalid previous program ID")
+        })?;
 
         if let Some(previous_program_id) = node.other_fields().get(&tag::PREVIOUS_PROGRAM_ID) {
             parent_id = previous_program_id.as_ref();
 
             if parent_id == node_id {
-                return true;
+                return Ok(true);
             }
         } else {
-            return false;
+            return Ok(false);
         }
     }
 }
@@ -345,6 +347,31 @@ mod tests {
 
         assert!(matches!(
             header.programs().leaves(),
+            Err(e) if e.kind() == io::ErrorKind::InvalidData
+        ));
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_leaves_with_missing_previous_program_id()
+    -> Result<(), crate::header::record::value::map::builder::BuildError> {
+        let mut header = Header::builder()
+            .add_program(
+                "pg1",
+                Map::builder()
+                    .insert(tag::PREVIOUS_PROGRAM_ID, "pg0")
+                    .build()?,
+            )
+            .build();
+
+        assert!(matches!(
+            header.programs().leaves(),
+            Err(e) if e.kind() == io::ErrorKind::InvalidData
+        ));
+
+        assert!(matches!(
+            header.programs_mut().add("pg2", Map::default()),
             Err(e) if e.kind() == io::ErrorKind::InvalidData
         ));
 
