@@ -1,9 +1,10 @@
 use std::{array, io};
 
+use super::read_run_length;
 use crate::codecs::{
     aac::{
         decode::read_symbol_count,
-        rle::{CONTINUE, CONTINUE_CONTEXT, INITIAL_CONTEXT, MODEL_COUNT, MODEL_SYMBOL_COUNT},
+        rle::{MODEL_COUNT, MODEL_SYMBOL_COUNT},
     },
     range_coder::{self, Model},
 };
@@ -24,18 +25,7 @@ pub(super) fn decode(src: &mut &[u8], dst: &mut [u8]) -> io::Result<()> {
 
         *d = sym;
 
-        let mut rle_model = &mut rle_models[usize::from(sym)];
-
-        let mut n = rle_model.decode(src, &mut decoder).map(usize::from)?;
-        let mut len = n;
-
-        rle_model = &mut rle_models[INITIAL_CONTEXT];
-
-        while n == CONTINUE {
-            n = rle_model.decode(src, &mut decoder).map(usize::from)?;
-            len += n;
-            rle_model = &mut rle_models[CONTINUE_CONTEXT];
-        }
+        let len = read_run_length(src, &mut decoder, &mut rle_models, sym)?;
 
         for e in iter.by_ref().take(len) {
             *e = sym;
