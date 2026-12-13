@@ -11,6 +11,8 @@ use crate::codecs::{
     range_coder::{self, Model},
 };
 
+const CHUNK_SIZE: usize = 16;
+
 pub(super) fn decode(src: &mut &[u8], flags: Flags, dst: &mut [u8]) -> io::Result<()> {
     if flags.order() == 0 {
         order_0::decode(src, dst)
@@ -28,7 +30,7 @@ fn read_run_length(
     let mut rle_model = &mut rle_models[usize::from(sym)];
 
     let mut n = rle_model.decode(src, decoder).map(usize::from)?;
-    let mut len = n;
+    let mut len = n + 1;
 
     rle_model = &mut rle_models[INITIAL_CONTEXT];
 
@@ -39,4 +41,8 @@ fn read_run_length(
     }
 
     Ok(len)
+}
+
+fn invalid_run_length() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, "invalid run length")
 }
