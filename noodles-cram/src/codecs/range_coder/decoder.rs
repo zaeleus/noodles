@@ -1,7 +1,5 @@
 use std::io;
 
-use crate::io::reader::num::read_u8;
-
 #[derive(Debug)]
 pub struct Decoder {
     range: u32,
@@ -38,6 +36,12 @@ impl Decoder {
 
         Ok(())
     }
+}
+
+fn read_u8(src: &mut &[u8]) -> io::Result<u8> {
+    src.split_off_first()
+        .copied()
+        .ok_or_else(|| io::Error::from(io::ErrorKind::UnexpectedEof))
 }
 
 fn read_u32_be(src: &mut &[u8]) -> io::Result<u32> {
