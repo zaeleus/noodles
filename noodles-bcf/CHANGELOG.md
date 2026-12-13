@@ -4,11 +4,14 @@
 
 ### Changed
 
+  * bcf/fs/index: Fit CSI parameters from header contig lengths ([#538]).
+
   * bcf/io/reader/header: Validate format version in header reader ([#453]).
 
     This is to prevent reading BCF 2.1, which is not supported.
 
 [#453]: https://github.com/zaeleus/noodles/issues/453
+[#538]: https://github.com/zaeleus/noodles/issues/538
 
 ### Fixed
 

@@ -1,10 +1,17 @@
 use std::{io, path::Path};
 
 use noodles_bgzf as bgzf;
+use noodles_core::Position;
 use noodles_csi::{self as csi, binning_index::index::reference_sequence::bin::Chunk};
-use noodles_vcf::variant::Record as _;
+use noodles_vcf::{header::Contigs, variant::Record as _};
 
 use crate::{Record, io::Reader};
+
+#[cfg(target_pointer_width = "16")]
+const MAX_BCF_POSITION: Position = Position::new(u16::MAX as usize).unwrap();
+
+#[cfg(not(target_pointer_width = "16"))]
+const MAX_BCF_POSITION: Position = Position::new(1 << 31).unwrap();
 
 /// Indexes a BCF file.
 ///
@@ -33,7 +40,10 @@ where
 {
     let header = reader.read_header()?;
 
+    let max_position = estimate_max_position(header.contigs())?;
+
     let mut indexer = crate::index::indexer::Builder::default()
+        .set_max_position_hint(max_position)
         .build()
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
 
@@ -63,23 +73,50 @@ where
     Ok(indexer.build(header.contigs().len()))
 }
 
+fn estimate_max_position(contigs: &Contigs) -> io::Result<Position> {
+    let mut has_missing_length = false;
+    let mut max_len = 0;
+
+    for contig in contigs.values() {
+        if let Some(len) = contig.length() {
+            if len == 0 {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "invalid reference sequence length",
+                ));
+            } else {
+                max_len = max_len.max(len);
+            }
+        } else {
+            has_missing_length = true;
+        }
+    }
+
+    if has_missing_length {
+        return Ok(MAX_BCF_POSITION);
+    }
+
+    Ok(Position::new(max_len).unwrap_or(MAX_BCF_POSITION))
+}
+
 #[cfg(test)]
 mod tests {
     use noodles_core::Position;
     use noodles_csi::{BinningIndex, binning_index::ReferenceSequence as _};
     use noodles_vcf::{
         self as vcf,
+        header::record::value::{Map, map::Contig},
         variant::{RecordBuf, io::Write},
     };
 
     use super::*;
 
     #[test]
-    fn test_index() -> io::Result<()> {
+    fn test_index() -> Result<(), Box<dyn std::error::Error>> {
         let mut writer = crate::io::Writer::new(Vec::new());
 
         let header = vcf::Header::builder()
-            .add_contig("sq0", Default::default())
+            .add_contig("sq0", Map::<Contig>::builder().set_length(1).build()?)
             .build();
 
         writer.write_header(&header)?;
@@ -119,6 +156,53 @@ mod tests {
         );
 
         assert_eq!(index.unplaced_unmapped_record_count(), Some(0));
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_estimate_max_position() -> Result<(), Box<dyn std::error::Error>> {
+        let contigs = Contigs::new();
+        assert_eq!(estimate_max_position(&contigs)?, MAX_BCF_POSITION);
+
+        let contigs = [
+            (
+                String::from("sq0"),
+                Map::<Contig>::builder().set_length(8).build()?,
+            ),
+            (
+                String::from("sq1"),
+                Map::<Contig>::builder().set_length(13).build()?,
+            ),
+        ]
+        .into_iter()
+        .collect();
+        assert_eq!(
+            estimate_max_position(&contigs)?,
+            const { Position::new(13).unwrap() }
+        );
+
+        let contigs = [
+            (
+                String::from("sq0"),
+                Map::<Contig>::builder().set_length(8).build()?,
+            ),
+            (String::from("sq1"), Map::<Contig>::default()),
+        ]
+        .into_iter()
+        .collect();
+        assert_eq!(estimate_max_position(&contigs)?, MAX_BCF_POSITION);
+
+        let contigs = [(
+            String::from("sq0"),
+            Map::<Contig>::builder().set_length(0).build()?,
+        )]
+        .into_iter()
+        .collect();
+        assert!(matches!(
+            estimate_max_position(&contigs),
+            Err(e) if e.kind() == io::ErrorKind::InvalidData
+        ));
 
         Ok(())
     }

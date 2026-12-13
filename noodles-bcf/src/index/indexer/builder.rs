@@ -36,7 +36,6 @@ pub(crate) struct Builder {
 }
 
 impl Builder {
-    #[allow(dead_code)]
     pub(crate) fn set_max_position_hint(mut self, max_position_hint: Position) -> Self {
         self.max_position_hint = Some(max_position_hint);
         self
