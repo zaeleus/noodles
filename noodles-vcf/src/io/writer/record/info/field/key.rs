@@ -3,6 +3,10 @@ use std::{
     io::{self, Write},
 };
 
+use crate::{Header, header::FileFormat};
+
+const VCF_4_3: FileFormat = FileFormat::new(4, 3);
+
 /// An error returned when an info field key fails to write.
 #[derive(Debug)]
 pub enum WriteError {
@@ -30,49 +34,88 @@ impl fmt::Display for WriteError {
     }
 }
 
-pub(super) fn write_key<W>(writer: &mut W, key: &str) -> Result<(), WriteError>
+pub(super) fn write_key<W>(writer: &mut W, header: &Header, key: &str) -> Result<(), WriteError>
 where
     W: Write,
 {
-    if is_valid(key) {
+    if is_valid(header.file_format(), key) {
         writer.write_all(key.as_bytes()).map_err(WriteError::Io)
     } else {
         Err(WriteError::Invalid(key.into()))
     }
 }
 
-// § 1.6.1.8 "Fixed fields: INFO" (2023-08-23): "`^([A-Za-z_][0-9A-Za-z_.]*|1000G)$`".
-fn is_valid(s: &str) -> bool {
+fn is_valid(file_format: FileFormat, s: &str) -> bool {
     use crate::variant::record::info::field::key;
 
     fn is_valid_char(c: char) -> bool {
         c.is_ascii_alphanumeric() || matches!(c, '_' | '.')
     }
 
-    let mut chars = s.chars();
+    if file_format < VCF_4_3 {
+        !s.is_empty()
+            && !s
+                .chars()
+                .any(|c| c.is_whitespace() || matches!(c, ';' | '=' | ','))
+    } else {
+        // § 1.6.1.8 "Fixed fields: INFO" (2023-08-23): "`^([A-Za-z_][0-9A-Za-z_.]*|1000G)$`".
+        let mut chars = s.chars();
 
-    let is_valid_first_char = chars
-        .next()
-        .map(|c| c.is_ascii_alphabetic() || c == '_')
-        .unwrap_or_default();
+        let is_valid_first_char = chars
+            .next()
+            .map(|c| c.is_ascii_alphabetic() || c == '_')
+            .unwrap_or_default();
 
-    (is_valid_first_char && chars.all(is_valid_char)) || s == key::IS_IN_1000_GENOMES
+        (is_valid_first_char && chars.all(is_valid_char)) || s == key::IS_IN_1000_GENOMES
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    const VCF_4_2: FileFormat = FileFormat::new(4, 2);
+
     #[test]
     fn test_write_key() -> Result<(), WriteError> {
+        fn t(
+            buf: &mut Vec<u8>,
+            header: &Header,
+            key: &str,
+            expected: &[u8],
+        ) -> Result<(), WriteError> {
+            buf.clear();
+            write_key(buf, header, key)?;
+            assert_eq!(buf, expected);
+            Ok(())
+        }
+
         let mut buf = Vec::new();
 
-        buf.clear();
-        write_key(&mut buf, "NS")?;
-        assert_eq!(buf, b"NS");
+        let header = Header::builder().set_file_format(VCF_4_2).build();
 
+        t(&mut buf, &header, "NS", b"NS")?;
+        t(&mut buf, &header, "13", b"13")?;
+
+        buf.clear();
         assert!(matches!(
-            write_key(&mut buf, "A A"),
+            write_key(&mut buf, &header, "A A"),
+            Err(WriteError::Invalid(s)) if s == "A A"
+        ));
+
+        let header = Header::builder().set_file_format(VCF_4_3).build();
+
+        t(&mut buf, &header, "NS", b"NS")?;
+
+        buf.clear();
+        assert!(matches!(
+            write_key(&mut buf, &header, "13"),
+            Err(WriteError::Invalid(s)) if s == "13"
+        ));
+
+        buf.clear();
+        assert!(matches!(
+            write_key(&mut buf, &header, "A A"),
             Err(WriteError::Invalid(s)) if s == "A A"
         ));
 
@@ -81,11 +124,28 @@ mod tests {
 
     #[test]
     fn test_is_valid() {
-        assert!(is_valid("NS"));
-        assert!(is_valid("MQ0"));
-        assert!(is_valid("1000G"));
+        assert!(is_valid(VCF_4_2, "NS"));
+        assert!(is_valid(VCF_4_2, "MQ0"));
+        assert!(is_valid(VCF_4_2, "1000G"));
+        assert!(is_valid(VCF_4_2, "13"));
 
-        assert!(!is_valid(""));
-        assert!(!is_valid("A A"));
+        assert!(!is_valid(VCF_4_2, ""));
+        assert!(!is_valid(VCF_4_2, "\t"));
+        assert!(!is_valid(VCF_4_2, ";"));
+        assert!(!is_valid(VCF_4_2, "="));
+        assert!(!is_valid(VCF_4_2, ","));
+        assert!(!is_valid(VCF_4_2, "A A"));
+
+        assert!(is_valid(VCF_4_3, "NS"));
+        assert!(is_valid(VCF_4_3, "MQ0"));
+        assert!(is_valid(VCF_4_3, "1000G"));
+
+        assert!(!is_valid(VCF_4_3, ""));
+        assert!(!is_valid(VCF_4_3, "\t"));
+        assert!(!is_valid(VCF_4_3, ";"));
+        assert!(!is_valid(VCF_4_3, "="));
+        assert!(!is_valid(VCF_4_3, ","));
+        assert!(!is_valid(VCF_4_3, "13"));
+        assert!(!is_valid(VCF_4_3, "A A"));
     }
 }

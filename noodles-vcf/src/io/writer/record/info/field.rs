@@ -7,7 +7,7 @@ use std::{
 };
 
 use self::{key::write_key, value::write_value};
-use crate::{io::writer::record::MISSING, variant::record::info::field::Value};
+use crate::{Header, io::writer::record::MISSING, variant::record::info::field::Value};
 
 /// An error returned when an info field fails to write.
 #[derive(Debug)]
@@ -42,6 +42,7 @@ impl fmt::Display for WriteError {
 
 pub(super) fn write_field<W>(
     writer: &mut W,
+    header: &Header,
     key: &str,
     value: Option<&Value>,
 ) -> Result<(), WriteError>
@@ -50,7 +51,7 @@ where
 {
     const SEPARATOR: &[u8] = b"=";
 
-    write_key(writer, key).map_err(WriteError::InvalidKey)?;
+    write_key(writer, header, key).map_err(WriteError::InvalidKey)?;
 
     match value {
         Some(Value::Flag) => {}

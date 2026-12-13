@@ -53,7 +53,7 @@ where
                 writer.write_all(DELIMITER).map_err(WriteError::Io)?;
             }
 
-            write_field(writer, key, value.as_ref()).map_err(WriteError::InvalidField)?;
+            write_field(writer, header, key, value.as_ref()).map_err(WriteError::InvalidField)?;
         }
     }
 

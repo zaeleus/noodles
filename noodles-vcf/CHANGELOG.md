@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+  * vcf/io/writer/record/info/field/key: Relax validation for VCF < 4.3
+    ([#532]).
+
+[#532]: https://github.com/zaeleus/noodles/issues/532
+
 ## 0.98.0 - 2026-12-03
 
 ### Changed
