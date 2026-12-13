@@ -1,6 +1,6 @@
 use std::num::NonZero;
 
-use crate::codecs::aac::Model;
+use crate::codecs::range_coder::Model;
 
 // § 6.1 "FQZComp Models" (2023-03-15).
 const QUALITY_MODEL_COUNT: usize = 1 << 16;

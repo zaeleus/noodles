@@ -1,7 +1,7 @@
 use std::io;
 
 use super::read_symbol_count;
-use crate::codecs::aac::{Model, RangeCoder};
+use crate::codecs::range_coder::{Model, RangeCoder};
 
 pub(super) fn decode(src: &mut &[u8], dst: &mut Vec<u8>) -> io::Result<()> {
     let symbol_count = read_symbol_count(src)?;

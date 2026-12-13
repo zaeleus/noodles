@@ -1,5 +1,8 @@
+mod model;
+
 use std::io::{self, Write};
 
+pub use self::model::Model;
 use crate::io::{reader::num::read_u8, writer::num::write_u8};
 
 #[derive(Debug)]

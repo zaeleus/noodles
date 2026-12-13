@@ -8,7 +8,7 @@ use super::{
     parameters::{self, parameter},
 };
 use crate::{
-    codecs::aac::RangeCoder,
+    codecs::range_coder::RangeCoder,
     io::writer::num::{write_u8, write_u16_le, write_uint7},
 };
 

@@ -4,7 +4,7 @@ use super::{
     Models,
     parameters::{Parameters, fqz_decode_params, parameter::Parameter},
 };
-use crate::{codecs::aac::RangeCoder, io::reader::num::read_uint7_as};
+use crate::{codecs::range_coder::RangeCoder, io::reader::num::read_uint7_as};
 
 pub fn decode(mut src: &[u8]) -> io::Result<Vec<u8>> {
     let uncompressed_size = read_uncompressed_size(&mut src)?;

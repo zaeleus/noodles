@@ -1,7 +1,7 @@
 use std::io;
 
 use super::{count_symbols, write_symbol_count};
-use crate::codecs::aac::{Model, RangeCoder};
+use crate::codecs::range_coder::{Model, RangeCoder};
 
 const CONTEXT_SIZE: usize = 2;
 const NUL: u8 = 0x00;

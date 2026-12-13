@@ -7,6 +7,7 @@ pub(crate) mod fqzcomp;
 pub(crate) mod gzip;
 pub(crate) mod lzma;
 pub(crate) mod name_tokenizer;
+mod range_coder;
 pub mod rans_4x8;
 pub mod rans_nx16;
 

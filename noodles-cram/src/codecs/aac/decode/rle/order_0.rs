@@ -1,9 +1,11 @@
 use std::io;
 
-use crate::codecs::aac::{
-    Model, RangeCoder,
-    decode::read_symbol_count,
-    rle::{CONTINUE, CONTINUE_CONTEXT, INITIAL_CONTEXT, MODEL_COUNT, MODEL_SYMBOL_COUNT},
+use crate::codecs::{
+    aac::{
+        decode::read_symbol_count,
+        rle::{CONTINUE, CONTINUE_CONTEXT, INITIAL_CONTEXT, MODEL_COUNT, MODEL_SYMBOL_COUNT},
+    },
+    range_coder::{Model, RangeCoder},
 };
 
 pub(super) fn decode(src: &mut &[u8], dst: &mut [u8]) -> io::Result<()> {
