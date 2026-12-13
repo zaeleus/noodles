@@ -4,6 +4,7 @@
 pub mod r#async;
 
 pub mod fs;
+pub(crate) mod index;
 pub mod io;
 pub mod record;
 

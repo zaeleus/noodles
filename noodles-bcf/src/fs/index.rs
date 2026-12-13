@@ -1,10 +1,7 @@
 use std::{io, path::Path};
 
 use noodles_bgzf as bgzf;
-use noodles_csi::{
-    self as csi,
-    binning_index::{Indexer, index::reference_sequence::bin::Chunk},
-};
+use noodles_csi::{self as csi, binning_index::index::reference_sequence::bin::Chunk};
 use noodles_vcf::variant::Record as _;
 
 use crate::{Record, io::Reader};
@@ -35,7 +32,10 @@ where
     R: bgzf::io::Read,
 {
     let header = reader.read_header()?;
-    let mut indexer = Indexer::default();
+
+    let mut indexer = crate::index::indexer::Builder::default()
+        .build()
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
 
     let mut record = Record::default();
     let mut start_position = reader.get_ref().virtual_position();
