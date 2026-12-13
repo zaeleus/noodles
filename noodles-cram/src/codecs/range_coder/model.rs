@@ -10,7 +10,7 @@ const MAX_SYMBOL_COUNT: usize = 1 << 8;
 #[derive(Clone, Debug)]
 pub struct Model {
     symbols: Vec<u8>,
-    frequencies: Vec<u32>,
+    frequencies: Vec<u16>,
     total_freq: u32,
 }
 
@@ -24,12 +24,11 @@ impl Model {
         let symbols = (0..len).map(|i| i as u8).collect();
 
         let frequencies = vec![1; len];
-        let frequencies_sum = frequencies.iter().sum();
 
         Self {
             symbols,
             frequencies,
-            total_freq: frequencies_sum,
+            total_freq: len as u32,
         }
     }
 
@@ -39,12 +38,12 @@ impl Model {
         let mut acc = 0;
         let mut x = 0;
 
-        while acc + self.frequencies[x] <= freq {
-            acc += self.frequencies[x];
+        while acc + u32::from(self.frequencies[x]) <= freq {
+            acc += u32::from(self.frequencies[x]);
             x += 1;
         }
 
-        decoder.decode(src, acc, self.frequencies[x])?;
+        decoder.decode(src, acc, u32::from(self.frequencies[x]))?;
 
         self.frequencies[x] += 16;
         self.total_freq += 16;
@@ -71,11 +70,11 @@ impl Model {
         let mut x = 0;
 
         while self.symbols[x] != sym {
-            acc += self.frequencies[x];
+            acc += u32::from(self.frequencies[x]);
             x += 1;
         }
 
-        let sym_freq = self.frequencies[x];
+        let sym_freq = u32::from(self.frequencies[x]);
         encoder.encode(writer, acc, sym_freq, self.total_freq)?;
 
         self.frequencies[x] += 16;
@@ -98,7 +97,7 @@ impl Model {
 
         for freq in &mut self.frequencies {
             *freq -= *freq / 2;
-            total_freq += *freq;
+            total_freq += u32::from(*freq);
         }
 
         self.total_freq = total_freq;
