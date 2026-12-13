@@ -8,13 +8,13 @@ use super::{Decoder, Encoder};
 const MAX_SYMBOL_COUNT: usize = 1 << 8;
 
 #[derive(Clone, Debug)]
-pub struct ArrayModel<const N: usize> {
+pub struct Model<const N: usize> {
     frequencies: [u16; N],
     symbols: [u8; N],
     total_freq: u32,
 }
 
-impl<const N: usize> ArrayModel<N> {
+impl<const N: usize> Model<N> {
     pub fn new(symbol_count: NonZero<usize>) -> Self {
         assert!(N <= MAX_SYMBOL_COUNT);
 

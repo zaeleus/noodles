@@ -5,7 +5,7 @@ use crate::codecs::{
         encode::{count_symbols, write_symbol_count},
         rle::{CONTINUE, CONTINUE_CONTEXT, INITIAL_CONTEXT, MODEL_COUNT, MODEL_SYMBOL_COUNT},
     },
-    range_coder::{self, ArrayModel},
+    range_coder::{self, Model},
 };
 
 const NUL: u8 = 0x00;
@@ -14,10 +14,10 @@ pub(super) fn encode(src: &[u8], dst: &mut Vec<u8>) -> io::Result<()> {
     let symbol_count = count_symbols(src);
     write_symbol_count(dst, symbol_count)?;
 
-    let mut models = vec![ArrayModel::<256>::new(symbol_count); symbol_count.get()];
+    let mut models = vec![Model::<256>::new(symbol_count); symbol_count.get()];
 
     let mut rle_models: [_; MODEL_COUNT] =
-        array::from_fn(|_| ArrayModel::<{ MODEL_SYMBOL_COUNT.get() }>::new(MODEL_SYMBOL_COUNT));
+        array::from_fn(|_| Model::<{ MODEL_SYMBOL_COUNT.get() }>::new(MODEL_SYMBOL_COUNT));
 
     let mut encoder = range_coder::Encoder::default();
 
