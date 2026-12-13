@@ -1,5 +1,6 @@
 use std::{io, num::NonZero};
 
+use super::split_off;
 use crate::io::reader::num::{read_u8, read_uint7_as};
 
 pub(super) fn decode(src: &mut &[u8], len: usize) -> io::Result<Vec<u8>> {
@@ -55,11 +56,6 @@ where
     }
 
     dst
-}
-
-fn split_off<'a>(src: &mut &'a [u8], len: usize) -> io::Result<&'a [u8]> {
-    src.split_off(..len)
-        .ok_or_else(|| io::Error::from(io::ErrorKind::UnexpectedEof))
 }
 
 #[cfg(test)]
