@@ -172,6 +172,36 @@ impl<const N: usize> ArrayModel<N> {
         Ok(sym)
     }
 
+    pub fn encode<W>(&mut self, writer: &mut W, encoder: &mut Encoder, sym: u8) -> io::Result<()>
+    where
+        W: Write,
+    {
+        let mut acc = 0;
+        let mut x = 0;
+
+        while self.symbols[x] != sym {
+            acc += u32::from(self.frequencies[x]);
+            x += 1;
+        }
+
+        let sym_freq = u32::from(self.frequencies[x]);
+        encoder.encode(writer, acc, sym_freq, self.total_freq)?;
+
+        self.frequencies[x] += 16;
+        self.total_freq += 16;
+
+        if self.total_freq > (1 << 16) - 17 {
+            self.renormalize();
+        }
+
+        if x > 0 && self.frequencies[x] > self.frequencies[x - 1] {
+            self.frequencies.swap(x, x - 1);
+            self.symbols.swap(x, x - 1);
+        }
+
+        Ok(())
+    }
+
     fn renormalize(&mut self) {
         let mut total_freq = 0;
 
