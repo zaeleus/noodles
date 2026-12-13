@@ -65,7 +65,10 @@ pub fn encode(lens: &[usize], src: &[u8]) -> io::Result<Vec<u8>> {
         }
 
         let qq = q_hist[usize::from(x)][usize::from(q)];
-        models.qual[usize::from(last as u16)].encode(&mut dst, &mut encoder, qq)?;
+
+        models
+            .qual
+            .encode(last as u16, &mut dst, &mut encoder, qq)?;
 
         let param = &parameters.params[usize::from(x)];
 

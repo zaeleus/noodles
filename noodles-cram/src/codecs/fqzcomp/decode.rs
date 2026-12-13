@@ -52,7 +52,7 @@ pub fn decode(mut src: &[u8]) -> io::Result<Vec<u8>> {
         }
 
         let param = &mut params.params[x];
-        let q = models.qual[usize::from(ctx)].decode(&mut src, &mut decoder)?;
+        let q = models.qual.decode(ctx, &mut src, &mut decoder)?;
 
         let j = usize::from(q);
         dst[i] = param.quality_map().map(|map| map[j]).unwrap_or(q);
