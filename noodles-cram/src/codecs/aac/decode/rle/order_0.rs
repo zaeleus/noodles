@@ -5,7 +5,7 @@ use crate::codecs::{
         decode::read_symbol_count,
         rle::{CONTINUE, CONTINUE_CONTEXT, INITIAL_CONTEXT, MODEL_COUNT, MODEL_SYMBOL_COUNT},
     },
-    range_coder::{Model, RangeCoder},
+    range_coder::{self, Model},
 };
 
 pub(super) fn decode(src: &mut &[u8], dst: &mut [u8]) -> io::Result<()> {
@@ -14,24 +14,24 @@ pub(super) fn decode(src: &mut &[u8], dst: &mut [u8]) -> io::Result<()> {
 
     let mut rle_models = vec![Model::new(MODEL_SYMBOL_COUNT); MODEL_COUNT];
 
-    let mut coder = RangeCoder::new(src)?;
+    let mut decoder = range_coder::Decoder::new(src)?;
 
     let mut iter = dst.iter_mut();
 
     while let Some(d) = iter.next() {
-        let sym = model.decode(src, &mut coder)?;
+        let sym = model.decode(src, &mut decoder)?;
 
         *d = sym;
 
         let mut rle_model = &mut rle_models[usize::from(sym)];
 
-        let mut n = rle_model.decode(src, &mut coder).map(usize::from)?;
+        let mut n = rle_model.decode(src, &mut decoder).map(usize::from)?;
         let mut len = n;
 
         rle_model = &mut rle_models[INITIAL_CONTEXT];
 
         while n == CONTINUE {
-            n = rle_model.decode(src, &mut coder).map(usize::from)?;
+            n = rle_model.decode(src, &mut decoder).map(usize::from)?;
             len += n;
             rle_model = &mut rle_models[CONTINUE_CONTEXT];
         }

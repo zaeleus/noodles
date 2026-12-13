@@ -4,7 +4,7 @@ use super::{
     Models,
     parameters::{Parameters, fqz_decode_params, parameter::Parameter},
 };
-use crate::{codecs::range_coder::RangeCoder, io::reader::num::read_uint7_as};
+use crate::{codecs::range_coder, io::reader::num::read_uint7_as};
 
 pub fn decode(mut src: &[u8]) -> io::Result<Vec<u8>> {
     let uncompressed_size = read_uncompressed_size(&mut src)?;
@@ -12,7 +12,7 @@ pub fn decode(mut src: &[u8]) -> io::Result<Vec<u8>> {
     let mut params = fqz_decode_params(&mut src)?;
 
     let mut models = Models::new(params.max_symbol_count, params.selector_count);
-    let mut range_coder = RangeCoder::new(&mut src)?;
+    let mut decoder = range_coder::Decoder::new(&mut src)?;
 
     let mut i = 0;
 
@@ -30,7 +30,7 @@ pub fn decode(mut src: &[u8]) -> io::Result<Vec<u8>> {
             x = fqz_new_record(
                 &mut src,
                 &mut params,
-                &mut range_coder,
+                &mut decoder,
                 &mut models,
                 &mut record,
                 last_len,
@@ -52,7 +52,7 @@ pub fn decode(mut src: &[u8]) -> io::Result<Vec<u8>> {
         }
 
         let param = &mut params.params[x];
-        let q = models.qual[usize::from(ctx)].decode(&mut src, &mut range_coder)?;
+        let q = models.qual[usize::from(ctx)].decode(&mut src, &mut decoder)?;
 
         let j = usize::from(q);
         dst[i] = param.quality_map().map(|map| map[j]).unwrap_or(q);
@@ -89,7 +89,7 @@ struct Record {
 fn fqz_new_record(
     src: &mut &[u8],
     parameters: &mut Parameters,
-    range_coder: &mut RangeCoder,
+    decoder: &mut range_coder::Decoder,
     models: &mut Models,
     record: &mut Record,
     mut last_len: usize,
@@ -98,7 +98,7 @@ fn fqz_new_record(
     let mut x = 0;
 
     if let Some(model) = models.sel.as_mut() {
-        record.selector = model.decode(src, range_coder)?;
+        record.selector = model.decode(src, decoder)?;
 
         if let Some(table) = parameters.selector_table() {
             let i = usize::from(record.selector);
@@ -109,19 +109,19 @@ fn fqz_new_record(
     let param = &parameters.params[x];
 
     if !param.flags().is_fixed_length() || record.rec_no == 0 {
-        last_len = read_length(src, range_coder, models)?;
+        last_len = read_length(src, decoder, models)?;
     }
 
     record.len = last_len;
 
     if parameters.gflags.has_reversed_values() {
-        let rev = models.rev.decode(src, range_coder).map(decode_bool)?;
+        let rev = models.rev.decode(src, decoder).map(decode_bool)?;
         let len = record.len;
         rev_len.push((rev, len));
     }
 
     if param.flags().has_duplicates() {
-        record.is_duplicate = models.dup.decode(src, range_coder).map(decode_bool)?;
+        record.is_duplicate = models.dup.decode(src, decoder).map(decode_bool)?;
     }
 
     record.rec_no += 1;
@@ -168,13 +168,13 @@ fn fqz_update_context(param: &mut Parameter, q: u8, record: &mut Record) -> u16 
 
 fn read_length(
     src: &mut &[u8],
-    range_coder: &mut RangeCoder,
+    decoder: &mut range_coder::Decoder,
     models: &mut Models,
 ) -> io::Result<usize> {
     let mut buf = [0; 4];
 
     for (d, model) in buf.iter_mut().zip(&mut models.len) {
-        *d = model.decode(src, range_coder)?;
+        *d = model.decode(src, decoder)?;
     }
 
     usize::try_from(u32::from_le_bytes(buf))

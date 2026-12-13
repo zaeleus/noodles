@@ -3,7 +3,7 @@ use std::{
     num::NonZero,
 };
 
-use super::RangeCoder;
+use super::{Decoder, RangeCoder};
 
 const MAX_SYMBOL_COUNT: usize = 1 << 8;
 
@@ -33,8 +33,8 @@ impl Model {
         }
     }
 
-    pub fn decode(&mut self, src: &mut &[u8], range_coder: &mut RangeCoder) -> io::Result<u8> {
-        let freq = range_coder.range_get_freq(self.total_freq);
+    pub fn decode(&mut self, src: &mut &[u8], decoder: &mut Decoder) -> io::Result<u8> {
+        let freq = decoder.get_freq(self.total_freq);
 
         let mut acc = 0;
         let mut x = 0;
@@ -44,7 +44,7 @@ impl Model {
             x += 1;
         }
 
-        range_coder.range_decode(src, acc, self.frequencies[x])?;
+        decoder.decode(src, acc, self.frequencies[x])?;
 
         self.frequencies[x] += 16;
         self.total_freq += 16;
