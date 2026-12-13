@@ -32,19 +32,23 @@ pub fn decode(mut src: &[u8], mut uncompressed_size: usize) -> io::Result<Vec<u8
         None
     };
 
-    let mut dst = vec![0; uncompressed_size];
-
-    if flags.is_uncompressed() {
-        dst.copy_from_slice(src);
-    } else if flags.uses_external_codec() {
-        decode_ext(&mut src, &mut dst)?;
-    } else if flags.is_rle() {
-        rle::decode(&mut src, flags, &mut dst)?;
-    } else if flags.order() == 0 {
-        order_0::decode(&mut src, &mut dst)?;
+    let mut dst = if flags.is_uncompressed() {
+        split_off(&mut src, uncompressed_size)?.to_vec()
     } else {
-        order_1::decode(&mut src, &mut dst)?;
-    }
+        let mut dst = vec![0; uncompressed_size];
+
+        if flags.uses_external_codec() {
+            decode_ext(&mut src, &mut dst)?;
+        } else if flags.is_rle() {
+            rle::decode(&mut src, flags, &mut dst)?;
+        } else if flags.order() == 0 {
+            order_0::decode(&mut src, &mut dst)?;
+        } else {
+            order_1::decode(&mut src, &mut dst)?;
+        }
+
+        dst
+    };
 
     if let Some(ctx) = bit_pack_context {
         dst = bit_pack::decode(&dst, &ctx)?;
@@ -70,6 +74,11 @@ where
 fn read_symbol_count(src: &mut &[u8]) -> io::Result<NonZero<usize>> {
     const ALPHABET_SIZE: NonZero<usize> = NonZero::new(256).unwrap();
     read_u8(src).map(|n| NonZero::new(usize::from(n)).unwrap_or(ALPHABET_SIZE))
+}
+
+fn split_off<'a>(src: &mut &'a [u8], len: usize) -> io::Result<&'a [u8]> {
+    src.split_off(..len)
+        .ok_or_else(|| io::Error::from(io::ErrorKind::UnexpectedEof))
 }
 
 #[cfg(test)]
@@ -127,6 +136,18 @@ mod tests {
         ];
 
         assert_eq!(decode(&src, 0)?, b"noodles");
+
+        // incomplete uncompressed data
+        let src = [
+            0x20, // flags = CAT,
+            0x07, // uncompressed len = 7
+            0x6e, 0x6f,
+        ];
+
+        assert!(matches!(
+            decode(&src, 0),
+            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof
+        ));
 
         Ok(())
     }

@@ -16,9 +16,10 @@
 
 ### Fixed
 
-  * cram/codecs/rans_nx16/decode: Validate uncompressed data length.
+  * cram/codecs: Validate uncompressed data length ([#504]).
 
-    This previously panicked when the uncompressed data was truncated.
+    In rANS Nx16 and the adaptive arithmetic coder (AAC) decoders, this
+    previously panicked when the uncompressed data was truncated.
 
   * cram/codecs/rans_nx16/decode/stripe: Validate decoded chunk sizes.
 
@@ -29,6 +30,7 @@
     This previously panicked.
 
 [#452]: https://github.com/zaeleus/noodles/issues/452
+[#504]: https://github.com/zaeleus/noodles/issues/504
 
 ## 0.104.0 - 2026-12-03
 
