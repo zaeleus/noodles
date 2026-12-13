@@ -7,17 +7,16 @@ pub use self::{decoder::Decoder, model::Model};
 use crate::io::writer::num::write_u8;
 
 #[derive(Debug)]
-pub struct RangeCoder {
+pub struct Encoder {
     range: u32,
-
     low: u32,
     carry: bool,
     cache: u32,
     ff_num: u32,
 }
 
-impl RangeCoder {
-    pub fn range_encode<W>(
+impl Encoder {
+    pub fn encode<W>(
         &mut self,
         writer: &mut W,
         sym_low: u32,
@@ -39,13 +38,13 @@ impl RangeCoder {
 
         while self.range < (1 << 24) {
             self.range <<= 8;
-            self.range_shift_low(writer)?;
+            self.shift_low(writer)?;
         }
 
         Ok(())
     }
 
-    fn range_shift_low<W>(&mut self, writer: &mut W) -> io::Result<()>
+    fn shift_low<W>(&mut self, writer: &mut W) -> io::Result<()>
     where
         W: Write,
     {
@@ -79,23 +78,22 @@ impl RangeCoder {
         Ok(())
     }
 
-    pub fn range_encode_end<W>(&mut self, writer: &mut W) -> io::Result<()>
+    pub fn finish<W>(&mut self, writer: &mut W) -> io::Result<()>
     where
         W: Write,
     {
         for _ in 0..=4 {
-            self.range_shift_low(writer)?;
+            self.shift_low(writer)?;
         }
 
         Ok(())
     }
 }
 
-impl Default for RangeCoder {
+impl Default for Encoder {
     fn default() -> Self {
         Self {
             range: u32::MAX,
-
             low: 0,
             carry: false,
             cache: 0,

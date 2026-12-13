@@ -8,7 +8,7 @@ use super::{
     parameters::{self, parameter},
 };
 use crate::{
-    codecs::range_coder::RangeCoder,
+    codecs::range_coder,
     io::writer::num::{write_u8, write_u16_le, write_uint7},
 };
 
@@ -28,7 +28,7 @@ pub fn encode(lens: &[usize], src: &[u8]) -> io::Result<Vec<u8>> {
     let parameters = build_parameters(lens, src);
     fqz_encode_params(&mut dst, &parameters)?;
 
-    let mut range_coder = RangeCoder::default();
+    let mut encoder = range_coder::Encoder::default();
     let mut models = Models::new(parameters.symbol_count, Some(NonZero::<usize>::MIN)); // FIXME: max_sel
 
     let mut p = 0;
@@ -50,7 +50,7 @@ pub fn encode(lens: &[usize], src: &[u8]) -> io::Result<Vec<u8>> {
             let len = lens[rec_num];
 
             if !param.flags.is_fixed_length() || rec_num == 0 {
-                encode_length(&mut dst, &mut range_coder, &mut models, len)?;
+                encode_length(&mut dst, &mut encoder, &mut models, len)?;
             }
 
             if param.flags.has_duplicates() {
@@ -65,7 +65,7 @@ pub fn encode(lens: &[usize], src: &[u8]) -> io::Result<Vec<u8>> {
         }
 
         let qq = q_hist[usize::from(x)][usize::from(q)];
-        models.qual[usize::from(last as u16)].encode(&mut dst, &mut range_coder, qq)?;
+        models.qual[usize::from(last as u16)].encode(&mut dst, &mut encoder, qq)?;
 
         let param = &parameters.params[usize::from(x)];
 
@@ -91,7 +91,7 @@ pub fn encode(lens: &[usize], src: &[u8]) -> io::Result<Vec<u8>> {
         p -= 1;
     }
 
-    range_coder.range_encode_end(&mut dst)?;
+    encoder.finish(&mut dst)?;
 
     Ok(dst)
 }
@@ -312,7 +312,7 @@ where
 
 fn encode_length<W>(
     writer: &mut W,
-    range_coder: &mut RangeCoder,
+    encoder: &mut range_coder::Encoder,
     models: &mut Models,
     len: usize,
 ) -> io::Result<()>
@@ -321,10 +321,10 @@ where
 {
     let n = u32::try_from(len).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
 
-    models.len[0].encode(writer, range_coder, (n & 0xff) as u8)?;
-    models.len[1].encode(writer, range_coder, ((n >> 8) & 0xff) as u8)?;
-    models.len[2].encode(writer, range_coder, ((n >> 16) & 0xff) as u8)?;
-    models.len[3].encode(writer, range_coder, ((n >> 24) & 0xff) as u8)?;
+    models.len[0].encode(writer, encoder, (n & 0xff) as u8)?;
+    models.len[1].encode(writer, encoder, ((n >> 8) & 0xff) as u8)?;
+    models.len[2].encode(writer, encoder, ((n >> 16) & 0xff) as u8)?;
+    models.len[3].encode(writer, encoder, ((n >> 24) & 0xff) as u8)?;
 
     Ok(())
 }

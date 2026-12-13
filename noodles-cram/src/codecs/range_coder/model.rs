@@ -3,7 +3,7 @@ use std::{
     num::NonZero,
 };
 
-use super::{Decoder, RangeCoder};
+use super::{Decoder, Encoder};
 
 const MAX_SYMBOL_COUNT: usize = 1 << 8;
 
@@ -63,12 +63,7 @@ impl Model {
         Ok(sym)
     }
 
-    pub fn encode<W>(
-        &mut self,
-        writer: &mut W,
-        range_coder: &mut RangeCoder,
-        sym: u8,
-    ) -> io::Result<()>
+    pub fn encode<W>(&mut self, writer: &mut W, encoder: &mut Encoder, sym: u8) -> io::Result<()>
     where
         W: Write,
     {
@@ -81,7 +76,7 @@ impl Model {
         }
 
         let sym_freq = self.frequencies[x];
-        range_coder.range_encode(writer, acc, sym_freq, self.total_freq)?;
+        encoder.encode(writer, acc, sym_freq, self.total_freq)?;
 
         self.frequencies[x] += 16;
         self.total_freq += 16;
