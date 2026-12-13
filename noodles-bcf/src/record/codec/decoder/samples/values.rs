@@ -2,7 +2,10 @@ use std::{error, fmt, str};
 
 use memchr::memchr;
 use noodles_vcf::{
-    header::record::value::map::format::{self, Number},
+    header::{
+        FileFormat,
+        record::value::map::format::{self, Number},
+    },
     variant::record_buf::samples::sample::{Value, value::Genotype},
 };
 
@@ -16,6 +19,8 @@ use crate::record::codec::{
     },
     value::{Float, Int8, Int16, Int32, Type},
 };
+
+const VCF_4_4: FileFormat = FileFormat::new(4, 4);
 
 pub(super) fn read_values(
     src: &mut &[u8],
@@ -464,18 +469,20 @@ impl GenotypeValues<'_> {
 
 pub(super) fn read_genotype_values(
     src: &mut &[u8],
+    file_format: FileFormat,
     sample_count: usize,
 ) -> Result<Vec<Option<Value>>, DecodeError> {
     match read_type(src).map_err(DecodeError::InvalidType)? {
-        Some(Type::Int8(len)) => read_i8_genotype_values(src, sample_count, len),
-        Some(Type::Int16(len)) => read_i16_genotype_values(src, sample_count, len),
-        Some(Type::Int32(len)) => read_i32_genotype_values(src, sample_count, len),
+        Some(Type::Int8(len)) => read_i8_genotype_values(src, file_format, sample_count, len),
+        Some(Type::Int16(len)) => read_i16_genotype_values(src, file_format, sample_count, len),
+        Some(Type::Int32(len)) => read_i32_genotype_values(src, file_format, sample_count, len),
         _ => Err(DecodeError::InvalidGenotypeType),
     }
 }
 
 fn read_i8_genotype_values(
     src: &mut &[u8],
+    file_format: FileFormat,
     sample_count: usize,
     len: usize,
 ) -> Result<Vec<Option<Value>>, DecodeError> {
@@ -487,7 +494,7 @@ fn read_i8_genotype_values(
             for _ in 0..sample_count {
                 let n = read_i8(src).map_err(DecodeError::InvalidRawValue)?;
                 let vs = GenotypeValues::Int8(&[n]);
-                let genotype = parse_genotype_values(vs)?;
+                let genotype = parse_genotype_values(file_format, vs)?;
                 values.push(Some(Value::Genotype(genotype)));
             }
         }
@@ -495,7 +502,7 @@ fn read_i8_genotype_values(
             for _ in 0..sample_count {
                 let buf = read_i8s(src, len).map_err(DecodeError::InvalidRawValue)?;
                 let vs = GenotypeValues::Int8(&buf);
-                let genotype = parse_genotype_values(vs)?;
+                let genotype = parse_genotype_values(file_format, vs)?;
                 values.push(Some(Value::Genotype(genotype)));
             }
         }
@@ -506,6 +513,7 @@ fn read_i8_genotype_values(
 
 fn read_i16_genotype_values(
     src: &mut &[u8],
+    file_format: FileFormat,
     sample_count: usize,
     len: usize,
 ) -> Result<Vec<Option<Value>>, DecodeError> {
@@ -517,7 +525,7 @@ fn read_i16_genotype_values(
             for _ in 0..sample_count {
                 let n = read_i16(src).map_err(DecodeError::InvalidRawValue)?;
                 let vs = GenotypeValues::Int16(&[n]);
-                let genotype = parse_genotype_values(vs)?;
+                let genotype = parse_genotype_values(file_format, vs)?;
                 values.push(Some(Value::Genotype(genotype)));
             }
         }
@@ -525,7 +533,7 @@ fn read_i16_genotype_values(
             for _ in 0..sample_count {
                 let buf = read_i16s(src, len).map_err(DecodeError::InvalidRawValue)?;
                 let vs = GenotypeValues::Int16(&buf);
-                let genotype = parse_genotype_values(vs)?;
+                let genotype = parse_genotype_values(file_format, vs)?;
                 values.push(Some(Value::Genotype(genotype)));
             }
         }
@@ -536,6 +544,7 @@ fn read_i16_genotype_values(
 
 fn read_i32_genotype_values(
     src: &mut &[u8],
+    file_format: FileFormat,
     sample_count: usize,
     len: usize,
 ) -> Result<Vec<Option<Value>>, DecodeError> {
@@ -547,7 +556,7 @@ fn read_i32_genotype_values(
             for _ in 0..sample_count {
                 let n = read_i32(src).map_err(DecodeError::InvalidRawValue)?;
                 let vs = GenotypeValues::Int32(&[n]);
-                let genotype = parse_genotype_values(vs)?;
+                let genotype = parse_genotype_values(file_format, vs)?;
                 values.push(Some(Value::Genotype(genotype)));
             }
         }
@@ -555,7 +564,7 @@ fn read_i32_genotype_values(
             for _ in 0..sample_count {
                 let buf = read_i32s(src, len).map_err(DecodeError::InvalidRawValue)?;
                 let vs = GenotypeValues::Int32(&buf);
-                let genotype = parse_genotype_values(vs)?;
+                let genotype = parse_genotype_values(file_format, vs)?;
                 values.push(Some(Value::Genotype(genotype)));
             }
         }
@@ -564,7 +573,10 @@ fn read_i32_genotype_values(
     Ok(values)
 }
 
-fn parse_genotype_values(values: GenotypeValues) -> Result<Genotype, DecodeError> {
+fn parse_genotype_values(
+    file_format: FileFormat,
+    values: GenotypeValues,
+) -> Result<Genotype, DecodeError> {
     use noodles_vcf::variant::{
         record::samples::series::value::genotype::Phasing,
         record_buf::samples::sample::value::genotype::Allele,
@@ -593,6 +605,22 @@ fn parse_genotype_values(values: GenotypeValues) -> Result<Genotype, DecodeError
         };
 
         alleles.push(Allele::new(position, phasing));
+    }
+
+    // § 6.3.3.9 "Type encoding: Genotype (GT) field" (2026-02-25): "When processing VCF version 4.3
+    // or earlier files, the phasing of the first allele should be treated as missing and inferred
+    // from the remaining alleles."
+    if file_format < VCF_4_4
+        && let Some((first, rest)) = alleles.split_first_mut()
+    {
+        *first.phasing_mut() = if rest
+            .iter()
+            .any(|allele| allele.phasing() == Phasing::Unphased)
+        {
+            Phasing::Unphased
+        } else {
+            Phasing::Phased
+        };
     }
 
     Ok(alleles.into_iter().collect())
@@ -1137,7 +1165,7 @@ mod tests {
         // Examples from § 6.3.3 "Type encoding" (2024-04-20).
 
         assert_eq!(
-            parse_genotype_values(GenotypeValues::Int8(&[0x02, 0x02]))?,
+            parse_genotype_values(VCF_4_4, GenotypeValues::Int8(&[0x02, 0x02]))?,
             [
                 Allele::new(Some(0), Phasing::Unphased),
                 Allele::new(Some(0), Phasing::Unphased)
@@ -1147,7 +1175,7 @@ mod tests {
         );
 
         assert_eq!(
-            parse_genotype_values(GenotypeValues::Int8(&[0x02, 0x04]))?,
+            parse_genotype_values(VCF_4_4, GenotypeValues::Int8(&[0x02, 0x04]))?,
             [
                 Allele::new(Some(0), Phasing::Unphased),
                 Allele::new(Some(1), Phasing::Unphased)
@@ -1157,7 +1185,7 @@ mod tests {
         );
 
         assert_eq!(
-            parse_genotype_values(GenotypeValues::Int8(&[0x04, 0x04]))?,
+            parse_genotype_values(VCF_4_4, GenotypeValues::Int8(&[0x04, 0x04]))?,
             [
                 Allele::new(Some(1), Phasing::Unphased),
                 Allele::new(Some(1), Phasing::Unphased)
@@ -1167,7 +1195,7 @@ mod tests {
         );
 
         assert_eq!(
-            parse_genotype_values(GenotypeValues::Int8(&[0x02, 0x05]))?,
+            parse_genotype_values(VCF_4_4, GenotypeValues::Int8(&[0x02, 0x05]))?,
             [
                 Allele::new(Some(0), Phasing::Unphased),
                 Allele::new(Some(1), Phasing::Phased)
@@ -1177,7 +1205,7 @@ mod tests {
         );
 
         assert_eq!(
-            parse_genotype_values(GenotypeValues::Int8(&[0x00, 0x00]))?,
+            parse_genotype_values(VCF_4_4, GenotypeValues::Int8(&[0x00, 0x00]))?,
             [
                 Allele::new(None, Phasing::Unphased),
                 Allele::new(None, Phasing::Unphased)
@@ -1187,21 +1215,21 @@ mod tests {
         );
 
         assert_eq!(
-            parse_genotype_values(GenotypeValues::Int8(&[0x02]))?,
+            parse_genotype_values(VCF_4_4, GenotypeValues::Int8(&[0x02]))?,
             [Allele::new(Some(0), Phasing::Unphased)]
                 .into_iter()
                 .collect()
         );
 
         assert_eq!(
-            parse_genotype_values(GenotypeValues::Int8(&[0x04]))?,
+            parse_genotype_values(VCF_4_4, GenotypeValues::Int8(&[0x04]))?,
             [Allele::new(Some(1), Phasing::Unphased)]
                 .into_iter()
                 .collect()
         );
 
         assert_eq!(
-            parse_genotype_values(GenotypeValues::Int8(&[0x02, 0x04, 0x06]))?,
+            parse_genotype_values(VCF_4_4, GenotypeValues::Int8(&[0x02, 0x04, 0x06]))?,
             [
                 Allele::new(Some(0), Phasing::Unphased),
                 Allele::new(Some(1), Phasing::Unphased),
@@ -1212,7 +1240,7 @@ mod tests {
         );
 
         assert_eq!(
-            parse_genotype_values(GenotypeValues::Int8(&[0x02, 0x04, 0x07]))?,
+            parse_genotype_values(VCF_4_4, GenotypeValues::Int8(&[0x02, 0x04, 0x07]))?,
             [
                 Allele::new(Some(0), Phasing::Unphased),
                 Allele::new(Some(1), Phasing::Unphased),
@@ -1223,10 +1251,74 @@ mod tests {
         );
 
         assert_eq!(
-            parse_genotype_values(GenotypeValues::Int8(&[0x02, i8::from(Int8::EndOfVector)]))?,
+            parse_genotype_values(
+                VCF_4_4,
+                GenotypeValues::Int8(&[0x02, i8::from(Int8::EndOfVector)])
+            )?,
             [Allele::new(Some(0), Phasing::Unphased)]
                 .into_iter()
                 .collect()
+        );
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_parse_genotype_values_with_vcf_4_3_implicit_first_allele_phasing()
+    -> Result<(), DecodeError> {
+        use noodles_vcf::variant::{
+            record::samples::series::value::genotype::Phasing,
+            record_buf::samples::sample::value::genotype::Allele,
+        };
+
+        const VCF_4_3: FileFormat = FileFormat::new(4, 3);
+
+        assert_eq!(
+            parse_genotype_values(
+                VCF_4_3,
+                GenotypeValues::Int8(&[0x00, i8::from(Int8::EndOfVector)])
+            )?,
+            [Allele::new(None, Phasing::Phased)].into_iter().collect()
+        );
+
+        assert_eq!(
+            parse_genotype_values(VCF_4_3, GenotypeValues::Int8(&[0x02, 0x05]))?,
+            [
+                Allele::new(Some(0), Phasing::Phased),
+                Allele::new(Some(1), Phasing::Phased)
+            ]
+            .into_iter()
+            .collect()
+        );
+
+        assert_eq!(
+            parse_genotype_values(
+                VCF_4_3,
+                GenotypeValues::Int8(&[0x04, i8::from(Int8::EndOfVector)])
+            )?,
+            [Allele::new(Some(1), Phasing::Phased)]
+                .into_iter()
+                .collect()
+        );
+
+        assert_eq!(
+            parse_genotype_values(VCF_4_3, GenotypeValues::Int8(&[0x03, 0x04]))?,
+            [
+                Allele::new(Some(0), Phasing::Unphased),
+                Allele::new(Some(1), Phasing::Unphased)
+            ]
+            .into_iter()
+            .collect()
+        );
+
+        assert_eq!(
+            parse_genotype_values(VCF_4_4, GenotypeValues::Int8(&[0x03, 0x04]))?,
+            [
+                Allele::new(Some(0), Phasing::Phased),
+                Allele::new(Some(1), Phasing::Unphased)
+            ]
+            .into_iter()
+            .collect()
         );
 
         Ok(())

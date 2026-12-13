@@ -10,6 +10,13 @@
 
 [#453]: https://github.com/zaeleus/noodles/issues/453
 
+### Fixed
+
+  * bcf/record/codec/decoder/samples/values: Infer first allele phasing for VCF
+    < 4.4 ([#530]).
+
+[#530]: https://github.com/zaeleus/noodles/issues/530
+
 ## 0.96.0 - 2026-12-03
 
 ### Changed

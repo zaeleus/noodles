@@ -25,7 +25,8 @@ pub fn read_samples(
         let key = read_key(src, header).map_err(DecodeError::InvalidKey)?;
 
         let values = if key == key::GENOTYPE {
-            read_genotype_values(src, sample_count).map_err(DecodeError::InvalidValues)?
+            read_genotype_values(src, header.file_format(), sample_count)
+                .map_err(DecodeError::InvalidValues)?
         } else {
             let (number, ty) = header
                 .formats()
