@@ -1,7 +1,7 @@
 use std::io;
 
 use super::{count_symbols, write_symbol_count};
-use crate::codecs::range_coder::{self, Model};
+use crate::codecs::range_coder::{self, ArrayModel};
 
 const CONTEXT_SIZE: usize = 2;
 const NUL: u8 = 0x00;
@@ -10,7 +10,7 @@ pub(super) fn encode(src: &[u8], dst: &mut Vec<u8>) -> io::Result<()> {
     let symbol_count = count_symbols(src);
     write_symbol_count(dst, symbol_count)?;
 
-    let mut models = vec![Model::new(symbol_count); symbol_count.get()];
+    let mut models = vec![ArrayModel::<256>::new(symbol_count); symbol_count.get()];
     let mut encoder = range_coder::Encoder::default();
 
     models[usize::from(NUL)].encode(dst, &mut encoder, src[0])?;
