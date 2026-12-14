@@ -22,15 +22,13 @@ impl Encoder {
     where
         W: Write,
     {
-        let old_low = self.low;
-
         self.range /= tot_freq;
-        self.low = self.low.overflowing_add(sym_low * self.range).0;
-        self.range *= sym_freq;
 
-        if self.low < old_low {
-            self.carry = true;
-        }
+        let (low, did_overflow) = self.low.overflowing_add(sym_low * self.range);
+        self.low = low;
+        self.carry |= did_overflow;
+
+        self.range *= sym_freq;
 
         while self.range < (1 << 24) {
             self.range <<= 8;
