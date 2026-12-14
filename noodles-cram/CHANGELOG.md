@@ -23,6 +23,8 @@
 
   * cram/codecs/aac/encode: Encode symbol count 256 as 0 ([#500]).
 
+  * cram/codecs/aac/encode: Write empty input as uncompressed ([#500]).
+
   * cram/codecs/fqzcomp/parameters: Fix reading array with nonzero first value
     ([#492]).
 

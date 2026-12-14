@@ -46,6 +46,12 @@ pub fn encode(mut flags: Flags, src: &[u8]) -> io::Result<Vec<u8>> {
         }
     }
 
+    if src.is_empty() {
+        flags.remove(Flags::ORDER | Flags::EXT | Flags::RLE);
+        flags.insert(Flags::CAT);
+        dst[0] = u8::from(flags);
+    }
+
     if flags.is_uncompressed() {
         dst.write_all(&src)?;
     } else if flags.uses_external_codec() {
@@ -215,6 +221,30 @@ mod tests {
         ];
 
         assert_eq!(actual, expected);
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_encode_empty_input() -> io::Result<()> {
+        for flags in [
+            Flags::empty(),
+            Flags::ORDER,
+            Flags::EXT,
+            Flags::CAT,
+            Flags::RLE,
+            Flags::ORDER | Flags::RLE,
+            Flags::PACK,
+        ] {
+            let actual = encode(flags, &[])?;
+
+            let expected = [
+                0x20, // flags = CAT
+                0x00, // uncompressed size = 0
+            ];
+
+            assert_eq!(actual, expected);
+        }
 
         Ok(())
     }
