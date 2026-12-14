@@ -39,11 +39,14 @@
 
     This previously panicked.
 
+  * cram/io/reader/container: Validate landmark ranges ([#498]).
+
   * cram/io/reader/container/slice: Check if external reference is required for
     multi-reference slices ([#529]).
 
 [#452]: https://github.com/zaeleus/noodles/issues/452
 [#492]: https://github.com/zaeleus/noodles/issues/492
+[#498]: https://github.com/zaeleus/noodles/issues/498
 [#500]: https://github.com/zaeleus/noodles/issues/500
 [#504]: https://github.com/zaeleus/noodles/issues/504
 [#529]: https://github.com/zaeleus/noodles/issues/529

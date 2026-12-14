@@ -34,7 +34,10 @@ impl Container {
             .copied()
             .unwrap_or(self.src.len());
 
-        let mut src = &self.src[..end];
+        let mut src = self
+            .src
+            .get(..end)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "invalid landmarks"))?;
 
         read_compression_header(&mut src)
     }
@@ -49,7 +52,14 @@ impl Container {
                 let start = landmarks[i];
                 i += 1;
                 let end = landmarks.get(i).copied().unwrap_or(self.src.len());
-                let mut src = &self.src[start..end];
+
+                let Some(mut src) = self.src.get(start..end) else {
+                    return Some(Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "invalid landmarks",
+                    )));
+                };
+
                 Some(read_slice(&mut src))
             } else {
                 None
@@ -68,6 +78,49 @@ where
             container.src.resize(len, 0);
             reader.read_exact(&mut container.src)?;
             Ok(len)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_compression_header_with_invalid_landmarks() {
+        let container = Container {
+            header: Header {
+                landmarks: vec![1], // end > src.len()
+                ..Default::default()
+            },
+            src: Vec::new(),
+        };
+
+        assert!(matches!(
+            container.compression_header(),
+            Err(e) if e.kind() == io::ErrorKind::InvalidData
+        ));
+    }
+
+    #[test]
+    fn test_slices_with_invalid_landmarks() {
+        for landmarks in [
+            vec![8],     // start > src.len()
+            vec![3, 13], // end > src.len()
+            vec![13, 8], // 13 > 8
+        ] {
+            let container = Container {
+                header: Header {
+                    landmarks,
+                    ..Default::default()
+                },
+                src: vec![0; 4],
+            };
+
+            assert!(matches!(
+                container.slices().next(),
+                Some(Err(e)) if e.kind() == io::ErrorKind::InvalidData
+            ));
         }
     }
 }
