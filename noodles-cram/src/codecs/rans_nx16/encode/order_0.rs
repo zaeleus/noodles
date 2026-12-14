@@ -1,6 +1,6 @@
 use std::io;
 
-use super::{Symbol, state_renormalize, write_alphabet, write_states};
+use super::{Symbol, state_renormalize, states_renormalize, write_alphabet, write_states};
 use crate::{
     codecs::rans_nx16::{ALPHABET_SIZE, LOWER_BOUND},
     io::writer::num::write_uint7,
@@ -52,12 +52,21 @@ pub fn encode<const N: usize>(src: &[u8], ctx: &Context, dst: &mut Vec<u8>) -> i
         start -= n;
     }
 
+    let (state_chunks, _) = states.as_chunks_mut::<4>();
+
     for chunk in chunks.iter().rev() {
-        for (state, &sym) in states.iter_mut().zip(chunk).rev() {
-            let symbol = &symbols[usize::from(sym)];
-            let (s, n) = state_renormalize(*state, symbol.upper_bound(), &mut buf[start - 1]);
-            *state = symbol.step(s);
-            start -= n;
+        let (sym_chunks, _) = chunk.as_chunks::<4>();
+
+        for (state_chunk, sym_chunk) in state_chunks.iter_mut().zip(sym_chunks).rev() {
+            let syms = sym_chunk.map(|sym| &symbols[usize::from(sym)]);
+
+            // SAFETY: `start >= 4`.
+            let chunk_dst = buf[..start].last_chunk_mut().unwrap();
+            start -= states_renormalize(state_chunk, syms.map(|s| s.upper_bound()), chunk_dst);
+
+            for (state, sym) in state_chunk.iter_mut().zip(syms) {
+                *state = sym.step(*state);
+            }
         }
     }
 
