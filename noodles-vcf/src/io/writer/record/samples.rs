@@ -63,13 +63,22 @@ where
 {
     write_keys(writer, samples.column_names(header)).map_err(WriteError::InvalidKeys)?;
 
-    let mut actual_sample_count = 0;
+    let mut buf = Vec::new();
 
-    for sample in samples.iter() {
-        write_separator(writer)?;
-        write_sample(writer, header, sample).map_err(WriteError::InvalidSample)?;
-        actual_sample_count += 1;
-    }
+    let actual_sample_count = if samples.write_text(header, &mut buf) {
+        writer.write_all(&buf).map_err(WriteError::Io)?;
+        samples.len()
+    } else {
+        let mut n = 0;
+
+        for sample in samples.iter() {
+            write_separator(writer)?;
+            write_sample(writer, header, sample).map_err(WriteError::InvalidSample)?;
+            n += 1;
+        }
+
+        n
+    };
 
     let expected_sample_count = header.sample_names().len();
 

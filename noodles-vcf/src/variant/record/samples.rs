@@ -60,6 +60,16 @@ pub trait Samples {
 
     /// Returns an iterator over samples.
     fn iter(&self) -> Box<dyn Iterator<Item = Box<dyn Sample + '_>> + '_>;
+
+    /// Writes the samples values as VCF text, if they can be written directly.
+    ///
+    /// Each sample is written preceded by a tab, with its values separated by colons. This returns
+    /// `false` when a value needs the generic path, e.g., for a string or an invalid value;
+    /// `dst` must then be discarded.
+    #[doc(hidden)]
+    fn write_text(&self, _header: &Header, _dst: &mut Vec<u8>) -> bool {
+        false
+    }
 }
 
 impl Samples for Box<dyn Samples + '_> {
@@ -92,5 +102,9 @@ impl Samples for Box<dyn Samples + '_> {
 
     fn iter(&self) -> Box<dyn Iterator<Item = Box<dyn Sample + '_>> + '_> {
         (**self).iter()
+    }
+
+    fn write_text(&self, header: &Header, dst: &mut Vec<u8>) -> bool {
+        (**self).write_text(header, dst)
     }
 }
