@@ -18,13 +18,21 @@ where
     }
 
     if block_size > buf.len() {
-        buf.resize(block_size, 0);
+        // `block_size` is untrusted, so grow the buffer with the bytes read rather than up front.
+        buf.clear();
+
+        let len =
+            u64::try_from(block_size).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        reader.take(len).read_to_end(buf)?;
+
+        if buf.len() < block_size {
+            return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
+        }
+    } else {
+        reader.read_exact(&mut buf[..block_size])?;
     }
 
-    let dst = &mut buf[..block_size];
-    reader.read_exact(dst)?;
-
-    validate(dst)?;
+    validate(&buf[..block_size])?;
 
     Ok(block_size)
 }
@@ -120,6 +128,21 @@ mod tests {
             read_record(&mut &[0x00, 0x00, 0x00, 0x00][..], &mut buf),
             Err(e) if e.kind() == io::ErrorKind::UnexpectedEof
         ));
+    }
+
+    #[test]
+    fn test_read_record_with_a_block_size_past_the_end_of_the_stream() {
+        let mut src = (1u32 << 30).to_le_bytes().to_vec(); // block_size
+        src.extend([0; 32]);
+
+        let mut buf = Vec::new();
+
+        assert!(matches!(
+            read_record(&mut &src[..], &mut buf),
+            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof
+        ));
+
+        assert!(buf.capacity() < 1 << 20);
     }
 
     #[test]
