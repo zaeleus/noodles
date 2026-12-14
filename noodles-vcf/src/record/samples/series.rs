@@ -2,7 +2,7 @@
 
 pub mod value;
 
-use std::io;
+use std::{cell::OnceCell, io};
 
 use super::Samples;
 use crate::{Header, variant::record::samples::series::Value};
@@ -38,14 +38,19 @@ impl crate::variant::record::samples::Series for Series<'_> {
         &'a self,
         header: &'h Header,
     ) -> Box<dyn Iterator<Item = io::Result<Option<Value<'a>>>> + 'a> {
-        Box::new(
-            self.samples
-                .iter()
-                .map(|sample| match sample.get_index(header, self.i) {
-                    Some(value) => value.transpose(),
-                    None => Ok(None),
-                }),
-        )
+        // Every sample shares the keys, so look up the key's (Number, Type) once per series.
+        let ty = OnceCell::new();
+
+        Box::new(self.samples.iter().map(move |sample| {
+            match sample.get_index_with(self.i, |key, s| {
+                value::parse_value_as(s, key, || {
+                    *ty.get_or_init(|| value::value_type(header, key))
+                })
+            }) {
+                Some(value) => value.transpose(),
+                None => Ok(None),
+            }
+        }))
     }
 }
 

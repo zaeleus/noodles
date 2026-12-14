@@ -3,6 +3,9 @@ use std::{io, iter};
 use super::{Keys, series::value::parse_value};
 use crate::{Header, variant::record::samples::series::Value};
 
+const DELIMITER: char = ':';
+const MISSING: &str = ".";
+
 /// A VCF record samples sample.
 #[derive(Debug, Eq, PartialEq)]
 pub struct Sample<'s> {
@@ -21,13 +24,42 @@ impl<'s> Sample<'s> {
         header: &'h Header,
         i: usize,
     ) -> Option<Option<io::Result<Value<'s>>>> {
+        self.get_index_with(i, |key, s| parse_value(s, header, key))
+    }
+
+    /// Returns the value at the given index as [`Self::get_index`] does, parsing it with `parse`,
+    /// which is given the key and the raw value.
+    pub(super) fn get_index_with<F>(
+        &self,
+        i: usize,
+        parse: F,
+    ) -> Option<Option<io::Result<Value<'s>>>>
+    where
+        F: FnOnce(&str, &'s str) -> io::Result<Option<Value<'s>>>,
+    {
         if self.src.is_empty() {
             Some(Some(Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "empty sample",
             ))))
+        } else if self.src == MISSING {
+            None
+        } else if let Some(key) = self.keys.iter().nth(i) {
+            // Fields before `i` are skipped without being parsed.
+            let s = self.src.split(DELIMITER).nth(i)?;
+            Some(parse(key, s).transpose())
         } else {
-            self.values(header).nth(i)
+            let key_count = self.keys.iter().count();
+            let value_count = self.src.split(DELIMITER).count();
+
+            if i == key_count && value_count > key_count {
+                Some(Some(Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "unexpected value",
+                ))))
+            } else {
+                None
+            }
         }
     }
 
@@ -45,9 +77,6 @@ impl<'s> Sample<'s> {
         &self,
         header: &'h Header,
     ) -> Box<dyn Iterator<Item = io::Result<(&str, Option<Value<'s>>)>> + '_> {
-        const DELIMITER: char = ':';
-        const MISSING: &str = ".";
-
         if self.src.is_empty() {
             Box::new(iter::once(Err(io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -142,6 +171,55 @@ mod tests {
         ));
         assert!(matches!(sample.get_index(&header, 1), Some(None)));
         assert!(sample.get_index(&header, 2).is_none());
+    }
+
+    #[test]
+    fn test_get_index_matches_values() {
+        fn summarize(value: Option<Option<io::Result<Value<'_>>>>) -> String {
+            match value {
+                None => String::from("none"),
+                Some(None) => String::from("missing"),
+                Some(Some(Ok(v))) => format!("{v:?}"),
+                Some(Some(Err(e))) => format!("error: {e}"),
+            }
+        }
+
+        let header = Header::default();
+
+        for keys in ["GT", "GT:GQ", "GT:GQ:DP:AD", "GQ:GT"] {
+            for src in [
+                "0|0",
+                "0|0:.",
+                "0|0:7",
+                "0|0:7:3:1,2",
+                "0|0:7:3:1,2:9",
+                "0|0:x:3",
+                ".",
+                "",
+                "0|0::3",
+                "0|0:7:3:1,2:9:10",
+                ":",
+            ] {
+                let sample = Sample::new(src, Keys::new(keys));
+
+                for i in 0..7 {
+                    let expected = if src.is_empty() {
+                        summarize(Some(Some(Err(io::Error::new(
+                            io::ErrorKind::InvalidData,
+                            "empty sample",
+                        )))))
+                    } else {
+                        summarize(sample.values(&header).nth(i))
+                    };
+
+                    assert_eq!(
+                        summarize(sample.get_index(&header, i)),
+                        expected,
+                        "keys={keys} src={src} i={i}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]
