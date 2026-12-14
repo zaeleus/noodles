@@ -143,11 +143,6 @@ fn write_alphabet(dst: &mut Vec<u8>, alphabet: &[bool; ALPHABET_SIZE]) -> io::Re
     Ok(())
 }
 
-fn state_step(s: u32, f: u32, g: u32, bits: u32) -> u32 {
-    let (q, r) = (s / f, s % f);
-    (q << bits) + r + g
-}
-
 fn state_renormalize(mut s: u32, f: u32, bits: u32, dst: &mut Vec<u8>) -> u32 {
     while s >= (1 << (31 - bits)) * f {
         write_u16_be(dst, (s & 0xffff) as u16);

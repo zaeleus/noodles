@@ -139,18 +139,6 @@ fn describe_frequencies(frequencies: &Frequencies) -> (usize, u32) {
     (max_index, sum)
 }
 
-pub(super) fn build_cumulative_frequencies(frequencies: &Frequencies) -> [u32; ALPHABET_SIZE] {
-    let mut cumulative_frequencies = [0; ALPHABET_SIZE];
-    let mut f = cumulative_frequencies[0];
-
-    for (next_f, g) in cumulative_frequencies[1..].iter_mut().zip(frequencies) {
-        *next_f = f + g;
-        f = *next_f;
-    }
-
-    cumulative_frequencies
-}
-
 pub(super) fn build_symbols(frequencies: &Frequencies, symbols: &mut Symbols) {
     let mut cumulative_frequency = 0;
 

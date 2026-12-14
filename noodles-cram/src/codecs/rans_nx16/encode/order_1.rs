@@ -1,6 +1,6 @@
 use std::{array, io};
 
-use super::{order_0, state_renormalize, state_step, write_alphabet, write_states};
+use super::{Symbol, order_0, state_renormalize, write_alphabet, write_states};
 use crate::{
     codecs::rans_nx16::{ALPHABET_SIZE, LOWER_BOUND},
     io::writer::num::{write_u8, write_uint7},
@@ -11,6 +11,7 @@ const NORMALIZATION_BITS: u32 = 12;
 const NUL: u8 = 0x00;
 
 type Frequencies = [[u32; ALPHABET_SIZE]; ALPHABET_SIZE];
+type Symbols = Box<[[Symbol; ALPHABET_SIZE]; ALPHABET_SIZE]>;
 
 pub(super) struct Context {
     alphabet: [bool; ALPHABET_SIZE],
@@ -38,7 +39,7 @@ pub(super) fn write_context(dst: &mut Vec<u8>, ctx: &Context) -> io::Result<()> 
 
 pub fn encode<const N: usize>(src: &[u8], ctx: &Context, dst: &mut Vec<u8>) -> io::Result<()> {
     let frequencies = &ctx.frequencies;
-    let cumulative_frequencies = build_cumulative_frequencies(frequencies);
+    let symbols = build_symbols(&ctx.alphabet, frequencies);
 
     let mut buf = Vec::new();
     let mut states = [LOWER_BOUND; N];
@@ -50,9 +51,8 @@ pub fn encode<const N: usize>(src: &[u8], ctx: &Context, dst: &mut Vec<u8>) -> i
 
         for syms in remainder.windows(CONTEXT_SIZE).rev() {
             let (i, j) = (usize::from(syms[0]), usize::from(syms[1]));
-            let (f, g) = (frequencies[i][j], cumulative_frequencies[i][j]);
-            *state = state_renormalize(*state, f, NORMALIZATION_BITS, &mut buf);
-            *state = state_step(*state, f, g, NORMALIZATION_BITS);
+            *state = state_renormalize(*state, frequencies[i][j], NORMALIZATION_BITS, &mut buf);
+            *state = symbols[i][j].step(*state);
         }
     }
 
@@ -61,17 +61,15 @@ pub fn encode<const N: usize>(src: &[u8], ctx: &Context, dst: &mut Vec<u8>) -> i
     for i in (1..chunk_size).rev() {
         for (state, chunk) in states.iter_mut().rev().zip(chunks.iter().rev()) {
             let (j, k) = (usize::from(chunk[i - 1]), usize::from(chunk[i]));
-            let (f, g) = (frequencies[j][k], cumulative_frequencies[j][k]);
-            *state = state_renormalize(*state, f, NORMALIZATION_BITS, &mut buf);
-            *state = state_step(*state, f, g, NORMALIZATION_BITS);
+            *state = state_renormalize(*state, frequencies[j][k], NORMALIZATION_BITS, &mut buf);
+            *state = symbols[j][k].step(*state);
         }
     }
 
     for (state, chunk) in states.iter_mut().rev().zip(chunks.iter().rev()) {
         let (i, j) = (usize::from(NUL), usize::from(chunk[0]));
-        let (f, g) = (frequencies[i][j], cumulative_frequencies[i][j]);
-        *state = state_renormalize(*state, f, NORMALIZATION_BITS, &mut buf);
-        *state = state_step(*state, f, g, NORMALIZATION_BITS);
+        *state = state_renormalize(*state, frequencies[i][j], NORMALIZATION_BITS, &mut buf);
+        *state = symbols[i][j].step(*state);
     }
 
     write_states(dst, &states)?;
@@ -151,16 +149,20 @@ fn normalize_frequencies(raw_frequencies: &[[u32; ALPHABET_SIZE]; ALPHABET_SIZE]
     frequencies
 }
 
-fn build_cumulative_frequencies(
-    frequencies: &Frequencies,
-) -> [[u32; ALPHABET_SIZE]; ALPHABET_SIZE] {
-    let mut cumulative_frequencies = [[0; ALPHABET_SIZE]; ALPHABET_SIZE];
+fn build_symbols(alphabet: &[bool; ALPHABET_SIZE], frequencies: &Frequencies) -> Symbols {
+    let mut symbols: Symbols = vec![[Symbol::default(); ALPHABET_SIZE]; ALPHABET_SIZE]
+        .into_boxed_slice()
+        .try_into()
+        .ok()
+        .unwrap();
 
-    for (f, g) in frequencies.iter().zip(&mut cumulative_frequencies) {
-        *g = order_0::build_cumulative_frequencies(f);
+    for ((&a, f), s) in alphabet.iter().zip(frequencies).zip(symbols.iter_mut()) {
+        if a {
+            order_0::build_symbols(f, s);
+        }
     }
 
-    cumulative_frequencies
+    symbols
 }
 
 fn split_chunks<const N: usize>(src: &[u8]) -> ([&[u8]; N], &[u8]) {
