@@ -32,19 +32,29 @@ pub(super) fn write_context(dst: &mut Vec<u8>, ctx: &Context) -> io::Result<()> 
     Ok(())
 }
 
-pub fn encode(src: &[u8], ctx: &Context, state_count: usize, dst: &mut Vec<u8>) -> io::Result<()> {
+pub fn encode<const N: usize>(src: &[u8], ctx: &Context, dst: &mut Vec<u8>) -> io::Result<()> {
     let frequencies = &ctx.frequencies;
     let cumulative_frequencies = build_cumulative_frequencies(frequencies);
 
     let mut buf = Vec::new();
-    let mut states = vec![LOWER_BOUND; state_count];
+    let mut states = [LOWER_BOUND; N];
 
-    for (i, &sym) in src.iter().enumerate().rev() {
-        let state = &mut states[i % state_count];
+    let (chunks, remainder) = src.as_chunks::<N>();
+
+    for (state, &sym) in states.iter_mut().zip(remainder).rev() {
         let j = usize::from(sym);
         let (f, g) = (frequencies[j], cumulative_frequencies[j]);
         *state = state_renormalize(*state, f, NORMALIZATION_BITS, &mut buf);
         *state = state_step(*state, f, g, NORMALIZATION_BITS);
+    }
+
+    for chunk in chunks.iter().rev() {
+        for (state, &sym) in states.iter_mut().zip(chunk).rev() {
+            let j = usize::from(sym);
+            let (f, g) = (frequencies[j], cumulative_frequencies[j]);
+            *state = state_renormalize(*state, f, NORMALIZATION_BITS, &mut buf);
+            *state = state_step(*state, f, g, NORMALIZATION_BITS);
+        }
     }
 
     write_states(dst, &states)?;

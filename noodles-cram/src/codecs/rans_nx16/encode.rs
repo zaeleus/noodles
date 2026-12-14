@@ -70,7 +70,12 @@ pub fn encode(mut flags: Flags, src: &[u8]) -> io::Result<Vec<u8>> {
     } else if flags.order() == 0 {
         let ctx = order_0::build_context(&src);
         order_0::write_context(&mut dst, &ctx)?;
-        order_0::encode(&src, &ctx, state_count, &mut dst)?;
+
+        if flags.contains(Flags::N32) {
+            order_0::encode::<32>(&src, &ctx, &mut dst)?
+        } else {
+            order_0::encode::<4>(&src, &ctx, &mut dst)?
+        }
     } else {
         let ctx = order_1::build_context(&src, state_count);
         order_1::write_context(&mut dst, &ctx)?;
