@@ -135,7 +135,25 @@ fn cigar_to_features(
 
         match op.kind() {
             Kind::Match | Kind::SequenceMatch | Kind::SequenceMismatch => {
-                if op.len() == 1 {
+                // Read bases past the end of the reference sequence are stored as read bases.
+                let reference_len = reference_sequence
+                    .len()
+                    .saturating_sub(usize::from(reference_position) - 1)
+                    .min(op.len());
+
+                if op.len() == 1 && reference_len == 0 {
+                    if !flags.quality_scores_are_stored_as_array() {
+                        features.push(Feature::QualityScore {
+                            position: read_position,
+                            quality_score: quality_scores[read_position],
+                        });
+                    }
+
+                    features.push(Feature::Bases {
+                        position: read_position,
+                        bases: vec![sequence[read_position]],
+                    });
+                } else if op.len() == 1 {
                     let raw_reference_base = reference_sequence[reference_position];
                     let raw_read_base = sequence[read_position];
 
@@ -185,11 +203,16 @@ fn cigar_to_features(
                     }
 
                     let reference_end = reference_position
-                        .checked_add(op.len())
+                        .checked_add(reference_len)
                         .expect("attempt to add with overflow");
 
                     let reference_bases = &reference_sequence[reference_position..reference_end];
-                    let read_bases = &sequence[read_position..read_end];
+
+                    let read_bases_end = read_position
+                        .checked_add(reference_len)
+                        .expect("attempt to add with overflow");
+
+                    let read_bases = &sequence[read_position..read_bases_end];
 
                     if reference_bases != read_bases {
                         for (i, (&raw_reference_base, &raw_read_base)) in
@@ -224,6 +247,15 @@ fn cigar_to_features(
                                 features.push(feature);
                             }
                         }
+                    }
+
+                    if reference_len < op.len() {
+                        let position = read_bases_end;
+
+                        features.push(Feature::Bases {
+                            position,
+                            bases: sequence[position..read_end].to_vec(),
+                        });
                     }
                 }
             }
@@ -754,6 +786,55 @@ mod tests {
             },
         ];
         assert_eq!((actual, actual_alignment_span_delta), (expected, 0));
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_cigar_to_features_with_bases_past_the_reference_end()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let reference_sequence = fasta::repository::Sequence::from(&b"ACGT"[..]);
+        let flags = Flags::QUALITY_SCORES_ARE_STORED_AS_ARRAY;
+
+        // 3:4M GTAC: the last 2 bases are past the end.
+        let cigar: Cigar = [Op::new(Kind::Match, 4)].into_iter().collect();
+        let sequence = Sequence::from(b"GTAC");
+        let quality_scores = [10, 20, 30, 40].into_iter().collect();
+        let mut actual = Vec::new();
+        cigar_to_features(
+            &cigar,
+            &reference_sequence,
+            flags,
+            Position::try_from(3)?,
+            &sequence,
+            &quality_scores,
+            &mut actual,
+        )?;
+        let expected = vec![Feature::Bases {
+            position: Position::try_from(3)?,
+            bases: b"AC".to_vec(),
+        }];
+        assert_eq!(actual, expected);
+
+        // 5:1M A: the only base is past the end.
+        let cigar: Cigar = [Op::new(Kind::Match, 1)].into_iter().collect();
+        let sequence = Sequence::from(b"A");
+        let quality_scores = [10].into_iter().collect();
+        let mut actual = Vec::new();
+        cigar_to_features(
+            &cigar,
+            &reference_sequence,
+            flags,
+            Position::try_from(5)?,
+            &sequence,
+            &quality_scores,
+            &mut actual,
+        )?;
+        let expected = vec![Feature::Bases {
+            position: Position::MIN,
+            bases: b"A".to_vec(),
+        }];
+        assert_eq!(actual, expected);
 
         Ok(())
     }
