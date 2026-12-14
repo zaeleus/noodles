@@ -1,4 +1,4 @@
-use std::io;
+use std::{array, io};
 
 use super::{order_0, state_renormalize, state_step, write_alphabet, write_states};
 use crate::{
@@ -17,9 +17,9 @@ pub(super) struct Context {
     frequencies: Frequencies,
 }
 
-pub(super) fn build_context(src: &[u8], state_count: usize) -> Context {
+pub(super) fn build_context<const N: usize>(src: &[u8]) -> Context {
     let alphabet = build_alphabet(src);
-    let frequencies = build_frequencies(src, state_count);
+    let frequencies = build_frequencies::<N>(src);
     let normalized_frequencies = normalize_frequencies(&frequencies);
 
     Context {
@@ -36,14 +36,14 @@ pub(super) fn write_context(dst: &mut Vec<u8>, ctx: &Context) -> io::Result<()> 
     Ok(())
 }
 
-pub fn encode(src: &[u8], ctx: &Context, state_count: usize, dst: &mut Vec<u8>) -> io::Result<()> {
+pub fn encode<const N: usize>(src: &[u8], ctx: &Context, dst: &mut Vec<u8>) -> io::Result<()> {
     let frequencies = &ctx.frequencies;
     let cumulative_frequencies = build_cumulative_frequencies(frequencies);
 
     let mut buf = Vec::new();
-    let mut states = vec![LOWER_BOUND; state_count];
+    let mut states = [LOWER_BOUND; N];
 
-    let (chunks, remainder) = split_chunks(src, state_count);
+    let (chunks, remainder) = split_chunks::<N>(src);
 
     if !remainder.is_empty() {
         let state = states.last_mut().unwrap();
@@ -56,7 +56,7 @@ pub fn encode(src: &[u8], ctx: &Context, state_count: usize, dst: &mut Vec<u8>) 
         }
     }
 
-    let chunk_size = src.len() / state_count;
+    let chunk_size = src.len() / N;
 
     for i in (1..chunk_size).rev() {
         for (state, chunk) in states.iter_mut().rev().zip(chunks.iter().rev()) {
@@ -123,12 +123,12 @@ fn build_alphabet(src: &[u8]) -> [bool; ALPHABET_SIZE] {
     alphabet
 }
 
-fn build_frequencies(src: &[u8], state_count: usize) -> [[u32; ALPHABET_SIZE]; ALPHABET_SIZE] {
+fn build_frequencies<const N: usize>(src: &[u8]) -> [[u32; ALPHABET_SIZE]; ALPHABET_SIZE] {
     let mut frequencies = [[0; ALPHABET_SIZE]; ALPHABET_SIZE];
 
-    let chunk_size = src.len() / state_count;
+    let chunk_size = src.len() / N;
 
-    for chunk in src.chunks_exact(chunk_size).take(state_count) {
+    for chunk in src.chunks_exact(chunk_size).take(N) {
         let (i, j) = (usize::from(NUL), usize::from(chunk[0]));
         frequencies[i][j] += 1;
     }
@@ -163,12 +163,14 @@ fn build_cumulative_frequencies(
     cumulative_frequencies
 }
 
-fn split_chunks(src: &[u8], state_count: usize) -> (Vec<&[u8]>, &[u8]) {
-    let (q, r) = (src.len() / state_count, src.len() % state_count);
-    let i = q * state_count;
+fn split_chunks<const N: usize>(src: &[u8]) -> ([&[u8]; N], &[u8]) {
+    let (q, r) = (src.len() / N, src.len() % N);
+    let i = q * N;
 
     // SAFETY: `i` <= `src.len()`.
-    let chunks = src[..i].chunks(q).collect();
+    let mut buf = &src[..i];
+
+    let chunks = array::from_fn(|_| buf.split_off(..q).unwrap());
     let remainder = if r > 0 { &src[i - 1..] } else { &[] };
 
     (chunks, remainder)
@@ -181,7 +183,7 @@ mod tests {
     #[test]
     fn test_write_frequencies() -> io::Result<()> {
         let src = b"abra";
-        let frequencies = build_frequencies(src, 4);
+        let frequencies = build_frequencies::<4>(src);
         let alphabet = build_alphabet(src);
 
         let mut dst = Vec::new();
@@ -245,22 +247,22 @@ mod tests {
         expected[usize::from(b'd')][usize::from(b'a')] = 1;
         expected[usize::from(b'r')][usize::from(b'a')] = 2;
 
-        assert_eq!(build_frequencies(src, 4), expected);
+        assert_eq!(build_frequencies::<4>(src), expected);
     }
 
     #[test]
     fn test_split_chunks() {
         assert_eq!(
-            split_chunks(b"abracadabra", 4),
+            split_chunks::<4>(b"abracadabra"),
             (
-                vec![&b"ab"[..], &b"ra"[..], &b"ca"[..], &b"da"[..]],
+                [&b"ab"[..], &b"ra"[..], &b"ca"[..], &b"da"[..]],
                 &b"abra"[..]
             )
         );
 
         assert_eq!(
-            split_chunks(b"ndls", 2),
-            (vec![&b"nd"[..], &b"ls"[..]], &[][..])
+            split_chunks::<2>(b"ndls"),
+            ([&b"nd"[..], &b"ls"[..]], &[][..])
         );
     }
 }

@@ -76,10 +76,14 @@ pub fn encode(mut flags: Flags, src: &[u8]) -> io::Result<Vec<u8>> {
         } else {
             order_0::encode::<4>(&src, &ctx, &mut dst)?
         }
-    } else {
-        let ctx = order_1::build_context(&src, state_count);
+    } else if flags.contains(Flags::N32) {
+        let ctx = order_1::build_context::<32>(&src);
         order_1::write_context(&mut dst, &ctx)?;
-        order_1::encode(&src, &ctx, state_count, &mut dst)?;
+        order_1::encode::<32>(&src, &ctx, &mut dst)?;
+    } else {
+        let ctx = order_1::build_context::<4>(&src);
+        order_1::write_context(&mut dst, &ctx)?;
+        order_1::encode::<4>(&src, &ctx, &mut dst)?;
     }
 
     Ok(dst)
