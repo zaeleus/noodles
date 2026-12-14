@@ -103,7 +103,7 @@ where
         let query_bins = self
             .bins()
             .iter()
-            .filter(|(id, _)| region_bins[**id])
+            .filter(|(id, _)| region_bins.get(**id).unwrap_or(false))
             .map(|(_, bin)| bin)
             .collect();
 
@@ -417,6 +417,21 @@ mod tests {
             reference_sequence.query(MIN_SHIFT, DEPTH, ..=end),
             Err(e) if e.kind() == io::ErrorKind::InvalidInput,
         ));
+    }
+
+    #[test]
+    fn test_query_with_a_bin_id_past_the_last_bin() -> io::Result<()> {
+        let bins = [(0, Bin::new(Vec::new())), (40000, Bin::new(Vec::new()))]
+            .into_iter()
+            .collect();
+
+        let reference_sequence = ReferenceSequence::new(bins, Vec::new(), None);
+        let end = Position::try_from(1000).map_err(io::Error::other)?;
+
+        let query_bins = reference_sequence.query(MIN_SHIFT, DEPTH, ..=end)?;
+        assert_eq!(query_bins.len(), 1);
+
+        Ok(())
     }
 
     #[test]
