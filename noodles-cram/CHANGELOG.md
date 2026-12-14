@@ -35,9 +35,13 @@
 
     This previously panicked.
 
+  * cram/io/reader/container/slice: Check if external reference is required for
+    multi-reference slices ([#529]).
+
 [#452]: https://github.com/zaeleus/noodles/issues/452
 [#492]: https://github.com/zaeleus/noodles/issues/492
 [#504]: https://github.com/zaeleus/noodles/issues/504
+[#529]: https://github.com/zaeleus/noodles/issues/529
 
 ## 0.104.0 - 2026-12-03
 

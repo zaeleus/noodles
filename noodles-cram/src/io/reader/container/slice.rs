@@ -122,7 +122,11 @@ impl<'c> Slice<'c> {
             initial_id,
         )?;
 
-        let mut reference_sequences = if reference_sequence_context.is_many() {
+        let preservation_map = compression_header.preservation_map();
+
+        let mut reference_sequences = if reference_sequence_context.is_many()
+            && preservation_map.external_reference_sequence_is_required()
+        {
             ReferenceSequences::Many(Vec::new())
         } else if let Some(sequence) = get_slice_reference_sequence(
             reference_sequence_repository,
@@ -136,7 +140,6 @@ impl<'c> Slice<'c> {
             ReferenceSequences::None
         };
 
-        let preservation_map = compression_header.preservation_map();
         let substitution_matrix = preservation_map.substitution_matrix();
 
         let record_count = self.header.record_count();
