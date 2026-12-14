@@ -9,7 +9,7 @@ use std::{
     num::NonZero,
 };
 
-use super::Flags;
+use super::{ALPHABET_SIZE, Flags};
 use crate::io::writer::num::{write_u8, write_uint7};
 
 pub fn encode(mut flags: Flags, src: &[u8]) -> io::Result<Vec<u8>> {
@@ -85,8 +85,10 @@ fn count_symbols(src: &[u8]) -> NonZero<usize> {
 }
 
 fn write_symbol_count(dst: &mut Vec<u8>, symbol_count: NonZero<usize>) -> io::Result<()> {
-    let n = u8::try_from(usize::from(symbol_count))
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+    let n = match symbol_count.get() {
+        ALPHABET_SIZE => 0,
+        m => u8::try_from(m).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?,
+    };
 
     write_u8(dst, n)
 }
@@ -226,5 +228,26 @@ mod tests {
         t(&[0x00], NonZero::<usize>::MIN);
         t(&[0xff], const { NonZero::new(256).unwrap() });
         t(b"range_coder", const { NonZero::new(115).unwrap() });
+    }
+
+    #[test]
+    fn test_write_symbol_count() -> io::Result<()> {
+        let mut buf = Vec::new();
+
+        buf.clear();
+        write_symbol_count(&mut buf, NonZero::<usize>::MIN)?;
+        assert_eq!(buf, [0x01]);
+
+        buf.clear();
+        write_symbol_count(&mut buf, const { NonZero::new(256).unwrap() })?;
+        assert_eq!(buf, [0x00]);
+
+        buf.clear();
+        assert!(matches!(
+            write_symbol_count(&mut buf, const { NonZero::new(257).unwrap() }),
+            Err(e) if e.kind() == io::ErrorKind::InvalidInput
+        ));
+
+        Ok(())
     }
 }

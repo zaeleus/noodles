@@ -21,6 +21,8 @@
     In rANS Nx16 and the adaptive arithmetic coder (AAC) decoders, this
     previously panicked when the uncompressed data was truncated.
 
+  * cram/codecs/aac/encode: Encode symbol count 256 as 0 ([#500]).
+
   * cram/codecs/fqzcomp/parameters: Fix reading array with nonzero first value
     ([#492]).
 
@@ -40,6 +42,7 @@
 
 [#452]: https://github.com/zaeleus/noodles/issues/452
 [#492]: https://github.com/zaeleus/noodles/issues/492
+[#500]: https://github.com/zaeleus/noodles/issues/500
 [#504]: https://github.com/zaeleus/noodles/issues/504
 [#529]: https://github.com/zaeleus/noodles/issues/529
 
