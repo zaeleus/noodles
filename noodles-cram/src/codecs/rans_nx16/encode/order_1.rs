@@ -1,6 +1,6 @@
 use std::{array, io};
 
-use super::{Symbol, order_0, state_renormalize, write_alphabet, write_states};
+use super::{Symbol, order_0, state_renormalize, states_renormalize, write_alphabet, write_states};
 use crate::{
     codecs::rans_nx16::{ALPHABET_SIZE, LOWER_BOUND},
     io::writer::num::{write_u8, write_uint7},
@@ -61,23 +61,34 @@ pub fn encode<const N: usize>(src: &[u8], ctx: &Context, dst: &mut Vec<u8>) -> i
     }
 
     let chunk_size = src.len() / N;
+    let (state_chunks, _) = states.as_chunks_mut::<4>();
+    let (src_chunks, _) = chunks.as_chunks::<4>();
 
     for i in (1..chunk_size).rev() {
-        for (state, chunk) in states.iter_mut().rev().zip(chunks.iter().rev()) {
-            let (j, k) = (usize::from(chunk[i - 1]), usize::from(chunk[i]));
-            let symbol = &symbols[j][k];
-            let (s, n) = state_renormalize(*state, symbol.upper_bound(), &mut buf[start - 1]);
-            *state = symbol.step(s);
-            start -= n;
+        for (state_chunk, src_chunk) in state_chunks.iter_mut().zip(src_chunks).rev() {
+            let syms =
+                src_chunk.map(|chunk| &symbols[usize::from(chunk[i - 1])][usize::from(chunk[i])]);
+
+            // SAFETY: `start >= 4`.
+            let chunk_dst = buf[..start].last_chunk_mut().unwrap();
+            start -= states_renormalize(state_chunk, syms.map(|s| s.upper_bound()), chunk_dst);
+
+            for (state, sym) in state_chunk.iter_mut().zip(syms) {
+                *state = sym.step(*state);
+            }
         }
     }
 
-    for (state, chunk) in states.iter_mut().rev().zip(chunks.iter().rev()) {
-        let (i, j) = (usize::from(NUL), usize::from(chunk[0]));
-        let symbol = &symbols[i][j];
-        let (s, n) = state_renormalize(*state, symbol.upper_bound(), &mut buf[start - 1]);
-        *state = symbol.step(s);
-        start -= n;
+    for (state_chunk, src_chunk) in state_chunks.iter_mut().zip(src_chunks).rev() {
+        let syms = src_chunk.map(|chunk| &symbols[usize::from(NUL)][usize::from(chunk[0])]);
+
+        // SAFETY: `start >= 4`.
+        let chunk_dst = buf[..start].last_chunk_mut().unwrap();
+        start -= states_renormalize(state_chunk, syms.map(|s| s.upper_bound()), chunk_dst);
+
+        for (state, sym) in state_chunk.iter_mut().zip(syms) {
+            *state = sym.step(*state);
+        }
     }
 
     let data = buf[start..].as_flattened();
