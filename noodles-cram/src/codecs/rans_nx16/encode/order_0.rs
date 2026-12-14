@@ -37,27 +37,34 @@ pub fn encode<const N: usize>(src: &[u8], ctx: &Context, dst: &mut Vec<u8>) -> i
     let mut symbols = [Symbol::default(); ALPHABET_SIZE];
     build_symbols(frequencies, &mut symbols);
 
-    let mut buf = Vec::new();
+    let max_len = src.len();
+    let mut buf = vec![[0; 2]; max_len];
+    let mut start = max_len;
+
     let mut states = [LOWER_BOUND; N];
 
     let (chunks, remainder) = src.as_chunks::<N>();
 
     for (state, &sym) in states.iter_mut().zip(remainder).rev() {
         let symbol = &symbols[usize::from(sym)];
-        *state = state_renormalize(*state, symbol.upper_bound(), &mut buf);
-        *state = symbol.step(*state);
+        let (s, n) = state_renormalize(*state, symbol.upper_bound(), &mut buf[start - 1]);
+        *state = symbol.step(s);
+        start -= n;
     }
 
     for chunk in chunks.iter().rev() {
         for (state, &sym) in states.iter_mut().zip(chunk).rev() {
             let symbol = &symbols[usize::from(sym)];
-            *state = state_renormalize(*state, symbol.upper_bound(), &mut buf);
-            *state = symbol.step(*state);
+            let (s, n) = state_renormalize(*state, symbol.upper_bound(), &mut buf[start - 1]);
+            *state = symbol.step(s);
+            start -= n;
         }
     }
 
+    let data = buf[start..].as_flattened();
+    dst.reserve(N * size_of::<u32>() + data.len());
     write_states(dst, &states)?;
-    dst.extend(buf.iter().rev());
+    dst.extend(data);
 
     Ok(())
 }

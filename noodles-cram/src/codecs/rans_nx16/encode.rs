@@ -143,18 +143,11 @@ fn write_alphabet(dst: &mut Vec<u8>, alphabet: &[bool; ALPHABET_SIZE]) -> io::Re
     Ok(())
 }
 
-fn state_renormalize(mut s: u32, upper_bound: u32, dst: &mut Vec<u8>) -> u32 {
-    while s >= upper_bound {
-        write_u16_be(dst, (s & 0xffff) as u16);
-        s >>= 16;
-    }
-
-    s
-}
-
-fn write_u16_be(dst: &mut Vec<u8>, n: u16) {
-    let buf = n.to_be_bytes();
-    dst.extend(buf);
+fn state_renormalize(mut s: u32, upper_bound: u32, dst: &mut [u8; 2]) -> (u32, usize) {
+    *dst = (s as u16).to_le_bytes();
+    let n = usize::from(s >= upper_bound);
+    s >>= n * 16;
+    (s, n)
 }
 
 #[cfg(test)]

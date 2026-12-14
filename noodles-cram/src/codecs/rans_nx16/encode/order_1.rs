@@ -40,7 +40,10 @@ pub fn encode<const N: usize>(src: &[u8], ctx: &Context, dst: &mut Vec<u8>) -> i
     let frequencies = &ctx.frequencies;
     let symbols = build_symbols(&ctx.alphabet, frequencies);
 
-    let mut buf = Vec::new();
+    let max_len = src.len();
+    let mut buf = vec![[0; 2]; max_len];
+    let mut start = max_len;
+
     let mut states = [LOWER_BOUND; N];
 
     let (chunks, remainder) = split_chunks::<N>(src);
@@ -51,8 +54,9 @@ pub fn encode<const N: usize>(src: &[u8], ctx: &Context, dst: &mut Vec<u8>) -> i
         for syms in remainder.windows(CONTEXT_SIZE).rev() {
             let (i, j) = (usize::from(syms[0]), usize::from(syms[1]));
             let symbol = &symbols[i][j];
-            *state = state_renormalize(*state, symbol.upper_bound(), &mut buf);
-            *state = symbol.step(*state);
+            let (s, n) = state_renormalize(*state, symbol.upper_bound(), &mut buf[start - 1]);
+            *state = symbol.step(s);
+            start -= n;
         }
     }
 
@@ -62,20 +66,24 @@ pub fn encode<const N: usize>(src: &[u8], ctx: &Context, dst: &mut Vec<u8>) -> i
         for (state, chunk) in states.iter_mut().rev().zip(chunks.iter().rev()) {
             let (j, k) = (usize::from(chunk[i - 1]), usize::from(chunk[i]));
             let symbol = &symbols[j][k];
-            *state = state_renormalize(*state, symbol.upper_bound(), &mut buf);
-            *state = symbol.step(*state);
+            let (s, n) = state_renormalize(*state, symbol.upper_bound(), &mut buf[start - 1]);
+            *state = symbol.step(s);
+            start -= n;
         }
     }
 
     for (state, chunk) in states.iter_mut().rev().zip(chunks.iter().rev()) {
         let (i, j) = (usize::from(NUL), usize::from(chunk[0]));
         let symbol = &symbols[i][j];
-        *state = state_renormalize(*state, symbol.upper_bound(), &mut buf);
-        *state = symbol.step(*state);
+        let (s, n) = state_renormalize(*state, symbol.upper_bound(), &mut buf[start - 1]);
+        *state = symbol.step(s);
+        start -= n;
     }
 
+    let data = buf[start..].as_flattened();
+    dst.reserve(N * size_of::<u32>() + data.len());
     write_states(dst, &states)?;
-    dst.extend(buf.iter().rev());
+    dst.extend(data);
 
     Ok(())
 }
