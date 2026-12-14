@@ -1,6 +1,6 @@
 use std::io;
 
-use super::{state_renormalize, state_step, write_alphabet, write_states};
+use super::{Symbol, state_renormalize, write_alphabet, write_states};
 use crate::{
     codecs::rans_nx16::{ALPHABET_SIZE, LOWER_BOUND},
     io::writer::num::write_uint7,
@@ -9,6 +9,7 @@ use crate::{
 const NORMALIZATION_BITS: u32 = 12;
 
 type Frequencies = [u32; ALPHABET_SIZE];
+type Symbols = [Symbol; ALPHABET_SIZE];
 
 pub(super) struct Context {
     frequencies: Frequencies,
@@ -34,7 +35,9 @@ pub(super) fn write_context(dst: &mut Vec<u8>, ctx: &Context) -> io::Result<()> 
 
 pub fn encode<const N: usize>(src: &[u8], ctx: &Context, dst: &mut Vec<u8>) -> io::Result<()> {
     let frequencies = &ctx.frequencies;
-    let cumulative_frequencies = build_cumulative_frequencies(frequencies);
+
+    let mut symbols = [Symbol::default(); ALPHABET_SIZE];
+    build_symbols(frequencies, &mut symbols);
 
     let mut buf = Vec::new();
     let mut states = [LOWER_BOUND; N];
@@ -43,17 +46,15 @@ pub fn encode<const N: usize>(src: &[u8], ctx: &Context, dst: &mut Vec<u8>) -> i
 
     for (state, &sym) in states.iter_mut().zip(remainder).rev() {
         let j = usize::from(sym);
-        let (f, g) = (frequencies[j], cumulative_frequencies[j]);
-        *state = state_renormalize(*state, f, NORMALIZATION_BITS, &mut buf);
-        *state = state_step(*state, f, g, NORMALIZATION_BITS);
+        *state = state_renormalize(*state, frequencies[j], NORMALIZATION_BITS, &mut buf);
+        *state = symbols[j].step(*state);
     }
 
     for chunk in chunks.iter().rev() {
         for (state, &sym) in states.iter_mut().zip(chunk).rev() {
             let j = usize::from(sym);
-            let (f, g) = (frequencies[j], cumulative_frequencies[j]);
-            *state = state_renormalize(*state, f, NORMALIZATION_BITS, &mut buf);
-            *state = state_step(*state, f, g, NORMALIZATION_BITS);
+            *state = state_renormalize(*state, frequencies[j], NORMALIZATION_BITS, &mut buf);
+            *state = symbols[j].step(*state);
         }
     }
 
@@ -148,6 +149,18 @@ pub(super) fn build_cumulative_frequencies(frequencies: &Frequencies) -> [u32; A
     }
 
     cumulative_frequencies
+}
+
+pub(super) fn build_symbols(frequencies: &Frequencies, symbols: &mut Symbols) {
+    let mut cumulative_frequency = 0;
+
+    for (sym, &f) in symbols.iter_mut().zip(frequencies) {
+        if f > 0 {
+            let f = f as u16;
+            *sym = Symbol::new(f, cumulative_frequency);
+            cumulative_frequency += f;
+        }
+    }
 }
 
 #[cfg(test)]

@@ -3,12 +3,14 @@ mod order_0;
 mod order_1;
 mod rle;
 mod stripe;
+mod symbol;
 
 use std::{
     borrow::Cow,
     io::{self, Write},
 };
 
+use self::symbol::Symbol;
 use super::{ALPHABET_SIZE, Flags};
 use crate::io::writer::num::{write_u8, write_u32_le, write_uint7};
 
