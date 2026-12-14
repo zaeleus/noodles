@@ -7,7 +7,6 @@ use crate::{
 };
 
 const CONTEXT_SIZE: usize = 2;
-const NORMALIZATION_BITS: u32 = 12;
 const NUL: u8 = 0x00;
 
 type Frequencies = [[u32; ALPHABET_SIZE]; ALPHABET_SIZE];
@@ -51,8 +50,9 @@ pub fn encode<const N: usize>(src: &[u8], ctx: &Context, dst: &mut Vec<u8>) -> i
 
         for syms in remainder.windows(CONTEXT_SIZE).rev() {
             let (i, j) = (usize::from(syms[0]), usize::from(syms[1]));
-            *state = state_renormalize(*state, frequencies[i][j], NORMALIZATION_BITS, &mut buf);
-            *state = symbols[i][j].step(*state);
+            let symbol = &symbols[i][j];
+            *state = state_renormalize(*state, symbol.upper_bound(), &mut buf);
+            *state = symbol.step(*state);
         }
     }
 
@@ -61,15 +61,17 @@ pub fn encode<const N: usize>(src: &[u8], ctx: &Context, dst: &mut Vec<u8>) -> i
     for i in (1..chunk_size).rev() {
         for (state, chunk) in states.iter_mut().rev().zip(chunks.iter().rev()) {
             let (j, k) = (usize::from(chunk[i - 1]), usize::from(chunk[i]));
-            *state = state_renormalize(*state, frequencies[j][k], NORMALIZATION_BITS, &mut buf);
-            *state = symbols[j][k].step(*state);
+            let symbol = &symbols[j][k];
+            *state = state_renormalize(*state, symbol.upper_bound(), &mut buf);
+            *state = symbol.step(*state);
         }
     }
 
     for (state, chunk) in states.iter_mut().rev().zip(chunks.iter().rev()) {
         let (i, j) = (usize::from(NUL), usize::from(chunk[0]));
-        *state = state_renormalize(*state, frequencies[i][j], NORMALIZATION_BITS, &mut buf);
-        *state = symbols[i][j].step(*state);
+        let symbol = &symbols[i][j];
+        *state = state_renormalize(*state, symbol.upper_bound(), &mut buf);
+        *state = symbol.step(*state);
     }
 
     write_states(dst, &states)?;

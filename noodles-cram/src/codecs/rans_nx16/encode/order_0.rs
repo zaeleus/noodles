@@ -6,8 +6,6 @@ use crate::{
     io::writer::num::write_uint7,
 };
 
-const NORMALIZATION_BITS: u32 = 12;
-
 type Frequencies = [u32; ALPHABET_SIZE];
 type Symbols = [Symbol; ALPHABET_SIZE];
 
@@ -45,16 +43,16 @@ pub fn encode<const N: usize>(src: &[u8], ctx: &Context, dst: &mut Vec<u8>) -> i
     let (chunks, remainder) = src.as_chunks::<N>();
 
     for (state, &sym) in states.iter_mut().zip(remainder).rev() {
-        let j = usize::from(sym);
-        *state = state_renormalize(*state, frequencies[j], NORMALIZATION_BITS, &mut buf);
-        *state = symbols[j].step(*state);
+        let symbol = &symbols[usize::from(sym)];
+        *state = state_renormalize(*state, symbol.upper_bound(), &mut buf);
+        *state = symbol.step(*state);
     }
 
     for chunk in chunks.iter().rev() {
         for (state, &sym) in states.iter_mut().zip(chunk).rev() {
-            let j = usize::from(sym);
-            *state = state_renormalize(*state, frequencies[j], NORMALIZATION_BITS, &mut buf);
-            *state = symbols[j].step(*state);
+            let symbol = &symbols[usize::from(sym)];
+            *state = state_renormalize(*state, symbol.upper_bound(), &mut buf);
+            *state = symbol.step(*state);
         }
     }
 

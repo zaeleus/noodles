@@ -1,3 +1,5 @@
+use crate::codecs::rans_nx16::LOWER_BOUND;
+
 const NORMALIZATION_BITS: u32 = 12;
 const SCALE: usize = 1 << NORMALIZATION_BITS;
 
@@ -6,6 +8,7 @@ static RECIPROCAL_SHIFTS: [u8; SCALE + 1] = build_reciprocal_shifts();
 
 #[derive(Clone, Copy, Default)]
 pub(super) struct Symbol {
+    upper_bound: u32,
     reciprocal_frequency: u32,
     bias: u16,
     complement_frequency: u16,
@@ -14,6 +17,8 @@ pub(super) struct Symbol {
 
 impl Symbol {
     pub(super) fn new(frequency: u16, cumulative_frequency: u16) -> Self {
+        let upper_bound = ((LOWER_BOUND >> NORMALIZATION_BITS) << 16) * u32::from(frequency);
+
         let f = usize::from(frequency);
         let complement_frequency = (SCALE - f) as u16;
 
@@ -24,11 +29,16 @@ impl Symbol {
         };
 
         Self {
+            upper_bound,
             reciprocal_frequency: RECIPROCAL_FREQUENCIES[f],
             bias,
             complement_frequency,
             reciprocal_shift: RECIPROCAL_SHIFTS[f],
         }
+    }
+
+    pub(super) fn upper_bound(&self) -> u32 {
+        self.upper_bound
     }
 
     pub(super) fn step(&self, s: u32) -> u32 {
@@ -76,7 +86,6 @@ const fn ceil_log2(f: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::codecs::rans_nx16::LOWER_BOUND;
 
     #[test]
     fn test_step() {
