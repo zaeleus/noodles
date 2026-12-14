@@ -6,7 +6,10 @@ use noodles_csi::binning_index::index::reference_sequence::bin::Chunk;
 use tokio::io::{self, AsyncRead, AsyncSeek};
 
 use super::Reader;
-use crate::{Record, io::reader::query::intersects};
+use crate::{
+    Record,
+    io::reader::query::{intersects, is_past},
+};
 
 /// An async reader over records of an async BAM reader that intersects a given region.
 ///
@@ -69,7 +72,9 @@ where
             match self.reader.read_record(record).await? {
                 0 => return Ok(0),
                 n => {
-                    if intersects(record, self.reference_sequence_id, self.interval)? {
+                    if is_past(record, self.reference_sequence_id, self.interval)? {
+                        self.reader.get_mut().skip_past_interval();
+                    } else if intersects(record, self.reference_sequence_id, self.interval)? {
                         return Ok(n);
                     }
                 }
