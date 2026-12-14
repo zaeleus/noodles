@@ -397,6 +397,30 @@ mod tests {
     }
 
     #[test]
+    fn test_read_with_an_isize_past_the_inflated_length() {
+        let mut data = vec![
+            // block 0 (b"noodles")
+            0x1f, 0x8b, 0x08, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0x06, 0x00, 0x42, 0x43,
+            0x02, 0x00, 0x22, 0x00, 0xcb, 0xcb, 0xcf, 0x4f, 0xc9, 0x49, 0x2d, 0x06, 0x00, 0xa1,
+            0x58, 0x2a, 0x80, 0x07, 0x00, 0x00, 0x00,
+        ];
+
+        // ISIZE = 8, with the CRC32 of the 7 inflated bytes followed by a 0.
+        let trailer_start = data.len() - 8;
+        let crc32 = crate::deflate::crc32(b"noodles\x00");
+        data[trailer_start..trailer_start + 4].copy_from_slice(&crc32.to_le_bytes());
+        data[trailer_start + 4..].copy_from_slice(&8u32.to_le_bytes());
+
+        let mut reader = Reader::new(&data[..]);
+        let mut buf = Vec::new();
+
+        assert!(matches!(
+            reader.read_to_end(&mut buf),
+            Err(e) if e.kind() == io::ErrorKind::InvalidData
+        ));
+    }
+
+    #[test]
     fn test_seek() -> Result<(), Box<dyn std::error::Error>> {
         #[rustfmt::skip]
         let data = [

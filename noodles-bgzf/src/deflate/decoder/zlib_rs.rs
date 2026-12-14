@@ -20,10 +20,15 @@ impl Decoder {
             .decompress(src, dst, InflateFlush::Finish)
             .map_err(|_| io::Error::from(io::ErrorKind::InvalidData))?;
 
-        if status == Status::StreamEnd {
-            Ok(())
-        } else {
+        if status != Status::StreamEnd {
             Err(io::Error::from(io::ErrorKind::InvalidData))
+        } else if self.0.total_out() != dst.len() as u64 {
+            Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "block data size mismatch",
+            ))
+        } else {
+            Ok(())
         }
     }
 }

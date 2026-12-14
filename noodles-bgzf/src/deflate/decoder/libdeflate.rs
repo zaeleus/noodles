@@ -10,9 +10,18 @@ impl Decoder {
     }
 
     pub(crate) fn decode(&mut self, src: &[u8], dst: &mut [u8]) -> io::Result<()> {
-        self.0
+        let n = self
+            .0
             .deflate_decompress(src, dst)
-            .map(|_| ())
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+
+        if n == dst.len() {
+            Ok(())
+        } else {
+            Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "block data size mismatch",
+            ))
+        }
     }
 }
