@@ -3,6 +3,7 @@ use std::{array, io};
 use super::{CHUNK_SIZE, invalid_run_length, read_run_length};
 use crate::codecs::{
     aac::{
+        ALPHABET_SIZE,
         decode::read_symbol_count,
         rle::{MODEL_COUNT, MODEL_SYMBOL_COUNT},
     },
@@ -11,7 +12,7 @@ use crate::codecs::{
 
 pub(super) fn decode(src: &mut &[u8], mut dst: &mut [u8]) -> io::Result<()> {
     let symbol_count = read_symbol_count(src)?;
-    let mut models = vec![Model::<256, 16>::new(symbol_count); symbol_count.get()];
+    let mut models = vec![Model::<ALPHABET_SIZE, 16>::new(symbol_count); symbol_count.get()];
 
     let mut rle_models: [_; MODEL_COUNT] =
         array::from_fn(|_| Model::<{ MODEL_SYMBOL_COUNT.get() }>::new(MODEL_SYMBOL_COUNT));

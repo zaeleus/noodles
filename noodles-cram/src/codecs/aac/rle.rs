@@ -1,6 +1,8 @@
 use std::num::NonZero;
 
-pub const INITIAL_CONTEXT: usize = 256;
+use super::ALPHABET_SIZE;
+
+pub const INITIAL_CONTEXT: usize = ALPHABET_SIZE;
 pub const CONTINUE_CONTEXT: usize = INITIAL_CONTEXT + 1;
 
 pub const CONTINUE: usize = 3;

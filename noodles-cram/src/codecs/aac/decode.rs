@@ -8,7 +8,7 @@ use std::{
     num::NonZero,
 };
 
-use super::Flags;
+use super::{ALPHABET_SIZE, Flags};
 use crate::io::reader::num::{read_u8, read_uint7_as};
 
 pub fn decode(mut src: &[u8], mut uncompressed_size: usize) -> io::Result<Vec<u8>> {
@@ -72,8 +72,9 @@ where
 }
 
 fn read_symbol_count(src: &mut &[u8]) -> io::Result<NonZero<usize>> {
-    const ALPHABET_SIZE: NonZero<usize> = NonZero::new(256).unwrap();
-    read_u8(src).map(|n| NonZero::new(usize::from(n)).unwrap_or(ALPHABET_SIZE))
+    read_u8(src).map(|n| {
+        NonZero::new(usize::from(n)).unwrap_or(const { NonZero::new(ALPHABET_SIZE).unwrap() })
+    })
 }
 
 fn split_off<'a>(src: &mut &'a [u8], len: usize) -> io::Result<&'a [u8]> {
