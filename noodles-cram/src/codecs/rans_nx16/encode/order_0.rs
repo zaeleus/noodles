@@ -6,7 +6,8 @@ use crate::{
     io::writer::num::write_uint7,
 };
 
-type Frequencies = [u32; ALPHABET_SIZE];
+type RawFrequencies = [u32; ALPHABET_SIZE];
+type Frequencies = [u16; ALPHABET_SIZE];
 type Symbols = [Symbol; ALPHABET_SIZE];
 
 pub(super) struct Context {
@@ -14,8 +15,8 @@ pub(super) struct Context {
 }
 
 pub(super) fn build_context(src: &[u8]) -> Context {
-    let frequencies = build_frequencies(src);
-    let normalized_frequencies = normalize_frequencies(&frequencies);
+    let raw_frequencies = build_raw_frequencies(src);
+    let normalized_frequencies = normalize_frequencies(&raw_frequencies);
 
     Context {
         frequencies: normalized_frequencies,
@@ -81,7 +82,7 @@ pub fn encode<const N: usize>(src: &[u8], ctx: &Context, dst: &mut Vec<u8>) -> i
 fn write_frequencies(dst: &mut Vec<u8>, frequencies: &Frequencies) -> io::Result<()> {
     for &f in frequencies {
         if f > 0 {
-            write_uint7(dst, f)?;
+            write_uint7(dst, u32::from(f))?;
         }
     }
 
@@ -94,7 +95,7 @@ fn build_alphabet(frequencies: &Frequencies) -> [bool; ALPHABET_SIZE] {
 
 // This follows Yann Collet's description from
 // <https://fastcompression.blogspot.com/2014/09/counting-bytes-fast-little-trick-from.html>.
-fn build_frequencies(src: &[u8]) -> Frequencies {
+fn build_raw_frequencies(src: &[u8]) -> RawFrequencies {
     const STRIPE_COUNT: usize = 8;
 
     let mut dsts = [[0; ALPHABET_SIZE]; STRIPE_COUNT];
@@ -123,12 +124,12 @@ fn build_frequencies(src: &[u8]) -> Frequencies {
     *dst
 }
 
-pub(super) fn normalize_frequencies(frequencies: &Frequencies) -> Frequencies {
+pub(super) fn normalize_frequencies(raw_frequencies: &RawFrequencies) -> Frequencies {
     // § 3.1 "Frequency tables" (2023-03-15): "...the final power of two used in the Order-0
     // (4096)..."
-    const SCALING_FACTOR: u32 = 4096;
+    const SCALING_FACTOR: u16 = 4096;
 
-    let (max_index, sum) = describe_frequencies(frequencies);
+    let (max_index, sum) = describe_frequencies(raw_frequencies);
 
     if sum == 0 {
         return [0; ALPHABET_SIZE];
@@ -137,12 +138,14 @@ pub(super) fn normalize_frequencies(frequencies: &Frequencies) -> Frequencies {
     let mut normalized_frequencies = [0; ALPHABET_SIZE];
     let mut normalized_sum = 0;
 
-    for (&f, g) in frequencies.iter().zip(&mut normalized_frequencies) {
+    for (&f, g) in raw_frequencies.iter().zip(&mut normalized_frequencies) {
         if f == 0 {
             continue;
         }
 
-        *g = (f * SCALING_FACTOR / sum).max(1);
+        let normalized_frequency = f * u32::from(SCALING_FACTOR) / sum;
+        // SAFETY: `normalized_frequency <= SCALING_FACTOR`.
+        *g = (normalized_frequency as u16).max(1);
 
         normalized_sum += *g;
     }
@@ -156,12 +159,12 @@ pub(super) fn normalize_frequencies(frequencies: &Frequencies) -> Frequencies {
     normalized_frequencies
 }
 
-fn describe_frequencies(frequencies: &Frequencies) -> (usize, u32) {
+fn describe_frequencies(raw_frequencies: &RawFrequencies) -> (usize, u32) {
     let mut max = u32::MIN;
     let mut max_index = 0;
     let mut sum = 0;
 
-    for (i, &f) in frequencies.iter().enumerate() {
+    for (i, &f) in raw_frequencies.iter().enumerate() {
         if f >= max {
             max = f;
             max_index = i;
@@ -178,7 +181,6 @@ pub(super) fn build_symbols(frequencies: &Frequencies, symbols: &mut Symbols) {
 
     for (sym, &f) in symbols.iter_mut().zip(frequencies) {
         if f > 0 {
-            let f = f as u16;
             *sym = Symbol::new(f, cumulative_frequency);
             cumulative_frequency += f;
         }
@@ -192,7 +194,7 @@ mod tests {
     #[test]
     fn test_write_frequencies() -> io::Result<()> {
         let src = b"abracadabra";
-        let frequencies = build_frequencies(src);
+        let frequencies = build_raw_frequencies(src).map(|f| f as u16);
 
         let mut dst = Vec::new();
         write_frequencies(&mut dst, &frequencies)?;
@@ -213,7 +215,7 @@ mod tests {
     #[test]
     fn test_build_alphabet() {
         let src = b"abracadabra";
-        let frequencies = build_frequencies(src);
+        let frequencies = build_raw_frequencies(src).map(|f| f as u16);
 
         let mut expected = [false; ALPHABET_SIZE];
 
@@ -225,7 +227,7 @@ mod tests {
     }
 
     #[test]
-    fn test_build_frequencies() {
+    fn test_build_raw_frequencies() {
         let src = b"abracadabra";
 
         let mut expected = [0; ALPHABET_SIZE];
@@ -235,13 +237,13 @@ mod tests {
         expected[usize::from(b'd')] = 1;
         expected[usize::from(b'r')] = 2;
 
-        assert_eq!(build_frequencies(src), expected);
+        assert_eq!(build_raw_frequencies(src), expected);
     }
 
     #[test]
     fn test_normalize_frequencies() {
         let src = b"abracadabra";
-        let frequencies = build_frequencies(src);
+        let frequencies = build_raw_frequencies(src);
 
         let mut expected = [0; ALPHABET_SIZE];
         expected[usize::from(b'a')] = 1864;
@@ -256,7 +258,7 @@ mod tests {
     #[test]
     fn test_describe_frequencies() {
         let src = b"abracadabra";
-        let frequencies = build_frequencies(src);
+        let frequencies = build_raw_frequencies(src);
         let (max_index, sum) = describe_frequencies(&frequencies);
         assert_eq!(max_index, usize::from(b'a'));
         assert_eq!(sum, 11);

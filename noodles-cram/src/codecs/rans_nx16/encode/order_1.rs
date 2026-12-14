@@ -9,7 +9,8 @@ use crate::{
 const CONTEXT_SIZE: usize = 2;
 const NUL: u8 = 0x00;
 
-type Frequencies = [[u32; ALPHABET_SIZE]; ALPHABET_SIZE];
+type RawFrequencies = [[u32; ALPHABET_SIZE]; ALPHABET_SIZE];
+type Frequencies = [[u16; ALPHABET_SIZE]; ALPHABET_SIZE];
 type Symbols = Box<[[Symbol; ALPHABET_SIZE]; ALPHABET_SIZE]>;
 
 pub(super) struct Context {
@@ -108,7 +109,7 @@ fn write_frequencies(
         let mut iter = alphabet.iter().zip(fs).filter(|(b, _)| **b).peekable();
 
         while let Some((_, &f)) = iter.next() {
-            write_uint7(dst, f)?;
+            write_uint7(dst, u32::from(f))?;
 
             if f == 0 {
                 let mut len = 0;
@@ -142,7 +143,7 @@ fn build_alphabet(src: &[u8]) -> [bool; ALPHABET_SIZE] {
     alphabet
 }
 
-fn build_frequencies<const N: usize>(src: &[u8]) -> [[u32; ALPHABET_SIZE]; ALPHABET_SIZE] {
+fn build_frequencies<const N: usize>(src: &[u8]) -> RawFrequencies {
     let mut frequencies = [[0; ALPHABET_SIZE]; ALPHABET_SIZE];
 
     let chunk_size = src.len() / N;
@@ -160,7 +161,7 @@ fn build_frequencies<const N: usize>(src: &[u8]) -> [[u32; ALPHABET_SIZE]; ALPHA
     frequencies
 }
 
-fn normalize_frequencies(raw_frequencies: &[[u32; ALPHABET_SIZE]; ALPHABET_SIZE]) -> Frequencies {
+fn normalize_frequencies(raw_frequencies: &RawFrequencies) -> Frequencies {
     let mut frequencies = [[0; ALPHABET_SIZE]; ALPHABET_SIZE];
 
     for (f, g) in raw_frequencies.iter().zip(&mut frequencies) {
@@ -206,7 +207,7 @@ mod tests {
     #[test]
     fn test_write_frequencies() -> io::Result<()> {
         let src = b"abra";
-        let frequencies = build_frequencies::<4>(src);
+        let frequencies = build_frequencies::<4>(src).map(|fs| fs.map(|f| f as u16));
         let alphabet = build_alphabet(src);
 
         let mut dst = Vec::new();
