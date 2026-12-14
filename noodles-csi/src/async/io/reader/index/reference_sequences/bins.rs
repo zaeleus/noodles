@@ -8,6 +8,8 @@ use self::chunks::read_chunks;
 use super::read_metadata;
 use crate::binning_index::index::reference_sequence::{Bin, Metadata, index::BinnedIndex};
 
+const MAX_INITIAL_CAPACITY: usize = 1 << 16;
+
 pub(super) async fn read_bins<R>(
     reader: &mut R,
     depth: u8,
@@ -17,8 +19,10 @@ where
 {
     let bin_count = read_bin_count(reader).await?;
 
-    let mut bins = IndexMap::with_capacity(bin_count);
-    let mut index = BinnedIndex::with_capacity(bin_count);
+    // `bin_count` is untrusted; the maps grow past this as bins are read.
+    let capacity = bin_count.min(MAX_INITIAL_CAPACITY);
+    let mut bins = IndexMap::with_capacity(capacity);
+    let mut index = BinnedIndex::with_capacity(capacity);
 
     let metadata_id = Bin::metadata_id(depth)
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "invalid depth"))?;

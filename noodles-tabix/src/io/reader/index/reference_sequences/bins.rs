@@ -17,7 +17,8 @@ where
 
     let bin_count = read_bin_count(reader)?;
 
-    let mut bins = IndexMap::with_capacity(bin_count);
+    // `bin_count` is untrusted. A valid index has fewer bins than `METADATA_ID`.
+    let mut bins = IndexMap::with_capacity(bin_count.min(METADATA_ID));
     let mut metadata = None;
 
     for _ in 0..bin_count {

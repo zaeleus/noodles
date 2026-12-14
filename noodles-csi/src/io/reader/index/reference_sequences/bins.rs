@@ -69,6 +69,8 @@ impl From<io::Error> for ReadError {
     }
 }
 
+const MAX_INITIAL_CAPACITY: usize = 1 << 16;
+
 #[allow(clippy::type_complexity)]
 pub(super) fn read_bins<R>(
     reader: &mut R,
@@ -79,8 +81,10 @@ where
 {
     let bin_count = read_bin_count(reader)?;
 
-    let mut bins = IndexMap::with_capacity(bin_count);
-    let mut index = BinnedIndex::with_capacity(bin_count);
+    // `bin_count` is untrusted; the maps grow past this as bins are read.
+    let capacity = bin_count.min(MAX_INITIAL_CAPACITY);
+    let mut bins = IndexMap::with_capacity(capacity);
+    let mut index = BinnedIndex::with_capacity(capacity);
 
     let metadata_id = Bin::metadata_id(depth).ok_or(ReadError::InvalidDepth)?;
     let mut metadata = None;
