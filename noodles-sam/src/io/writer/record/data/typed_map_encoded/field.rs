@@ -273,6 +273,33 @@ where
     Ok(())
 }
 
+// Formats the values in a stack buffer to avoid two writes per value.
+fn write_integer_array_values<W, I, N>(writer: &mut W, values: I) -> io::Result<()>
+where
+    W: Write,
+    I: Iterator<Item = N>,
+    N: lexical_core::ToLexical + lexical_core::FormattedSize,
+{
+    const BUF_SIZE: usize = 4096;
+
+    let mut buf = [0; BUF_SIZE];
+    let mut len = 0;
+
+    for n in values {
+        if len + 1 + N::FORMATTED_SIZE_DECIMAL > BUF_SIZE {
+            writer.write_all(&buf[..len])?;
+            len = 0;
+        }
+
+        buf[len] = ARRAY_ITEM_SEPARATOR;
+        len += 1;
+
+        len += lexical_core::write(n, &mut buf[len..]).len();
+    }
+
+    writer.write_all(&buf[..len])
+}
+
 fn write_i8_array_field<W>(
     writer: &mut W,
     src: &mut &[u8],
@@ -287,12 +314,7 @@ where
     let len = count;
     let buf = src.split_off(..len).ok_or_else(unexpected_eof)?;
 
-    for &n in buf {
-        writer.write_all(&[ARRAY_ITEM_SEPARATOR])?;
-        num::write_i8(writer, n as i8)?;
-    }
-
-    Ok(())
+    write_integer_array_values(writer, buf.iter().map(|&n| n as i8))
 }
 
 fn write_u8_array_field<W>(
@@ -309,12 +331,7 @@ where
     let len = count;
     let buf = src.split_off(..len).ok_or_else(unexpected_eof)?;
 
-    for &n in buf {
-        writer.write_all(&[ARRAY_ITEM_SEPARATOR])?;
-        num::write_u8(writer, n)?;
-    }
-
-    Ok(())
+    write_integer_array_values(writer, buf.iter().copied())
 }
 
 fn write_i16_array_field<W>(
@@ -336,14 +353,10 @@ where
         unreachable!();
     };
 
-    for chunk in chunks {
-        writer.write_all(&[ARRAY_ITEM_SEPARATOR])?;
-
-        let n = i16::from_le_bytes(*chunk);
-        num::write_i16(writer, n)?;
-    }
-
-    Ok(())
+    write_integer_array_values(
+        writer,
+        chunks.iter().map(|chunk| i16::from_le_bytes(*chunk)),
+    )
 }
 
 fn write_u16_array_field<W>(
@@ -365,14 +378,10 @@ where
         unreachable!();
     };
 
-    for chunk in chunks {
-        writer.write_all(&[ARRAY_ITEM_SEPARATOR])?;
-
-        let n = u16::from_le_bytes(*chunk);
-        num::write_u16(writer, n)?;
-    }
-
-    Ok(())
+    write_integer_array_values(
+        writer,
+        chunks.iter().map(|chunk| u16::from_le_bytes(*chunk)),
+    )
 }
 
 fn write_i32_array_field<W>(
@@ -394,14 +403,10 @@ where
         unreachable!();
     };
 
-    for chunk in chunks {
-        writer.write_all(&[ARRAY_ITEM_SEPARATOR])?;
-
-        let n = i32::from_le_bytes(*chunk);
-        num::write_i32(writer, n)?;
-    }
-
-    Ok(())
+    write_integer_array_values(
+        writer,
+        chunks.iter().map(|chunk| i32::from_le_bytes(*chunk)),
+    )
 }
 
 fn write_u32_array_field<W>(
@@ -423,14 +428,10 @@ where
         unreachable!();
     };
 
-    for chunk in chunks {
-        writer.write_all(&[ARRAY_ITEM_SEPARATOR])?;
-
-        let n = u32::from_le_bytes(*chunk);
-        num::write_u32(writer, n)?;
-    }
-
-    Ok(())
+    write_integer_array_values(
+        writer,
+        chunks.iter().map(|chunk| u32::from_le_bytes(*chunk)),
+    )
 }
 
 fn write_f32_array_field<W>(
@@ -537,6 +538,19 @@ mod tests {
     use super::*;
 
     const ZZ: Tag = Tag::new(b'Z', b'Z');
+
+    #[test]
+    fn test_write_integer_array_values_past_the_buffer_size() -> io::Result<()> {
+        let values: Vec<i32> = (0..2000).map(|i| i * 1_000_003 - 1_000_000_000).collect();
+
+        let mut buf = Vec::new();
+        write_integer_array_values(&mut buf, values.iter().copied())?;
+
+        let expected: String = values.iter().map(|n| format!(",{n}")).collect();
+        assert_eq!(buf, expected.as_bytes());
+
+        Ok(())
+    }
 
     #[test]
     fn test_write_field() -> io::Result<()> {
