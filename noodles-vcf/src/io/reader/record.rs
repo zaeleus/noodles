@@ -133,15 +133,30 @@ fn read_sample_fields<R>(reader: &mut R, dst: &mut Vec<u8>) -> io::Result<usize>
 where
     R: BufRead,
 {
-    let mut len = 0;
+    let start = dst.len();
+    let len = reader.read_until(LINE_FEED, dst)?;
 
-    loop {
-        let (n, terminator) = read_last_required_field(reader, dst)?;
-        len += n;
+    let is_eol = dst.last() == Some(&LINE_FEED);
 
-        match terminator {
-            Terminator::Separator => dst.push(SEPARATOR),
-            _ => break,
+    if is_eol {
+        dst.pop();
+
+        if dst[start..].ends_with(&[CARRIAGE_RETURN]) {
+            dst.pop();
+        }
+    }
+
+    let mut fields = dst[start..].split(|&b| b == SEPARATOR).peekable();
+
+    while let Some(field) = fields.next() {
+        if field.is_empty() {
+            let is_last = fields.peek().is_none();
+
+            return if is_last && !is_eol {
+                Err(io::Error::from(io::ErrorKind::UnexpectedEof))
+            } else {
+                Err(io::Error::new(io::ErrorKind::InvalidData, "missing field"))
+            };
         }
     }
 
@@ -294,6 +309,40 @@ mod tests {
             read_record(&mut &b".\t1\t.\tN\t.\t.\t.\t.\tGT\t\t\n"[..], &mut record),
             Err(e) if e.kind() == io::ErrorKind::InvalidData
         ));
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_read_sample_fields() -> io::Result<()> {
+        fn t(src: &[u8], expected: &[u8]) -> io::Result<()> {
+            let mut reader = src;
+            let mut dst = Vec::new();
+            assert_eq!(read_sample_fields(&mut reader, &mut dst)?, src.len());
+            assert_eq!(dst, expected);
+            Ok(())
+        }
+
+        fn e(src: &[u8], kind: io::ErrorKind) {
+            let mut dst = Vec::new();
+            assert!(matches!(
+                read_sample_fields(&mut &src[..], &mut dst),
+                Err(e) if e.kind() == kind
+            ));
+        }
+
+        t(b"0/0\t0|1\n", b"0/0\t0|1")?;
+        t(b"0/0\t0|1\r\n", b"0/0\t0|1")?;
+        t(b"0/0\t0|1", b"0/0\t0|1")?;
+        t(b"0/0\r", b"0/0\r")?;
+
+        e(b"", io::ErrorKind::UnexpectedEof);
+        e(b"0/0\t", io::ErrorKind::UnexpectedEof);
+        e(b"\n", io::ErrorKind::InvalidData);
+        e(b"\t0/0\n", io::ErrorKind::InvalidData);
+        e(b"0/0\t\t0/0\n", io::ErrorKind::InvalidData);
+        e(b"0/0\t\n", io::ErrorKind::InvalidData);
+        e(b"\t", io::ErrorKind::InvalidData);
 
         Ok(())
     }
