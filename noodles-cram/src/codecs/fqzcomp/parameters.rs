@@ -106,20 +106,20 @@ pub fn read_array(src: &mut &[u8], n: usize) -> io::Result<Vec<u8>> {
     let mut dst = vec![0; n];
     let mut buf = &mut dst[..];
 
-    let mut prev_run_len = 0;
+    let mut prev_run_len = None;
     let mut value: u8 = 0;
 
     while !buf.is_empty() {
         let run_len = read_u8(src)?;
 
-        let count = if run_len == prev_run_len {
+        let count = if prev_run_len == Some(run_len) {
             let m = read_u8(src).map(usize::from)?;
             m + 1
         } else {
             1
         };
 
-        prev_run_len = run_len;
+        prev_run_len = Some(run_len);
 
         for _ in 0..count {
             let end = usize::from(run_len);
@@ -160,6 +160,9 @@ mod tests {
             (0..=255).collect::<Vec<_>>()
         );
 
+        // first value > 0 (#492)
+        assert_eq!(read_array(&mut &[0x00, 0x04][..], 4)?, [1, 1, 1, 1]);
+
         // run length > n
         assert!(matches!(
             read_array(&mut &[0x05][..], 4),
@@ -174,13 +177,7 @@ mod tests {
 
         // value > u8::MAX
         assert!(matches!(
-            read_array(&mut &[0x01, 0x00, 0x00, 0xfe][..], 256),
-            Err(e) if e.kind() == io::ErrorKind::InvalidData
-        ));
-
-        // value > u8::MAX (#504)
-        assert!(matches!(
-            read_array(&mut &[0x00, 0xff, 0x00][..], 256),
+            read_array(&mut &[0x00, 0x00, 0xfe][..], 256),
             Err(e) if e.kind() == io::ErrorKind::InvalidData
         ));
 

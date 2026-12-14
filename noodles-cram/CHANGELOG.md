@@ -21,6 +21,9 @@
     In rANS Nx16 and the adaptive arithmetic coder (AAC) decoders, this
     previously panicked when the uncompressed data was truncated.
 
+  * cram/codecs/fqzcomp/parameters: Fix reading array with nonzero first value
+    ([#492]).
+
   * cram/codecs/fqzcomp/parameters: Validate run lengths and values in array
     reader ([#504]).
 
@@ -33,6 +36,7 @@
     This previously panicked.
 
 [#452]: https://github.com/zaeleus/noodles/issues/452
+[#492]: https://github.com/zaeleus/noodles/issues/492
 [#504]: https://github.com/zaeleus/noodles/issues/504
 
 ## 0.104.0 - 2026-12-03
