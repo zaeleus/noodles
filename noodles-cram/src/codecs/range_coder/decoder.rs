@@ -19,14 +19,18 @@ impl Decoder {
         })
     }
 
-    pub fn get_freq(&mut self, tot_freq: u32) -> u32 {
-        self.range /= tot_freq;
-        self.code / self.range
+    pub fn code(&self) -> u32 {
+        self.code
     }
 
-    pub fn decode(&mut self, src: &mut &[u8], sym_low: u32, sym_freq: u32) -> io::Result<()> {
-        self.code -= sym_low * self.range;
-        self.range *= sym_freq;
+    pub fn scale_range(&mut self, tot_freq: u32) -> u32 {
+        self.range /= tot_freq;
+        self.range
+    }
+
+    pub fn update(&mut self, src: &mut &[u8], code: u32, range: u32) -> io::Result<()> {
+        self.code = code;
+        self.range = range;
 
         while self.range < (1 << 24) {
             self.range <<= 8;

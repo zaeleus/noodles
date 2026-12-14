@@ -38,38 +38,41 @@ impl<const N: usize> Model<N> {
     }
 
     pub fn decode(&mut self, src: &mut &[u8], decoder: &mut Decoder) -> io::Result<u8> {
-        let freq = decoder.get_freq(self.total_freq);
+        let scaled_range = decoder.scale_range(self.total_freq);
+        let mut code = decoder.code();
 
-        if freq >= self.total_freq {
+        let mut i = 0;
+        let mut symbol_range = 0;
+
+        while i < N {
+            symbol_range = u32::from(self.frequencies[i]) * scaled_range;
+
+            if code < symbol_range {
+                break;
+            }
+
+            code -= symbol_range;
+            i += 1;
+        }
+
+        if i >= N {
             return Err(io::Error::from(io::ErrorKind::InvalidData));
         }
 
-        let mut acc = 0;
-        let mut x = 0;
+        decoder.update(src, code, symbol_range)?;
 
-        while x < N && acc + u32::from(self.frequencies[x]) <= freq {
-            acc += u32::from(self.frequencies[x]);
-            x += 1;
-        }
-
-        if x >= N {
-            return Err(io::Error::from(io::ErrorKind::InvalidData));
-        }
-
-        decoder.decode(src, acc, u32::from(self.frequencies[x]))?;
-
-        self.frequencies[x] += 16;
+        self.frequencies[i] += 16;
         self.total_freq += 16;
 
         if self.total_freq > (1 << 16) - 17 {
             self.renormalize();
         }
 
-        let sym = self.symbols[x];
+        let sym = self.symbols[i];
 
-        if x > 0 && self.frequencies[x] > self.frequencies[x - 1] {
-            self.frequencies.swap(x, x - 1);
-            self.symbols.swap(x, x - 1);
+        if i > 0 && self.frequencies[i] > self.frequencies[i - 1] {
+            self.frequencies.swap(i, i - 1);
+            self.symbols.swap(i, i - 1);
         }
 
         Ok(sym)
