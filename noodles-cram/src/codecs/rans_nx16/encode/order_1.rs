@@ -21,7 +21,7 @@ pub(super) struct Context {
 pub(super) fn build_context<const N: usize>(src: &[u8]) -> Context {
     let alphabet = build_alphabet(src);
     let frequencies = build_frequencies::<N>(src);
-    let normalized_frequencies = normalize_frequencies(&frequencies);
+    let normalized_frequencies = normalize_frequencies(&alphabet, &frequencies);
 
     Context {
         alphabet,
@@ -181,11 +181,16 @@ fn build_frequencies<const N: usize>(src: &[u8]) -> RawFrequencies {
     frequencies
 }
 
-fn normalize_frequencies(raw_frequencies: &RawFrequencies) -> Frequencies {
+fn normalize_frequencies(
+    alphabet: &[bool; ALPHABET_SIZE],
+    raw_frequencies: &RawFrequencies,
+) -> Frequencies {
     let mut frequencies = [[0; ALPHABET_SIZE]; ALPHABET_SIZE];
 
-    for (f, g) in raw_frequencies.iter().zip(&mut frequencies) {
-        *g = order_0::normalize_frequencies(f);
+    for ((&a, f), g) in alphabet.iter().zip(raw_frequencies).zip(&mut frequencies) {
+        if a {
+            *g = order_0::normalize_frequencies(f);
+        }
     }
 
     frequencies
