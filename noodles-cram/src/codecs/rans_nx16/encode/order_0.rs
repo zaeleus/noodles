@@ -136,25 +136,28 @@ pub(super) fn normalize_frequencies(raw_frequencies: &RawFrequencies) -> Frequen
     }
 
     let mut normalized_frequencies = [0; ALPHABET_SIZE];
-    let mut normalized_sum = 0;
-    let scale = (u64::from(SCALING_FACTOR) << 32).div_ceil(sum);
+    let mut scale = (u64::from(SCALING_FACTOR) << 32).div_ceil(sum);
 
-    for (&f, g) in raw_frequencies.iter().zip(&mut normalized_frequencies) {
-        if f == 0 {
-            continue;
+    loop {
+        let mut normalized_sum = 0;
+
+        for (&f, g) in raw_frequencies.iter().zip(&mut normalized_frequencies) {
+            let normalized_frequency = ((u64::from(f) * scale) >> 32) as u16;
+            // SAFETY: `normalized_frequency <= SCALING_FACTOR`.
+            *g = normalized_frequency.max(u16::from(f > 0));
+
+            normalized_sum += *g;
         }
 
-        let normalized_frequency = ((u64::from(f) * scale) >> 32) as u16;
-        // SAFETY: `normalized_frequency <= SCALING_FACTOR`.
-        *g = normalized_frequency.max(u16::from(f > 0));
-
-        normalized_sum += *g;
-    }
-
-    if normalized_sum < SCALING_FACTOR {
-        normalized_frequencies[max_index] += SCALING_FACTOR - normalized_sum;
-    } else if normalized_sum > SCALING_FACTOR {
-        normalized_frequencies[max_index] -= normalized_sum - SCALING_FACTOR;
+        if normalized_sum < SCALING_FACTOR {
+            normalized_frequencies[max_index] += SCALING_FACTOR - normalized_sum;
+            break;
+        } else if normalized_sum - SCALING_FACTOR > normalized_frequencies[max_index] / 2 {
+            scale = scale * u64::from(SCALING_FACTOR) / u64::from(normalized_sum);
+        } else {
+            normalized_frequencies[max_index] -= normalized_sum - SCALING_FACTOR;
+            break;
+        }
     }
 
     normalized_frequencies
@@ -251,6 +254,17 @@ mod tests {
         expected[usize::from(b'r')] = 744;
 
         assert_eq!(normalize_frequencies(&frequencies), expected);
+
+        let raw_frequencies = [0; ALPHABET_SIZE];
+        assert_eq!(normalize_frequencies(&raw_frequencies), [0; ALPHABET_SIZE]);
+
+        let mut raw_frequencies = [1; ALPHABET_SIZE];
+        raw_frequencies[..32].fill(1024);
+
+        let mut expected = [1; ALPHABET_SIZE];
+        expected[..32].fill(121);
+
+        assert_eq!(normalize_frequencies(&raw_frequencies), expected);
     }
 
     #[test]
