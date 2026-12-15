@@ -80,7 +80,7 @@ fn count_symbols(src: &[u8]) -> NonZero<usize> {
     assert!(!src.is_empty());
 
     // SAFETY: `src` is nonempty.
-    let max_symbol = src.iter().max().copied().unwrap();
+    let max_symbol = src.iter().copied().max().unwrap();
 
     let n = usize::from(max_symbol) + 1;
 
