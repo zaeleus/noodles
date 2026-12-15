@@ -2,7 +2,7 @@ pub mod bit_pack;
 mod order_0;
 mod order_1;
 mod rle;
-mod stripe;
+pub mod stripe;
 mod symbol;
 
 use std::{
@@ -27,7 +27,7 @@ pub fn encode(mut flags: Flags, src: &[u8]) -> io::Result<Vec<u8>> {
     let state_count = flags.state_count();
 
     if flags.is_striped() {
-        stripe::encode(&src, &mut dst)?;
+        stripe::encode(&src, &mut dst, |chunk| encode(Flags::NO_SIZE, chunk))?;
         return Ok(dst);
     }
 

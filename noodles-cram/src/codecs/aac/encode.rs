@@ -1,7 +1,6 @@
 mod order_0;
 mod order_1;
 mod rle;
-mod stripe;
 
 use std::{
     borrow::Cow,
@@ -13,7 +12,7 @@ use super::{ALPHABET_SIZE, Flags};
 use crate::io::writer::num::{write_u8, write_uint7};
 
 pub fn encode(mut flags: Flags, src: &[u8]) -> io::Result<Vec<u8>> {
-    use crate::codecs::rans_nx16::encode::bit_pack;
+    use crate::codecs::rans_nx16::encode::{bit_pack, stripe};
 
     let mut src = Cow::from(src);
     let mut dst = Vec::new();
@@ -25,8 +24,7 @@ pub fn encode(mut flags: Flags, src: &[u8]) -> io::Result<Vec<u8>> {
     }
 
     if flags.is_striped() {
-        let buf = stripe::encode(&src)?;
-        dst.extend(buf);
+        stripe::encode(&src, &mut dst, |chunk| encode(Flags::NO_SIZE, chunk))?;
         return Ok(dst);
     }
 

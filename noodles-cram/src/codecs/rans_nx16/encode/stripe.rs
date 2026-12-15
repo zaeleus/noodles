@@ -1,19 +1,19 @@
 use std::{io, num::NonZero};
 
-use crate::{
-    codecs::rans_nx16::Flags,
-    io::writer::num::{write_u8, write_uint7},
-};
+use crate::io::writer::num::{write_u8, write_uint7};
 
 const CHUNK_COUNT: NonZero<usize> = NonZero::new(4).unwrap();
 
-pub(super) fn encode(src: &[u8], dst: &mut Vec<u8>) -> io::Result<()> {
+pub fn encode<F>(src: &[u8], dst: &mut Vec<u8>, mut f: F) -> io::Result<()>
+where
+    F: FnMut(&[u8]) -> io::Result<Vec<u8>>,
+{
     let uncompressed_sizes = build_uncompressed_sizes(src.len(), CHUNK_COUNT);
     let uncompressed_chunks = transpose(src, &uncompressed_sizes);
 
     let compressed_chunks: Vec<_> = uncompressed_chunks
         .into_iter()
-        .map(|chunk| super::encode(Flags::NO_SIZE, &chunk))
+        .map(|chunk| f(&chunk))
         .collect::<io::Result<_>>()?;
 
     write_chunk_count(dst, CHUNK_COUNT)?;
@@ -113,17 +113,16 @@ mod tests {
 
     #[test]
     fn test_encode() -> io::Result<()> {
-        let src = b"ndls";
         let mut actual = Vec::new();
-        encode(src, &mut actual)?;
+        encode(b"noodles", &mut actual, |chunk| Ok(chunk.to_vec()))?;
 
         let expected = [
             0x04, // chunk count = 4
-            0x02, 0x02, 0x02, 0x02, // compressed sizes = [2, 2, 2, 2]
-            0x30, 0x6e, // chunks[0]
-            0x30, 0x64, // chunks[1]
-            0x30, 0x6c, // chunks[2]
-            0x30, 0x73, // chunks[3]
+            0x02, 0x02, 0x02, 0x01, // compressed sizes = [2, 2, 2, 1]
+            b'n', b'l', // chunks[0]
+            b'o', b'e', // chunks[1]
+            b'o', b's', // chunks[2]
+            b'd', // chunks[3]
         ];
 
         assert_eq!(actual, expected);
