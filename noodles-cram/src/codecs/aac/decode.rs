@@ -1,7 +1,6 @@
 mod order_0;
 mod order_1;
 mod rle;
-mod stripe;
 
 use std::{
     io::{self, Read},
@@ -12,7 +11,7 @@ use super::{ALPHABET_SIZE, Flags};
 use crate::io::reader::num::{read_u8, read_uint7_as};
 
 pub fn decode(mut src: &[u8], mut uncompressed_size: usize) -> io::Result<Vec<u8>> {
-    use crate::codecs::rans_nx16::decode::bit_pack;
+    use crate::codecs::rans_nx16::decode::{bit_pack, stripe};
 
     let flags = read_flags(&mut src)?;
 
@@ -21,7 +20,7 @@ pub fn decode(mut src: &[u8], mut uncompressed_size: usize) -> io::Result<Vec<u8
     }
 
     if flags.is_striped() {
-        return stripe::decode(&mut src, uncompressed_size);
+        return stripe::decode(&mut src, uncompressed_size, decode);
     }
 
     let bit_pack_context = if flags.is_bit_packed() {

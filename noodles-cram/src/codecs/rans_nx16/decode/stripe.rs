@@ -1,12 +1,12 @@
-use std::{
-    io::{self, Read},
-    num::NonZero,
-};
+use std::{io, num::NonZero};
 
 use super::split_off;
 use crate::io::reader::num::{read_u8, read_uint7_as};
 
-pub(super) fn decode(src: &mut &[u8], uncompressed_size: usize) -> io::Result<Vec<u8>> {
+pub fn decode<F>(src: &mut &[u8], uncompressed_size: usize, mut f: F) -> io::Result<Vec<u8>>
+where
+    F: FnMut(&[u8], usize) -> io::Result<Vec<u8>>,
+{
     let chunk_count = read_chunk_count(src)?;
 
     let compressed_sizes = read_compressed_sizes(src, chunk_count)?;
@@ -17,7 +17,7 @@ pub(super) fn decode(src: &mut &[u8], uncompressed_size: usize) -> io::Result<Ve
         .zip(uncompressed_sizes)
         .map(|(compressed_size, uncompressed_size)| {
             let buf = split_off(src, compressed_size)?;
-            let chunk = super::decode(buf, uncompressed_size)?;
+            let chunk = f(buf, uncompressed_size)?;
 
             if chunk.len() != uncompressed_size {
                 return Err(io::Error::new(
@@ -36,22 +36,14 @@ pub(super) fn decode(src: &mut &[u8], uncompressed_size: usize) -> io::Result<Ve
     Ok(transpose(&chunks, uncompressed_size))
 }
 
-fn read_chunk_count<R>(reader: &mut R) -> io::Result<NonZero<usize>>
-where
-    R: Read,
-{
-    read_u8(reader).and_then(|n| {
+fn read_chunk_count(src: &mut &[u8]) -> io::Result<NonZero<usize>> {
+    read_u8(src).and_then(|n| {
         NonZero::try_from(usize::from(n)).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
     })
 }
 
-fn read_compressed_sizes<R>(reader: &mut R, chunk_count: NonZero<usize>) -> io::Result<Vec<usize>>
-where
-    R: Read,
-{
-    (0..chunk_count.get())
-        .map(|_| read_uint7_as(reader))
-        .collect()
+fn read_compressed_sizes(src: &mut &[u8], chunk_count: NonZero<usize>) -> io::Result<Vec<usize>> {
+    (0..chunk_count.get()).map(|_| read_uint7_as(src)).collect()
 }
 
 // § 3.6 "Striped rANS Nx16" (2023-03-15): "The uncompressed data length may not necessary be an
@@ -129,13 +121,13 @@ mod tests {
     fn test_decode_with_invalid_chunk_size() {
         let src = [
             0x02, // chunk count = 2
-            0x03, 0x04, // compressed sizes = [3, 4]
-            0x20, 0x01, b'n', // flags = CAT, len = 1
-            0x20, 0x02, b'n', b'd', // flags = CAT, len = 2
+            0x01, 0x02, // compressed sizes = [3, 4]
+            b'n', // flags = CAT, len = 1
+            b'n', b'd', // flags = CAT, len = 2
         ];
 
         assert!(matches!(
-            decode(&mut &src[..], 4),
+            decode(&mut &src[..], 4, |buf, _| Ok(buf.to_vec())),
             Err(e) if e.kind() == io::ErrorKind::InvalidData
         ));
     }

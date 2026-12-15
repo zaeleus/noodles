@@ -2,7 +2,7 @@ pub mod bit_pack;
 mod order_0;
 mod order_1;
 mod rle;
-mod stripe;
+pub mod stripe;
 
 use std::io;
 
@@ -17,7 +17,7 @@ pub fn decode(mut src: &[u8], mut uncompressed_size: usize) -> io::Result<Vec<u8
     }
 
     if flags.is_striped() {
-        return stripe::decode(&mut src, uncompressed_size);
+        return stripe::decode(&mut src, uncompressed_size, decode);
     }
 
     let bit_pack_context = if flags.is_bit_packed() {
