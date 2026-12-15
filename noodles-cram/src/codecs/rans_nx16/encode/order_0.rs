@@ -8,7 +8,6 @@ use crate::{
 
 type RawFrequencies = [u32; ALPHABET_SIZE];
 type Frequencies = [u16; ALPHABET_SIZE];
-type Symbols = [Symbol; ALPHABET_SIZE];
 
 pub(super) struct Context {
     frequencies: Frequencies,
@@ -181,7 +180,7 @@ fn describe_frequencies(raw_frequencies: &[u32]) -> (usize, u64) {
     (max_index, sum)
 }
 
-pub(super) fn build_symbols(frequencies: &[u16], symbols: &mut Symbols) {
+pub(super) fn build_symbols(frequencies: &[u16], symbols: &mut [Symbol]) {
     let mut cumulative_frequency = 0;
 
     for (sym, &f) in symbols.iter_mut().zip(frequencies) {

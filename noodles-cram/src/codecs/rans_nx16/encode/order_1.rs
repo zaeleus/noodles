@@ -9,23 +9,20 @@ use crate::{
 const CONTEXT_SIZE: usize = 2;
 const NUL: u8 = 0x00;
 
-type RawFrequencies = Box<[[u32; ALPHABET_SIZE]; ALPHABET_SIZE]>;
-type Symbols = Box<[[Symbol; ALPHABET_SIZE]; ALPHABET_SIZE]>;
-
 pub fn encode<const N: usize>(src: &[u8], dst: &mut Vec<u8>) -> io::Result<()> {
     let alphabet = build_alphabet(src);
-    let raw_frequencies = build_raw_frequencies::<N>(src, &alphabet);
+    let (context_map, symbol_count) = build_context_map(&alphabet);
 
-    let mut symbols = vec![[Symbol::default(); ALPHABET_SIZE]; ALPHABET_SIZE]
-        .into_boxed_slice()
-        .try_into()
-        .ok()
-        .unwrap();
+    let stride = symbol_count.next_power_of_two();
+    let shift = stride.trailing_zeros();
+
+    let raw_frequencies = build_raw_frequencies::<N>(src, &context_map, symbol_count, stride);
+    let mut symbols = vec![Symbol::default(); symbol_count * stride];
 
     // bits = 12, no compression (0)
     write_u8(dst, 12 << 4)?;
     write_alphabet(dst, &alphabet)?;
-    write_frequencies(dst, &alphabet, &raw_frequencies, &mut symbols)?;
+    write_frequencies(dst, &raw_frequencies, symbol_count, stride, &mut symbols)?;
 
     let max_len = src.len();
     let mut buf = vec![[0; 2]; max_len];
@@ -39,8 +36,9 @@ pub fn encode<const N: usize>(src: &[u8], dst: &mut Vec<u8>) -> io::Result<()> {
         let state = states.last_mut().unwrap();
 
         for syms in remainder.windows(CONTEXT_SIZE).rev() {
-            let (i, j) = (usize::from(syms[0]), usize::from(syms[1]));
-            let symbol = &symbols[i][j];
+            let i = usize::from(context_map[usize::from(syms[0])]);
+            let j = usize::from(context_map[usize::from(syms[1])]);
+            let symbol = &symbols[(i << shift) + j];
             let (s, n) = state_renormalize(*state, symbol.upper_bound(), &mut buf[start - 1]);
             *state = symbol.step(s);
             start -= n;
@@ -51,7 +49,7 @@ pub fn encode<const N: usize>(src: &[u8], dst: &mut Vec<u8>) -> io::Result<()> {
 
     // SAFETY: Each chunk is nonempty because `src.len() >= N`.
     let n = chunk_size - 1;
-    let mut next_syms = chunks.map(|chunk| usize::from(chunk[n]));
+    let mut next_syms = chunks.map(|chunk| usize::from(context_map[usize::from(chunk[n])]));
     let chunks = chunks.map(|chunk| &chunk[..n]);
 
     let (state_chunks, _) = states.as_chunks_mut::<4>();
@@ -65,13 +63,13 @@ pub fn encode<const N: usize>(src: &[u8], dst: &mut Vec<u8>) -> io::Result<()> {
             .zip(next_sym_chunks.iter_mut())
             .rev()
         {
-            let curr_syms = src_chunk.map(|chunk| usize::from(chunk[i]));
+            let curr_syms = src_chunk.map(|chunk| usize::from(context_map[usize::from(chunk[i])]));
 
             let syms = [
-                &symbols[curr_syms[0]][next_sym_chunk[0]],
-                &symbols[curr_syms[1]][next_sym_chunk[1]],
-                &symbols[curr_syms[2]][next_sym_chunk[2]],
-                &symbols[curr_syms[3]][next_sym_chunk[3]],
+                &symbols[(curr_syms[0] << shift) + next_sym_chunk[0]],
+                &symbols[(curr_syms[1] << shift) + next_sym_chunk[1]],
+                &symbols[(curr_syms[2] << shift) + next_sym_chunk[2]],
+                &symbols[(curr_syms[3] << shift) + next_sym_chunk[3]],
             ];
 
             // SAFETY: `start >= 4`.
@@ -87,7 +85,7 @@ pub fn encode<const N: usize>(src: &[u8], dst: &mut Vec<u8>) -> io::Result<()> {
     }
 
     for (state_chunk, next_sym_chunk) in state_chunks.iter_mut().zip(next_sym_chunks.iter()).rev() {
-        let syms = next_sym_chunk.map(|sym| &symbols[usize::from(NUL)][sym]);
+        let syms = next_sym_chunk.map(|sym| &symbols[sym]);
 
         // SAFETY: `start >= 4`.
         let chunk_dst = buf[..start].last_chunk_mut().unwrap();
@@ -106,50 +104,66 @@ pub fn encode<const N: usize>(src: &[u8], dst: &mut Vec<u8>) -> io::Result<()> {
     Ok(())
 }
 
+fn build_context_map(alphabet: &[bool; ALPHABET_SIZE]) -> ([u8; ALPHABET_SIZE], usize) {
+    let mut context_map = [0; ALPHABET_SIZE];
+    let mut count = 0;
+
+    for (sym, &a) in alphabet.iter().enumerate() {
+        if a {
+            // SAFETY: `count < ALPHABET_SIZE`.
+            context_map[sym] = count as u8;
+            count += 1;
+        }
+    }
+
+    (context_map, count)
+}
+
 fn write_frequencies(
     dst: &mut Vec<u8>,
-    alphabet: &[bool; ALPHABET_SIZE],
-    raw_frequencies: &RawFrequencies,
-    symbols: &mut Symbols,
+    raw_frequencies: &[u32],
+    symbol_count: usize,
+    stride: usize,
+    symbols: &mut [Symbol],
 ) -> io::Result<()> {
-    for ((&a, f), s) in alphabet.iter().zip(raw_frequencies).zip(symbols.iter_mut()) {
-        if a {
-            let frequencies = order_0::normalize_frequencies(f);
-            write_context_frequencies(dst, alphabet, &frequencies)?;
-            order_0::build_symbols(&frequencies, s);
-        }
+    let mut buf = [0; ALPHABET_SIZE];
+    let frequencies = &mut buf[..symbol_count];
+
+    for (fs, syms) in raw_frequencies
+        .chunks_exact(stride)
+        .zip(symbols.chunks_exact_mut(stride))
+    {
+        order_0::normalize_frequencies_into(&fs[..symbol_count], frequencies);
+        write_context_frequencies(dst, frequencies)?;
+        order_0::build_symbols(frequencies, &mut syms[..symbol_count]);
     }
 
     Ok(())
 }
 
-fn write_context_frequencies(
-    dst: &mut Vec<u8>,
-    alphabet: &[bool; ALPHABET_SIZE],
-    frequencies: &[u16; ALPHABET_SIZE],
-) -> io::Result<()> {
-    let mut iter = alphabet
-        .iter()
-        .zip(frequencies)
-        .filter(|(b, _)| **b)
-        .peekable();
+fn write_context_frequencies(dst: &mut Vec<u8>, frequencies: &[u16]) -> io::Result<()> {
+    let mut i = 0;
 
-    while let Some((_, &f)) = iter.next() {
-        write_uint7(dst, u32::from(f))?;
+    while i < frequencies.len() {
+        let f = frequencies[i];
 
         if f == 0 {
-            let mut len = 0;
+            let start = i + 1;
 
-            while let Some((_, g)) = iter.peek()
-                && **g == 0
-            {
-                len += 1;
-                iter.next();
-            }
+            let len = frequencies[start..]
+                .iter()
+                .position(|&g| g != 0)
+                .unwrap_or(frequencies.len() - start);
 
-            let n =
-                u8::try_from(len).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
-            write_u8(dst, n)?;
+            write_u8(dst, 0)?;
+
+            // SAFETY: `len < ALPHABET_SIZE`.
+            write_u8(dst, len as u8)?;
+
+            i = start + len;
+        } else {
+            write_uint7(dst, u32::from(f))?;
+            i += 1;
         }
     }
 
@@ -170,55 +184,46 @@ fn build_alphabet(src: &[u8]) -> [bool; ALPHABET_SIZE] {
 
 fn build_raw_frequencies<const N: usize>(
     src: &[u8],
-    alphabet: &[bool; ALPHABET_SIZE],
-) -> RawFrequencies {
+    context_map: &[u8; ALPHABET_SIZE],
+    symbol_count: usize,
+    stride: usize,
+) -> Vec<u32> {
     const STRIPE_COUNT: usize = 2;
 
-    let mut frequencies: RawFrequencies = vec![[0; ALPHABET_SIZE]; ALPHABET_SIZE]
-        .into_boxed_slice()
-        .try_into()
-        .unwrap();
+    let len = symbol_count * stride;
+    let shift = stride.trailing_zeros();
 
-    let mut frequencies_buf: RawFrequencies = vec![[0; ALPHABET_SIZE]; ALPHABET_SIZE]
-        .into_boxed_slice()
-        .try_into()
-        .unwrap();
+    let mut frequencies = vec![0; len];
+    let mut frequencies_buf = vec![0; len];
 
     let chunk_size = src.len() / N;
 
     for k in 0..N {
-        let i = usize::from(NUL);
-        let j = usize::from(src[k * chunk_size]);
-        frequencies[i][j] += 1;
+        let j = usize::from(context_map[usize::from(src[k * chunk_size])]);
+        frequencies[j] += 1;
     }
 
     if let Some((&b0, rest)) = src.split_first() {
-        let mut i = usize::from(b0);
+        let mut i = usize::from(context_map[usize::from(b0)]);
         let (pairs, remainder) = rest.as_chunks::<STRIPE_COUNT>();
 
         for &[b1, b2] in pairs {
-            let (j, k) = (usize::from(b1), usize::from(b2));
+            let j = usize::from(context_map[usize::from(b1)]);
+            let k = usize::from(context_map[usize::from(b2)]);
 
-            frequencies[i][j] += 1;
-            frequencies_buf[j][k] += 1;
+            frequencies[(i << shift) + j] += 1;
+            frequencies_buf[(j << shift) + k] += 1;
 
             i = k;
         }
 
         if let &[b] = remainder {
-            frequencies[i][usize::from(b)] += 1;
+            let j = usize::from(context_map[usize::from(b)]);
+            frequencies[(i << shift) + j] += 1;
         }
 
-        for ((&a, f), g) in alphabet
-            .iter()
-            .zip(frequencies.iter_mut())
-            .zip(frequencies_buf.iter())
-        {
-            if a {
-                for (d, s) in f.iter_mut().zip(g) {
-                    *d += *s;
-                }
-            }
+        for (d, s) in frequencies.iter_mut().zip(&frequencies_buf) {
+            *d += *s;
         }
     }
 
@@ -243,17 +248,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn test_build_context_map() {
+        let src = b"abracadabra";
+        let alphabet = build_alphabet(src);
+        let (context_map, symbol_count) = build_context_map(&alphabet);
+
+        assert_eq!(symbol_count, 6);
+        assert_eq!(context_map[usize::from(NUL)], 0);
+        assert_eq!(context_map[usize::from(b'a')], 1);
+        assert_eq!(context_map[usize::from(b'b')], 2);
+        assert_eq!(context_map[usize::from(b'c')], 3);
+        assert_eq!(context_map[usize::from(b'd')], 4);
+        assert_eq!(context_map[usize::from(b'r')], 5);
+    }
+
+    #[test]
     fn test_write_frequencies() -> io::Result<()> {
         let src = b"abra";
         let alphabet = build_alphabet(src);
-        let frequencies = build_raw_frequencies::<4>(src, &alphabet).map(|fs| fs.map(|f| f as u16));
+        let (context_map, symbol_count) = build_context_map(&alphabet);
+        let stride = symbol_count.next_power_of_two();
+        let frequencies = build_raw_frequencies::<4>(src, &context_map, symbol_count, stride);
 
         let mut dst = Vec::new();
 
-        for (&a, fs) in alphabet.iter().zip(&frequencies) {
-            if a {
-                write_context_frequencies(&mut dst, &alphabet, fs)?;
-            }
+        for fs in frequencies.chunks_exact(stride) {
+            let f: Vec<_> = fs[..symbol_count].iter().map(|&f| f as u16).collect();
+            write_context_frequencies(&mut dst, &f)?;
         }
 
         let expected = [
@@ -298,25 +319,40 @@ mod tests {
     }
 
     #[test]
-    fn test_build_frequencies() {
+    fn test_build_raw_frequencies() {
+        fn frequencies_get_mut<'a>(
+            frequencies: &'a mut [u32],
+            context_map: &[u8; ALPHABET_SIZE],
+            stride: usize,
+            i: u8,
+            j: u8,
+        ) -> &'a mut u32 {
+            &mut frequencies[usize::from(context_map[usize::from(i)]) * stride
+                + usize::from(context_map[usize::from(j)])]
+        }
+
         let src = b"abracadabra";
-
-        let mut expected = [[0; ALPHABET_SIZE]; ALPHABET_SIZE];
-        expected[usize::from(NUL)][usize::from(b'a')] = 1;
-        expected[usize::from(NUL)][usize::from(b'c')] = 1;
-        expected[usize::from(NUL)][usize::from(b'd')] = 1;
-        expected[usize::from(NUL)][usize::from(b'r')] = 1;
-        expected[usize::from(b'a')][usize::from(b'b')] = 2;
-        expected[usize::from(b'a')][usize::from(b'c')] = 1;
-        expected[usize::from(b'a')][usize::from(b'd')] = 1;
-        expected[usize::from(b'b')][usize::from(b'r')] = 2;
-        expected[usize::from(b'c')][usize::from(b'a')] = 1;
-        expected[usize::from(b'd')][usize::from(b'a')] = 1;
-        expected[usize::from(b'r')][usize::from(b'a')] = 2;
-
         let alphabet = build_alphabet(src);
-        let actual = build_raw_frequencies::<4>(src, &alphabet);
-        assert_eq!(&actual[..], expected);
+        let (context_map, symbol_count) = build_context_map(&alphabet);
+        let stride = symbol_count.next_power_of_two();
+
+        let mut expected = vec![0; symbol_count * stride];
+        *frequencies_get_mut(&mut expected, &context_map, stride, NUL, b'a') = 1;
+        *frequencies_get_mut(&mut expected, &context_map, stride, NUL, b'c') = 1;
+        *frequencies_get_mut(&mut expected, &context_map, stride, NUL, b'd') = 1;
+        *frequencies_get_mut(&mut expected, &context_map, stride, NUL, b'r') = 1;
+        *frequencies_get_mut(&mut expected, &context_map, stride, b'a', b'b') = 2;
+        *frequencies_get_mut(&mut expected, &context_map, stride, b'a', b'c') = 1;
+        *frequencies_get_mut(&mut expected, &context_map, stride, b'a', b'd') = 1;
+        *frequencies_get_mut(&mut expected, &context_map, stride, b'b', b'r') = 2;
+        *frequencies_get_mut(&mut expected, &context_map, stride, b'c', b'a') = 1;
+        *frequencies_get_mut(&mut expected, &context_map, stride, b'd', b'a') = 1;
+        *frequencies_get_mut(&mut expected, &context_map, stride, b'r', b'a') = 2;
+
+        assert_eq!(
+            build_raw_frequencies::<4>(src, &context_map, symbol_count, stride),
+            expected
+        );
     }
 
     #[test]
