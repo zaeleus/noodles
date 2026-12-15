@@ -62,13 +62,31 @@ pub fn encode<const N: usize>(src: &[u8], ctx: &Context, dst: &mut Vec<u8>) -> i
     }
 
     let chunk_size = src.len() / N;
+
+    // SAFETY: Each chunk is nonempty because `src.len() >= N`.
+    let n = chunk_size - 1;
+    let mut next_syms = chunks.map(|chunk| usize::from(chunk[n]));
+    let chunks = chunks.map(|chunk| &chunk[..n]);
+
     let (state_chunks, _) = states.as_chunks_mut::<4>();
     let (src_chunks, _) = chunks.as_chunks::<4>();
+    let (next_sym_chunks, _) = next_syms.as_chunks_mut::<4>();
 
-    for i in (1..chunk_size).rev() {
-        for (state_chunk, src_chunk) in state_chunks.iter_mut().zip(src_chunks).rev() {
-            let syms =
-                src_chunk.map(|chunk| &symbols[usize::from(chunk[i - 1])][usize::from(chunk[i])]);
+    for i in (0..n).rev() {
+        for ((state_chunk, src_chunk), next_sym_chunk) in state_chunks
+            .iter_mut()
+            .zip(src_chunks)
+            .zip(next_sym_chunks.iter_mut())
+            .rev()
+        {
+            let curr_syms = src_chunk.map(|chunk| usize::from(chunk[i]));
+
+            let syms = [
+                &symbols[curr_syms[0]][next_sym_chunk[0]],
+                &symbols[curr_syms[1]][next_sym_chunk[1]],
+                &symbols[curr_syms[2]][next_sym_chunk[2]],
+                &symbols[curr_syms[3]][next_sym_chunk[3]],
+            ];
 
             // SAFETY: `start >= 4`.
             let chunk_dst = buf[..start].last_chunk_mut().unwrap();
@@ -77,11 +95,13 @@ pub fn encode<const N: usize>(src: &[u8], ctx: &Context, dst: &mut Vec<u8>) -> i
             for (state, sym) in state_chunk.iter_mut().zip(syms) {
                 *state = sym.step(*state);
             }
+
+            *next_sym_chunk = curr_syms;
         }
     }
 
-    for (state_chunk, src_chunk) in state_chunks.iter_mut().zip(src_chunks).rev() {
-        let syms = src_chunk.map(|chunk| &symbols[usize::from(NUL)][usize::from(chunk[0])]);
+    for (state_chunk, next_sym_chunk) in state_chunks.iter_mut().zip(next_sym_chunks.iter()).rev() {
+        let syms = next_sym_chunk.map(|sym| &symbols[usize::from(NUL)][sym]);
 
         // SAFETY: `start >= 4`.
         let chunk_dst = buf[..start].last_chunk_mut().unwrap();
