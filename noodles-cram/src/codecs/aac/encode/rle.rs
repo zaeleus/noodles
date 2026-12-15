@@ -26,19 +26,29 @@ fn write_run_length(
     sym: u8,
     mut len: usize,
 ) -> io::Result<()> {
-    let mut rle_model = &mut rle_models[usize::from(sym)];
+    if len < CONTINUE {
+        // SAFETY: `len < CONTINUE`.
+        rle_models[usize::from(sym)].encode(dst, encoder, len as u8)?;
+        return Ok(());
+    }
 
-    let mut n = len.min(CONTINUE);
-    // SAFETY: `n <= CONTINUE`.
-    rle_model.encode(dst, encoder, n as u8)?;
-    len -= n;
-    rle_model = &mut rle_models[INITIAL_CONTEXT];
+    // SAFETY: `CONTINUE <= u8::MAX`.
+    rle_models[usize::from(sym)].encode(dst, encoder, CONTINUE as u8)?;
+    len -= CONTINUE;
 
-    while n == CONTINUE {
-        n = len.min(CONTINUE);
+    let mut rle_model = &mut rle_models[INITIAL_CONTEXT];
+
+    loop {
+        let n = len.min(CONTINUE);
+
         // SAFETY: `n <= CONTINUE`.
         rle_model.encode(dst, encoder, n as u8)?;
-        len -= n;
+
+        if n < CONTINUE {
+            break;
+        }
+
+        len -= CONTINUE;
         rle_model = &mut rle_models[CONTINUE_CONTEXT];
     }
 
