@@ -18,7 +18,13 @@ pub(super) fn encode(src: &[u8], dst: &mut Vec<u8>) -> io::Result<()> {
 
     write_chunk_count(dst, CHUNK_COUNT)?;
     write_compressed_sizes(dst, &compressed_chunks)?;
-    dst.extend(compressed_chunks.into_iter().flatten());
+
+    let compressed_size = compressed_chunks.iter().map(|chunk| chunk.len()).sum();
+    dst.reserve(compressed_size);
+
+    for chunk in &compressed_chunks {
+        dst.extend(chunk);
+    }
 
     Ok(())
 }
