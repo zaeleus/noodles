@@ -9,12 +9,12 @@ use crate::{
 const CONTEXT_SIZE: usize = 2;
 const NUL: u8 = 0x00;
 
-type RawFrequencies = [[u32; ALPHABET_SIZE]; ALPHABET_SIZE];
+type RawFrequencies = Box<[[u32; ALPHABET_SIZE]; ALPHABET_SIZE]>;
 type Symbols = Box<[[Symbol; ALPHABET_SIZE]; ALPHABET_SIZE]>;
 
 pub fn encode<const N: usize>(src: &[u8], dst: &mut Vec<u8>) -> io::Result<()> {
     let alphabet = build_alphabet(src);
-    let raw_frequencies = build_frequencies::<N>(src);
+    let raw_frequencies = build_raw_frequencies::<N>(src, &alphabet);
 
     let mut symbols = vec![[Symbol::default(); ALPHABET_SIZE]; ALPHABET_SIZE]
         .into_boxed_slice()
@@ -168,19 +168,58 @@ fn build_alphabet(src: &[u8]) -> [bool; ALPHABET_SIZE] {
     alphabet
 }
 
-fn build_frequencies<const N: usize>(src: &[u8]) -> RawFrequencies {
-    let mut frequencies = [[0; ALPHABET_SIZE]; ALPHABET_SIZE];
+fn build_raw_frequencies<const N: usize>(
+    src: &[u8],
+    alphabet: &[bool; ALPHABET_SIZE],
+) -> RawFrequencies {
+    const STRIPE_COUNT: usize = 2;
+
+    let mut frequencies: RawFrequencies = vec![[0; ALPHABET_SIZE]; ALPHABET_SIZE]
+        .into_boxed_slice()
+        .try_into()
+        .unwrap();
+
+    let mut frequencies_buf: RawFrequencies = vec![[0; ALPHABET_SIZE]; ALPHABET_SIZE]
+        .into_boxed_slice()
+        .try_into()
+        .unwrap();
 
     let chunk_size = src.len() / N;
 
-    for chunk in src.chunks_exact(chunk_size).take(N) {
-        let (i, j) = (usize::from(NUL), usize::from(chunk[0]));
+    for k in 0..N {
+        let i = usize::from(NUL);
+        let j = usize::from(src[k * chunk_size]);
         frequencies[i][j] += 1;
     }
 
-    for syms in src.windows(CONTEXT_SIZE) {
-        let (i, j) = (usize::from(syms[0]), usize::from(syms[1]));
-        frequencies[i][j] += 1;
+    if let Some((&b0, rest)) = src.split_first() {
+        let mut i = usize::from(b0);
+        let (pairs, remainder) = rest.as_chunks::<STRIPE_COUNT>();
+
+        for &[b1, b2] in pairs {
+            let (j, k) = (usize::from(b1), usize::from(b2));
+
+            frequencies[i][j] += 1;
+            frequencies_buf[j][k] += 1;
+
+            i = k;
+        }
+
+        if let &[b] = remainder {
+            frequencies[i][usize::from(b)] += 1;
+        }
+
+        for ((&a, f), g) in alphabet
+            .iter()
+            .zip(frequencies.iter_mut())
+            .zip(frequencies_buf.iter())
+        {
+            if a {
+                for (d, s) in f.iter_mut().zip(g) {
+                    *d += *s;
+                }
+            }
+        }
     }
 
     frequencies
@@ -206,8 +245,8 @@ mod tests {
     #[test]
     fn test_write_frequencies() -> io::Result<()> {
         let src = b"abra";
-        let frequencies = build_frequencies::<4>(src).map(|fs| fs.map(|f| f as u16));
         let alphabet = build_alphabet(src);
+        let frequencies = build_raw_frequencies::<4>(src, &alphabet).map(|fs| fs.map(|f| f as u16));
 
         let mut dst = Vec::new();
 
@@ -275,7 +314,9 @@ mod tests {
         expected[usize::from(b'd')][usize::from(b'a')] = 1;
         expected[usize::from(b'r')][usize::from(b'a')] = 2;
 
-        assert_eq!(build_frequencies::<4>(src), expected);
+        let alphabet = build_alphabet(src);
+        let actual = build_raw_frequencies::<4>(src, &alphabet);
+        assert_eq!(&actual[..], expected);
     }
 
     #[test]
