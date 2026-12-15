@@ -46,13 +46,45 @@ fn build_uncompressed_sizes(len: usize, chunk_count: NonZero<usize>) -> Vec<usiz
 fn transpose(src: &[u8], chunk_sizes: &[usize]) -> Vec<Vec<u8>> {
     let mut chunks: Vec<_> = chunk_sizes.iter().map(|&len| vec![0; len]).collect();
 
-    for (i, chunk) in chunks.iter_mut().enumerate() {
-        for (j, d) in chunk.iter_mut().enumerate() {
-            *d = src[j * chunk_sizes.len() + i];
-        }
+    match chunks.as_mut_slice() {
+        [c0, c1, c2, c3] => transpose_4(src, [c0, c1, c2, c3]),
+        _ => transpose_generic(src, &mut chunks),
     }
 
     chunks
+}
+
+fn transpose_4(src: &[u8], chunks: [&mut [u8]; 4]) {
+    let (src_chunks, remainder) = src.as_chunks::<4>();
+    let [c0, c1, c2, c3] = chunks;
+
+    for (&[s0, s1, s2, s3], (((d0, d1), d2), d3)) in src_chunks.iter().zip(
+        c0.iter_mut()
+            .zip(c1.iter_mut())
+            .zip(c2.iter_mut())
+            .zip(c3.iter_mut()),
+    ) {
+        *d0 = s0;
+        *d1 = s1;
+        *d2 = s2;
+        *d3 = s3;
+    }
+
+    let i = src_chunks.len();
+
+    for (chunk, &s) in [c0, c1, c2, c3].into_iter().zip(remainder) {
+        chunk[i] = s;
+    }
+}
+
+fn transpose_generic(src: &[u8], chunks: &mut [Vec<u8>]) {
+    let n = chunks.len();
+
+    for (i, chunk) in chunks.iter_mut().enumerate() {
+        for (j, d) in chunk.iter_mut().enumerate() {
+            *d = src[j * n + i];
+        }
+    }
 }
 
 fn write_chunk_count(dst: &mut Vec<u8>, chunk_count: NonZero<usize>) -> io::Result<()> {
@@ -109,13 +141,20 @@ mod tests {
 
     #[test]
     fn test_transpose() {
-        let chunk_sizes = [5, 4, 4];
-        let src = b"aA1bB2cC3dD4e";
+        assert_eq!(
+            transpose(b"aA1bB2cC3dD4e", &[5, 4, 4]),
+            [Vec::from(b"abcde"), Vec::from(b"ABCD"), Vec::from(b"1234")]
+        );
 
         assert_eq!(
-            transpose(src, &chunk_sizes),
-            [Vec::from(b"abcde"), Vec::from(b"ABCD"), Vec::from(b"1234")]
-        )
+            transpose(b"aA1!bB2", &[2, 2, 2, 1]),
+            [
+                Vec::from(b"ab"),
+                Vec::from(b"AB"),
+                Vec::from(b"12"),
+                Vec::from(b"!")
+            ]
+        );
     }
 
     #[test]
