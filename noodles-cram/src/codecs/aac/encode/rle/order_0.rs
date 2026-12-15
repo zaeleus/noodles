@@ -1,6 +1,6 @@
 use std::{array, io};
 
-use super::write_run_length;
+use super::{count_run, write_run_length};
 use crate::codecs::{
     aac::{
         ALPHABET_SIZE,
@@ -25,7 +25,7 @@ pub(super) fn encode(mut src: &[u8], dst: &mut Vec<u8>) -> io::Result<()> {
         model.encode(dst, &mut encoder, sym)?;
 
         if src.first() == Some(&sym) {
-            let len = src.iter().position(|&s| s != sym).unwrap_or(src.len());
+            let len = count_run(src, sym);
             write_run_length(dst, &mut encoder, &mut rle_models, sym, len)?;
             src = &src[len..];
         } else {

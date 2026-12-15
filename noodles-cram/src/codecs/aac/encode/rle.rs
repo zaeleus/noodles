@@ -54,3 +54,7 @@ fn write_run_length(
 
     Ok(())
 }
+
+fn count_run(src: &[u8], sym: u8) -> usize {
+    src.iter().position(|&s| s != sym).unwrap_or(src.len())
+}
