@@ -125,6 +125,12 @@ fn build_raw_frequencies(src: &[u8]) -> RawFrequencies {
 }
 
 pub(super) fn normalize_frequencies(raw_frequencies: &RawFrequencies) -> Frequencies {
+    let mut normalized_frequencies = [0; ALPHABET_SIZE];
+    normalize_frequencies_into(raw_frequencies, &mut normalized_frequencies);
+    normalized_frequencies
+}
+
+pub(super) fn normalize_frequencies_into(raw_frequencies: &[u32], dst: &mut [u16]) {
     // § 3.1 "Frequency tables" (2023-03-15): "...the final power of two used in the Order-0
     // (4096)..."
     const SCALING_FACTOR: u16 = 4096;
@@ -132,16 +138,16 @@ pub(super) fn normalize_frequencies(raw_frequencies: &RawFrequencies) -> Frequen
     let (max_index, sum) = describe_frequencies(raw_frequencies);
 
     if sum == 0 {
-        return [0; ALPHABET_SIZE];
+        dst.fill(0);
+        return;
     }
 
-    let mut normalized_frequencies = [0; ALPHABET_SIZE];
     let mut scale = (u64::from(SCALING_FACTOR) << 32).div_ceil(sum);
 
     loop {
         let mut normalized_sum = 0;
 
-        for (&f, g) in raw_frequencies.iter().zip(&mut normalized_frequencies) {
+        for (&f, g) in raw_frequencies.iter().zip(dst.iter_mut()) {
             let normalized_frequency = ((u64::from(f) * scale) >> 32) as u16;
             // SAFETY: `normalized_frequency <= SCALING_FACTOR`.
             *g = normalized_frequency.max(u16::from(f > 0));
@@ -150,20 +156,18 @@ pub(super) fn normalize_frequencies(raw_frequencies: &RawFrequencies) -> Frequen
         }
 
         if normalized_sum < SCALING_FACTOR {
-            normalized_frequencies[max_index] += SCALING_FACTOR - normalized_sum;
+            dst[max_index] += SCALING_FACTOR - normalized_sum;
             break;
-        } else if normalized_sum - SCALING_FACTOR > normalized_frequencies[max_index] / 2 {
+        } else if normalized_sum - SCALING_FACTOR > dst[max_index] / 2 {
             scale = scale * u64::from(SCALING_FACTOR) / u64::from(normalized_sum);
         } else {
-            normalized_frequencies[max_index] -= normalized_sum - SCALING_FACTOR;
+            dst[max_index] -= normalized_sum - SCALING_FACTOR;
             break;
         }
     }
-
-    normalized_frequencies
 }
 
-fn describe_frequencies(raw_frequencies: &RawFrequencies) -> (usize, u64) {
+fn describe_frequencies(raw_frequencies: &[u32]) -> (usize, u64) {
     let mut max = u32::MIN;
     let mut sum = 0;
 
@@ -177,7 +181,7 @@ fn describe_frequencies(raw_frequencies: &RawFrequencies) -> (usize, u64) {
     (max_index, sum)
 }
 
-pub(super) fn build_symbols(frequencies: &Frequencies, symbols: &mut Symbols) {
+pub(super) fn build_symbols(frequencies: &[u16], symbols: &mut Symbols) {
     let mut cumulative_frequency = 0;
 
     for (sym, &f) in symbols.iter_mut().zip(frequencies) {
