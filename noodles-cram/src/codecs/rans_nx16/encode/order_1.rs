@@ -10,36 +10,22 @@ const CONTEXT_SIZE: usize = 2;
 const NUL: u8 = 0x00;
 
 type RawFrequencies = [[u32; ALPHABET_SIZE]; ALPHABET_SIZE];
-type Frequencies = [[u16; ALPHABET_SIZE]; ALPHABET_SIZE];
 type Symbols = Box<[[Symbol; ALPHABET_SIZE]; ALPHABET_SIZE]>;
 
-pub(super) struct Context {
-    alphabet: [bool; ALPHABET_SIZE],
-    frequencies: Frequencies,
-}
-
-pub(super) fn build_context<const N: usize>(src: &[u8]) -> Context {
+pub fn encode<const N: usize>(src: &[u8], dst: &mut Vec<u8>) -> io::Result<()> {
     let alphabet = build_alphabet(src);
-    let frequencies = build_frequencies::<N>(src);
-    let normalized_frequencies = normalize_frequencies(&alphabet, &frequencies);
+    let raw_frequencies = build_frequencies::<N>(src);
 
-    Context {
-        alphabet,
-        frequencies: normalized_frequencies,
-    }
-}
+    let mut symbols = vec![[Symbol::default(); ALPHABET_SIZE]; ALPHABET_SIZE]
+        .into_boxed_slice()
+        .try_into()
+        .ok()
+        .unwrap();
 
-pub(super) fn write_context(dst: &mut Vec<u8>, ctx: &Context) -> io::Result<()> {
     // bits = 12, no compression (0)
     write_u8(dst, 12 << 4)?;
-    write_alphabet(dst, &ctx.alphabet)?;
-    write_frequencies(dst, &ctx.alphabet, &ctx.frequencies)?;
-    Ok(())
-}
-
-pub fn encode<const N: usize>(src: &[u8], ctx: &Context, dst: &mut Vec<u8>) -> io::Result<()> {
-    let frequencies = &ctx.frequencies;
-    let symbols = build_symbols(&ctx.alphabet, frequencies);
+    write_alphabet(dst, &alphabet)?;
+    write_frequencies(dst, &alphabet, &raw_frequencies, &mut symbols)?;
 
     let max_len = src.len();
     let mut buf = vec![[0; 2]; max_len];
@@ -123,28 +109,47 @@ pub fn encode<const N: usize>(src: &[u8], ctx: &Context, dst: &mut Vec<u8>) -> i
 fn write_frequencies(
     dst: &mut Vec<u8>,
     alphabet: &[bool; ALPHABET_SIZE],
-    frequencies: &Frequencies,
+    raw_frequencies: &RawFrequencies,
+    symbols: &mut Symbols,
 ) -> io::Result<()> {
-    for (_, fs) in alphabet.iter().zip(frequencies).filter(|(a, _)| **a) {
-        let mut iter = alphabet.iter().zip(fs).filter(|(b, _)| **b).peekable();
+    for ((&a, f), s) in alphabet.iter().zip(raw_frequencies).zip(symbols.iter_mut()) {
+        if a {
+            let frequencies = order_0::normalize_frequencies(f);
+            write_context_frequencies(dst, alphabet, &frequencies)?;
+            order_0::build_symbols(&frequencies, s);
+        }
+    }
 
-        while let Some((_, &f)) = iter.next() {
-            write_uint7(dst, u32::from(f))?;
+    Ok(())
+}
 
-            if f == 0 {
-                let mut len = 0;
+fn write_context_frequencies(
+    dst: &mut Vec<u8>,
+    alphabet: &[bool; ALPHABET_SIZE],
+    frequencies: &[u16; ALPHABET_SIZE],
+) -> io::Result<()> {
+    let mut iter = alphabet
+        .iter()
+        .zip(frequencies)
+        .filter(|(b, _)| **b)
+        .peekable();
 
-                while let Some((_, g)) = iter.peek()
-                    && **g == 0
-                {
-                    len += 1;
-                    iter.next();
-                }
+    while let Some((_, &f)) = iter.next() {
+        write_uint7(dst, u32::from(f))?;
 
-                let n = u8::try_from(len)
-                    .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
-                write_u8(dst, n)?;
+        if f == 0 {
+            let mut len = 0;
+
+            while let Some((_, g)) = iter.peek()
+                && **g == 0
+            {
+                len += 1;
+                iter.next();
             }
+
+            let n =
+                u8::try_from(len).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+            write_u8(dst, n)?;
         }
     }
 
@@ -181,37 +186,6 @@ fn build_frequencies<const N: usize>(src: &[u8]) -> RawFrequencies {
     frequencies
 }
 
-fn normalize_frequencies(
-    alphabet: &[bool; ALPHABET_SIZE],
-    raw_frequencies: &RawFrequencies,
-) -> Frequencies {
-    let mut frequencies = [[0; ALPHABET_SIZE]; ALPHABET_SIZE];
-
-    for ((&a, f), g) in alphabet.iter().zip(raw_frequencies).zip(&mut frequencies) {
-        if a {
-            *g = order_0::normalize_frequencies(f);
-        }
-    }
-
-    frequencies
-}
-
-fn build_symbols(alphabet: &[bool; ALPHABET_SIZE], frequencies: &Frequencies) -> Symbols {
-    let mut symbols: Symbols = vec![[Symbol::default(); ALPHABET_SIZE]; ALPHABET_SIZE]
-        .into_boxed_slice()
-        .try_into()
-        .ok()
-        .unwrap();
-
-    for ((&a, f), s) in alphabet.iter().zip(frequencies).zip(symbols.iter_mut()) {
-        if a {
-            order_0::build_symbols(f, s);
-        }
-    }
-
-    symbols
-}
-
 fn split_chunks<const N: usize>(src: &[u8]) -> ([&[u8]; N], &[u8]) {
     let (q, r) = (src.len() / N, src.len() % N);
     let i = q * N;
@@ -236,7 +210,12 @@ mod tests {
         let alphabet = build_alphabet(src);
 
         let mut dst = Vec::new();
-        write_frequencies(&mut dst, &alphabet, &frequencies)?;
+
+        for (&a, fs) in alphabet.iter().zip(&frequencies) {
+            if a {
+                write_context_frequencies(&mut dst, &alphabet, fs)?;
+            }
+        }
 
         let expected = [
             0x00, // frequencies[NUL][NUL] = 0
