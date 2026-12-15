@@ -27,8 +27,7 @@ pub fn encode(mut flags: Flags, src: &[u8]) -> io::Result<Vec<u8>> {
     let state_count = flags.state_count();
 
     if flags.is_striped() {
-        let buf = stripe::encode(&src)?;
-        dst.extend(&buf);
+        stripe::encode(&src, &mut dst)?;
         return Ok(dst);
     }
 

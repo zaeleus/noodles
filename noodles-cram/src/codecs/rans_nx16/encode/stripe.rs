@@ -7,7 +7,7 @@ use crate::{
 
 const CHUNK_COUNT: NonZero<usize> = NonZero::new(4).unwrap();
 
-pub(super) fn encode(src: &[u8]) -> io::Result<Vec<u8>> {
+pub(super) fn encode(src: &[u8], dst: &mut Vec<u8>) -> io::Result<()> {
     let uncompressed_sizes = build_uncompressed_sizes(src.len(), CHUNK_COUNT);
     let uncompressed_chunks = transpose(src, &uncompressed_sizes);
 
@@ -16,12 +16,11 @@ pub(super) fn encode(src: &[u8]) -> io::Result<Vec<u8>> {
         .map(|chunk| super::encode(Flags::NO_SIZE, &chunk))
         .collect::<io::Result<_>>()?;
 
-    let mut dst = Vec::new();
-    write_chunk_count(&mut dst, CHUNK_COUNT)?;
-    write_compressed_sizes(&mut dst, &compressed_chunks)?;
+    write_chunk_count(dst, CHUNK_COUNT)?;
+    write_compressed_sizes(dst, &compressed_chunks)?;
     dst.extend(compressed_chunks.into_iter().flatten());
 
-    Ok(dst)
+    Ok(())
 }
 
 // § 3.6 "Striped rANS Nx16" (2023-03-15): "The uncompressed data length may not necessary be an
@@ -77,7 +76,8 @@ mod tests {
     #[test]
     fn test_encode() -> io::Result<()> {
         let src = b"ndls";
-        let actual = encode(src)?;
+        let mut actual = Vec::new();
+        encode(src, &mut actual)?;
 
         let expected = [
             0x04, // chunk count = 4
