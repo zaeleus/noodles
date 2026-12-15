@@ -1,10 +1,11 @@
 use std::{array, io};
 
+use super::write_run_length;
 use crate::codecs::{
     aac::{
         ALPHABET_SIZE,
         encode::{count_symbols, write_symbol_count},
-        rle::{CONTINUE, CONTINUE_CONTEXT, INITIAL_CONTEXT, MODEL_COUNT, MODEL_SYMBOL_COUNT},
+        rle::{MODEL_COUNT, MODEL_SYMBOL_COUNT},
     },
     range_coder::{self, Model},
 };
@@ -37,21 +38,7 @@ pub(super) fn encode(src: &[u8], dst: &mut Vec<u8>) -> io::Result<()> {
             iter.next();
         }
 
-        let mut rle_model = &mut rle_models[usize::from(sym)];
-
-        let mut n = len.min(CONTINUE);
-        // SAFETY: `n <= CONTINUE`.
-        rle_model.encode(dst, &mut encoder, n as u8)?;
-        len -= n;
-        rle_model = &mut rle_models[INITIAL_CONTEXT];
-
-        while n == CONTINUE {
-            n = len.min(CONTINUE);
-            // SAFETY: `n <= CONTINUE`.
-            rle_model.encode(dst, &mut encoder, n as u8)?;
-            len -= n;
-            rle_model = &mut rle_models[CONTINUE_CONTEXT];
-        }
+        write_run_length(dst, &mut encoder, &mut rle_models, sym, len)?;
 
         prev_sym = sym;
     }
