@@ -5,26 +5,25 @@ use std::io;
 pub use self::context::{Context, build_context, write_context};
 use crate::io::writer::num::write_uint7;
 
-pub fn encode(src: &[u8], ctx: &mut Context) -> io::Result<Vec<u8>> {
-    let mut iter = src.iter().peekable();
-    let mut dst = Vec::new();
+pub fn encode(mut src: &[u8], ctx: &mut Context) -> io::Result<Vec<u8>> {
+    let mut dst = Vec::with_capacity(src.len());
+    ctx.dst.reserve(src.len() / 2);
 
-    while let Some(&sym) = iter.next() {
+    while let Some(&sym) = src.split_off_first() {
         write_u8(&mut dst, sym);
 
         if ctx.alphabet[usize::from(sym)] {
-            let mut len = 0;
-
-            while let Some(&&s) = iter.peek()
-                && s == sym
-            {
-                len += 1;
-                iter.next();
-            }
+            let len = if src.first() == Some(&sym) {
+                src.iter().position(|&s| s != sym).unwrap_or(src.len())
+            } else {
+                0
+            };
 
             let n =
                 u32::try_from(len).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
             write_uint7(&mut ctx.dst, n)?;
+
+            src = &src[len..];
         }
     }
 
