@@ -6,7 +6,6 @@ use crate::codecs::{
     range_coder::{self, Model},
 };
 
-const CONTEXT_SIZE: usize = 2;
 const NUL: u8 = 0x00;
 
 pub(super) fn encode(src: &[u8], dst: &mut Vec<u8>) -> io::Result<()> {
@@ -16,11 +15,11 @@ pub(super) fn encode(src: &[u8], dst: &mut Vec<u8>) -> io::Result<()> {
     let mut models = vec![Model::<ALPHABET_SIZE>::new(symbol_count); symbol_count.get()];
     let mut encoder = range_coder::Encoder::default();
 
-    models[usize::from(NUL)].encode(dst, &mut encoder, src[0])?;
+    let mut prev_sym = NUL;
 
-    for syms in src.windows(CONTEXT_SIZE) {
-        let (prev_sym, sym) = (usize::from(syms[0]), syms[1]);
-        models[prev_sym].encode(dst, &mut encoder, sym)?;
+    for &sym in src {
+        models[usize::from(prev_sym)].encode(dst, &mut encoder, sym)?;
+        prev_sym = sym;
     }
 
     encoder.finish(dst)?;
