@@ -40,11 +40,6 @@ pub(crate) const BGZF_EOF: [u8; 28] = [
     0x00, 0x00, 0x00, 0x00, // ISIZE = 0
 ];
 
-#[cfg(feature = "libdeflate")]
-pub(crate) type CompressionLevelImpl = libdeflater::CompressionLvl;
-#[cfg(not(feature = "libdeflate"))]
-pub(crate) type CompressionLevelImpl = i32;
-
 /// A BZGF writer.
 ///
 /// This implements [`std::io::Write`], consuming uncompressed data and emitting compressed data.

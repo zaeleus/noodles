@@ -6,7 +6,7 @@ use std::{
 
 use crossbeam_channel::{Receiver, Sender};
 
-use super::{multithreaded_reader, multithreaded_writer, writer::CompressionLevelImpl};
+use super::{multithreaded_reader, multithreaded_writer, writer::CompressionLevel};
 use crate::deflate::{Decoder, Encoder};
 
 pub(super) enum Job {
@@ -18,7 +18,7 @@ pub(super) enum Job {
     Deflate {
         id: usize,
         buffer: multithreaded_writer::Buffer,
-        compression_level: CompressionLevelImpl,
+        compression_level: CompressionLevel,
         done_tx: multithreaded_writer::DoneTx,
     },
 }
@@ -84,13 +84,15 @@ impl Drop for Inner {
 }
 
 fn spawn_workers(worker_count: NonZero<usize>, rx: Receiver<Job>) -> Vec<JoinHandle<()>> {
+    const ENCODER_COUNT: usize = (CompressionLevel::BEST.get() as usize) + 1;
+
     (0..worker_count.get())
         .map(|_| {
             let rx = rx.clone();
 
             thread::spawn(move || {
                 let mut decoder = None;
-                let mut encoder = None;
+                let mut encoders = [const { None }; ENCODER_COUNT];
 
                 while let Ok(job) = rx.recv() {
                     match job {
@@ -105,8 +107,8 @@ fn spawn_workers(worker_count: NonZero<usize>, rx: Receiver<Job>) -> Vec<JoinHan
                             compression_level,
                             done_tx,
                         } => {
-                            let encoder =
-                                encoder.get_or_insert_with(|| Encoder::new(compression_level));
+                            let encoder = encoders[usize::from(compression_level.get())]
+                                .get_or_insert_with(|| Encoder::new(compression_level.into()));
                             let result = multithreaded_writer::deflate(encoder, buffer);
                             let _ = done_tx.send((id, result));
                         }

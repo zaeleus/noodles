@@ -18,7 +18,7 @@ pub use self::{builder::Builder, logical_position::LogicalPosition};
 use super::{
     ReorderReceiver, ThreadPool,
     thread_pool::Job,
-    writer::{BGZF_EOF, CompressionLevelImpl, MAX_BUF_SIZE},
+    writer::{BGZF_EOF, CompressionLevel, MAX_BUF_SIZE},
 };
 use crate::{VirtualPosition, deflate::Encoder};
 
@@ -68,7 +68,7 @@ where
     next_id: usize,
     block_size_tx: Option<BlockSizeTx>,
     position_resolver: Option<PositionResolver>,
-    compression_level: CompressionLevelImpl,
+    compression_level: CompressionLevel,
 }
 
 impl<W> MultithreadedWriter<W>

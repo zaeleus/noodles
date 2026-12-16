@@ -111,7 +111,7 @@ impl Builder {
             next_id: 0,
             block_size_tx,
             position_resolver,
-            compression_level: self.compression_level.into(),
+            compression_level: self.compression_level,
         }
     }
 }
