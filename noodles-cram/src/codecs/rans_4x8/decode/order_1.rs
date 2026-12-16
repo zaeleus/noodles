@@ -193,17 +193,11 @@ fn fill_symbol(
     symbols: &mut Symbols,
     entries: &mut Entries,
 ) -> io::Result<()> {
-    let start = *cumulative_frequency;
-
-    entries[usize::from(sym)] = Entry {
-        frequency,
-        cumulative_frequency: start as u16,
-    };
-
     if frequency == 0 {
         return Ok(());
     }
 
+    let start = *cumulative_frequency;
     let end = start + usize::from(frequency);
 
     if end > symbols.len() {
@@ -214,6 +208,11 @@ fn fill_symbol(
     }
 
     symbols[start..end].fill(sym);
+
+    entries[usize::from(sym)] = Entry {
+        frequency,
+        cumulative_frequency: start as u16,
+    };
 
     *cumulative_frequency = end;
 
