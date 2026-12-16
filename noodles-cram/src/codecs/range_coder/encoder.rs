@@ -8,8 +8,7 @@ use crate::io::writer::num::write_u8;
 #[derive(Debug)]
 pub struct Encoder {
     range: u32,
-    low: u32,
-    carry: bool,
+    low: u64,
     cache: u8,
     ff_num: u32,
 }
@@ -26,10 +25,7 @@ impl Encoder {
         W: Write,
     {
         self.range /= tot_freq;
-
-        let (low, did_overflow) = self.low.overflowing_add(sym_low * self.range);
-        self.low = low;
-        self.carry |= did_overflow;
+        self.low += u64::from(sym_low * self.range);
 
         self.range *= sym_freq;
 
@@ -45,12 +41,15 @@ impl Encoder {
     where
         W: Write,
     {
-        if self.low < 0xff000000 || self.carry {
-            let b = self.cache.wrapping_add(u8::from(self.carry));
+        let low = self.low as u32;
+        let carry = (self.low >> 32) as u8;
+
+        if low < 0xff000000 || carry != 0 {
+            let b = self.cache.wrapping_add(carry);
             write_u8(writer, b)?;
 
             if self.ff_num > 0 {
-                let b = if self.carry { 0x00 } else { 0xff };
+                let b = carry.wrapping_sub(1);
 
                 while self.ff_num > 0 {
                     write_u8(writer, b)?;
@@ -58,13 +57,12 @@ impl Encoder {
                 }
             }
 
-            self.cache = (self.low >> 24) as u8;
-            self.carry = false;
+            self.cache = (low >> 24) as u8;
         } else {
             self.ff_num += 1;
         }
 
-        self.low <<= 8;
+        self.low = u64::from(low << 8);
 
         Ok(())
     }
@@ -86,7 +84,6 @@ impl Default for Encoder {
         Self {
             range: u32::MAX,
             low: 0,
-            carry: false,
             cache: 0,
             ff_num: 0,
         }
