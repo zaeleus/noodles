@@ -92,13 +92,17 @@ impl<const N: usize, const C: usize> Model<N, C> {
         let mut acc = 0;
         let mut i = 0;
 
-        while self.symbols[i] != sym {
-            acc += u32::from(self.frequencies[i]);
+        for (&s, &f) in self.symbols.iter().zip(&self.frequencies) {
+            if s == sym {
+                break;
+            }
+
+            acc += f;
             i += 1;
         }
 
         let sym_freq = u32::from(self.frequencies[i]);
-        encoder.encode(writer, acc, sym_freq, self.total_freq)?;
+        encoder.encode(writer, u32::from(acc), sym_freq, self.total_freq)?;
 
         self.update_frequency(i);
 
