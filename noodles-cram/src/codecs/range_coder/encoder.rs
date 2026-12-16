@@ -46,19 +46,14 @@ impl Encoder {
         W: Write,
     {
         if self.low < 0xff000000 || self.carry {
-            if !self.carry {
-                write_u8(writer, self.cache)?;
+            let b = self.cache.wrapping_add(u8::from(self.carry));
+            write_u8(writer, b)?;
+
+            if self.ff_num > 0 {
+                let b = if self.carry { 0x00 } else { 0xff };
 
                 while self.ff_num > 0 {
-                    write_u8(writer, 0xff)?;
-                    self.ff_num -= 1;
-                }
-            } else {
-                let b = self.cache.wrapping_add(1);
-                write_u8(writer, b)?;
-
-                while self.ff_num > 0 {
-                    write_u8(writer, 0x00)?;
+                    write_u8(writer, b)?;
                     self.ff_num -= 1;
                 }
             }
