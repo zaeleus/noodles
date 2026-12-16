@@ -61,10 +61,12 @@ pub trait Record {
     /// [variant start position] and [number of reference bases].
     ///
     /// For VCF >= 4.5, the end position is calculated using the [variant start position] and the
-    /// maximum value of one of the following:
+    /// maximum length of one of the following:
     ///
     ///  1. the [number of reference bases],
-    ///  2. the maximum `SVLEN` INFO field value,
+    ///  2. the absolute value of the `SVLEN` INFO field value for each `CNV`, `DEL`, `DUP`, or
+    ///     `INV` symbolic alternate allele (or a subtype), plus one, because the SVLEN interval
+    ///     starts at the base immediately after the variant start position,
     ///  3. the maximum `LEN` samples field value, or
     ///  4. position 1.
     ///
@@ -86,7 +88,11 @@ pub trait Record {
         } else {
             let mut max_len = reference_bases_len(reference_bases.as_ref())?;
 
-            if let Some(Some(len)) = info_max_sv_len(header, &self.info()).transpose()? {
+            let alternate_bases = self.alternate_bases();
+
+            if let Some(Some(len)) =
+                info_max_sv_len(header, &self.info(), alternate_bases.as_ref()).transpose()?
+            {
                 max_len = max_len.max(len);
             }
 
@@ -146,9 +152,14 @@ where
     }
 }
 
-fn info_max_sv_len<I>(header: &Header, info: &I) -> Option<io::Result<Option<usize>>>
+fn info_max_sv_len<I, A>(
+    header: &Header,
+    info: &I,
+    alternate_bases: &A,
+) -> Option<io::Result<Option<usize>>>
 where
     I: Info,
+    A: AlternateBases + ?Sized,
 {
     use self::info::field::{Value, key, value::Array};
 
@@ -161,23 +172,31 @@ where
 
     match value {
         Value::Array(Array::Integer(values)) => {
-            for result in values.iter() {
-                match result {
-                    Ok(Some(n)) => {
-                        let len = match usize::try_from(n) {
-                            Ok(len) => len,
-                            Err(_) => {
-                                return Some(Err(io::Error::new(
-                                    io::ErrorKind::InvalidData,
-                                    "invalid INFO SVLEN value",
-                                )));
-                            }
-                        };
-
-                        max_len = max_len.map(|n| n.max(len)).or(Some(len));
-                    }
-                    Ok(None) => {}
+            for (result, allele) in values.iter().zip(alternate_bases.iter()) {
+                let n = match result {
+                    Ok(Some(n)) => n,
+                    Ok(None) => continue,
                     Err(e) => return Some(Err(e)),
+                };
+
+                let allele = match allele {
+                    Ok(Some(allele)) => allele,
+                    Ok(None) => continue,
+                    Err(e) => return Some(Err(e)),
+                };
+
+                if is_sv_len_on_ref_allele(allele) {
+                    let len = match usize::try_from(n.unsigned_abs()) {
+                        Ok(len) => len + 1,
+                        Err(_) => {
+                            return Some(Err(io::Error::new(
+                                io::ErrorKind::InvalidData,
+                                "invalid INFO SVLEN value",
+                            )));
+                        }
+                    };
+
+                    max_len = max_len.map(|m| m.max(len)).or(Some(len));
                 }
             }
         }
@@ -190,6 +209,20 @@ where
     }
 
     Some(Ok(max_len))
+}
+
+// Returns whether `SVLEN` for the given alternate allele is the length of the interval on the
+// reference sequence. A symbolic allele of type `CNV`, `DEL`, `DUP`, or `INV`, or a subtype
+// (e.g. `<CNV:TR>`), starts at the base immediately after the variant start position.
+fn is_sv_len_on_ref_allele(allele: &str) -> bool {
+    const PREFIXES: [&[u8]; 4] = [b"<CNV", b"<DEL", b"<DUP", b"<INV"];
+
+    let bytes = allele.as_bytes();
+
+    bytes.len() >= 5
+        && bytes[bytes.len() - 1] == b'>'
+        && matches!(bytes[4], b'>' | b':')
+        && PREFIXES.iter().any(|prefix| bytes.starts_with(prefix))
 }
 
 fn samples_max_len<S>(header: &Header, samples: &S) -> Option<io::Result<Option<usize>>>
@@ -324,10 +357,22 @@ mod tests {
 
     #[test]
     fn test_variant_end_with_info_sv_len() -> Result<(), Box<dyn std::error::Error>> {
-        use crate::variant::{record::info::field::key, record_buf::info::field::Value};
+        use crate::variant::{
+            record::info::field::key,
+            record_buf::{AlternateBases, info::field::Value},
+        };
+
+        let alternate_bases: AlternateBases = [
+            Some(String::from("<DEL>")),
+            Some(String::from("<DUP>")),
+            Some(String::from("<INV>")),
+        ]
+        .into_iter()
+        .collect();
 
         let record = RecordBuf::builder()
             .set_reference_bases("ACGT")
+            .set_alternate_bases(alternate_bases)
             .set_info(
                 [(
                     String::from(key::SV_LENGTHS),
@@ -345,8 +390,161 @@ mod tests {
 
         assert_eq!(
             Record::variant_end(&record, &Header::builder().set_file_format(VCF_4_5).build())?,
-            Position::try_from(8)?
+            Position::try_from(9)?
         );
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_variant_end_with_info_sv_len_symbolic_alleles() -> Result<(), Box<dyn std::error::Error>>
+    {
+        use crate::variant::{record::info::field::key, record_buf::info::field::Value};
+
+        struct Case {
+            position: usize,
+            reference_bases: &'static str,
+            alternate_bases: &'static [&'static str],
+            sv_len: Vec<Option<i32>>,
+            expected: usize,
+        }
+
+        let cases = [
+            // Symbolic SVs with SVLEN on the reference start at POS + 1.
+            Case {
+                position: 200,
+                reference_bases: "T",
+                alternate_bases: &["<DEL>"],
+                sv_len: vec![Some(30)],
+                expected: 230,
+            },
+            Case {
+                position: 200,
+                reference_bases: "T",
+                alternate_bases: &["<DUP>"],
+                sv_len: vec![Some(30)],
+                expected: 230,
+            },
+            Case {
+                position: 200,
+                reference_bases: "T",
+                alternate_bases: &["<INV>"],
+                sv_len: vec![Some(30)],
+                expected: 230,
+            },
+            Case {
+                position: 200,
+                reference_bases: "T",
+                alternate_bases: &["<CNV>"],
+                sv_len: vec![Some(30)],
+                expected: 230,
+            },
+            // A negative SVLEN is treated as positive.
+            Case {
+                position: 200,
+                reference_bases: "T",
+                alternate_bases: &["<DEL>"],
+                sv_len: vec![Some(-30)],
+                expected: 230,
+            },
+            // Subtypes use SVLEN as the reference length, too.
+            Case {
+                position: 160616002,
+                reference_bases: "T",
+                alternate_bases: &["<CNV:TR>"],
+                sv_len: vec![Some(30751)],
+                expected: 160646753,
+            },
+            // Insertions have no reference length.
+            Case {
+                position: 200,
+                reference_bases: "T",
+                alternate_bases: &["<INS>"],
+                sv_len: vec![Some(30)],
+                expected: 200,
+            },
+            // SVLEN values are paired with their corresponding ALT allele.
+            Case {
+                position: 1000,
+                reference_bases: "T",
+                alternate_bases: &["<DEL>", "T", "<DUP>"],
+                sv_len: vec![Some(21), None, Some(21)],
+                expected: 1021,
+            },
+            // SVLEN is ignored when no ALT allele uses it as a reference length.
+            Case {
+                position: 200,
+                reference_bases: "T",
+                alternate_bases: &["T"],
+                sv_len: vec![Some(30)],
+                expected: 200,
+            },
+        ];
+
+        let header = Header::builder().set_file_format(VCF_4_5).build();
+
+        for case in cases {
+            let alternate_bases = case
+                .alternate_bases
+                .iter()
+                .map(|allele| Some(String::from(*allele)))
+                .collect();
+
+            let record = RecordBuf::builder()
+                .set_variant_start(Position::try_from(case.position)?)
+                .set_reference_bases(case.reference_bases)
+                .set_alternate_bases(alternate_bases)
+                .set_info(
+                    [(
+                        String::from(key::SV_LENGTHS),
+                        Some(Value::from(case.sv_len)),
+                    )]
+                    .into_iter()
+                    .collect(),
+                )
+                .build();
+
+            assert_eq!(
+                Record::variant_end(&record, &header)?,
+                Position::try_from(case.expected)?,
+                "position: {}, ALT: {:?}",
+                case.position,
+                case.alternate_bases
+            );
+        }
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_variant_end_with_info_sv_len_from_reader() -> Result<(), Box<dyn std::error::Error>> {
+        static DATA: &[u8] = b"\
+##fileformat=VCFv4.5
+##contig=<ID=1,length=1000000>
+##INFO=<ID=SVLEN,Number=A,Type=Integer,Description=\"Length of structural variant\">
+#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO
+1\t200\t.\tT\t<DEL>\t.\t.\tSVLEN=30
+1\t200\t.\tT\t<DEL>\t.\t.\tSVLEN=-30
+1\t200\t.\tT\t<INS>\t.\t.\tSVLEN=30
+1\t1000\t.\tT\t<DEL>,T,<DUP>\t.\t.\tSVLEN=21,.,21
+";
+
+        let mut reader = crate::io::Reader::new(DATA);
+        let header = reader.read_header()?;
+
+        let mut ends = Vec::new();
+
+        for result in reader.records() {
+            let record = result?;
+            ends.push(Record::variant_end(&record, &header)?);
+        }
+
+        let expected = [230, 230, 200, 1021]
+            .into_iter()
+            .map(Position::try_from)
+            .collect::<Result<Vec<_>, _>>()?;
+
+        assert_eq!(ends, expected);
 
         Ok(())
     }

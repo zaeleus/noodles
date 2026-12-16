@@ -7,7 +7,11 @@
   * vcf/io/writer/record/info/field/key: Relax validation for VCF < 4.3
     ([#532]).
 
+  * vcf/variant/record: Fix `variant_end` for symbolic structural variants in
+    VCF >= 4.5 ([#539]).
+
 [#532]: https://github.com/zaeleus/noodles/issues/532
+[#539]: https://github.com/zaeleus/noodles/issues/539
 
 ## 0.98.0 - 2026-12-03
 
