@@ -10,7 +10,7 @@ pub struct Encoder {
     range: u32,
     low: u32,
     carry: bool,
-    cache: u32,
+    cache: u8,
     ff_num: u32,
 }
 
@@ -47,15 +47,14 @@ impl Encoder {
     {
         if self.low < 0xff000000 || self.carry {
             if !self.carry {
-                let b = (self.cache & 0xff) as u8;
-                write_u8(writer, b)?;
+                write_u8(writer, self.cache)?;
 
                 while self.ff_num > 0 {
                     write_u8(writer, 0xff)?;
                     self.ff_num -= 1;
                 }
             } else {
-                let b = ((self.cache + 1) & 0xff) as u8;
+                let b = self.cache.wrapping_add(1);
                 write_u8(writer, b)?;
 
                 while self.ff_num > 0 {
@@ -64,7 +63,7 @@ impl Encoder {
                 }
             }
 
-            self.cache = self.low >> 24;
+            self.cache = (self.low >> 24) as u8;
             self.carry = false;
         } else {
             self.ff_num += 1;
