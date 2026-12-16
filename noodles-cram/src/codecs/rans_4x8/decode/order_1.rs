@@ -34,7 +34,7 @@ pub fn decode(mut src: &[u8], dst: &mut [u8]) -> io::Result<()> {
         let dsts = [d0, d1, d2, d3];
 
         for ((state, i), d) in states.iter_mut().zip(&mut context_indices).zip(dsts) {
-            let ctx = &contexts[*i];
+            let ctx = contexts.get(*i).ok_or_else(invalid_context)?;
 
             let c = state_cumulative_frequency(*state);
             let sym = ctx.symbols[usize::from(c)];
@@ -56,7 +56,7 @@ pub fn decode(mut src: &[u8], dst: &mut [u8]) -> io::Result<()> {
     let mut i = context_indices[3];
 
     for d in chunk_4 {
-        let ctx = &contexts[i];
+        let ctx = contexts.get(i).ok_or_else(invalid_context)?;
 
         let c = state_cumulative_frequency(state);
         let sym = ctx.symbols[usize::from(c)];
@@ -238,6 +238,10 @@ fn states_renormalize_generic(states: &mut [u32; STATE_COUNT], src: &mut &[u8]) 
     }
 
     Ok(())
+}
+
+fn invalid_context() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, "invalid context")
 }
 
 #[cfg(test)]
