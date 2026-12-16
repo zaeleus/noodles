@@ -1,4 +1,4 @@
-use std::io;
+use std::{io, num::NonZero};
 
 #[derive(Debug)]
 pub struct Decoder {
@@ -23,7 +23,7 @@ impl Decoder {
         self.code
     }
 
-    pub fn scale_range(&mut self, tot_freq: u32) -> u32 {
+    pub fn scale_range(&mut self, tot_freq: NonZero<u32>) -> u32 {
         self.range /= tot_freq;
         self.range
     }

@@ -13,7 +13,7 @@ pub struct Model<const N: usize, const C: usize = 0> {
     frequencies: [u16; N],
     chunk_sums: [u16; C],
     symbols: [u8; N],
-    total_freq: u32,
+    total_freq: NonZero<u32>,
 }
 
 impl<const N: usize, const C: usize> Model<N, C> {
@@ -38,11 +38,14 @@ impl<const N: usize, const C: usize> Model<N, C> {
             }
         }
 
+        // SAFETY: `0 < len <= MAX_SYMBOL_COUNT`.
+        let total_freq = NonZero::new(len as u32).unwrap();
+
         Self {
             frequencies,
             chunk_sums,
             symbols,
-            total_freq: len as u32,
+            total_freq,
         }
     }
 
@@ -104,13 +107,13 @@ impl<const N: usize, const C: usize> Model<N, C> {
 
     fn update_frequency(&mut self, i: usize) {
         self.frequencies[i] += 16;
-        self.total_freq += 16;
+        self.total_freq = self.total_freq.saturating_add(16);
 
         if C > 0 {
             self.chunk_sums[i / CHUNK_SIZE] += 16;
         }
 
-        if self.total_freq > (1 << 16) - 17 {
+        if self.total_freq.get() > (1 << 16) - 17 {
             self.renormalize();
         }
 
@@ -153,7 +156,8 @@ impl<const N: usize, const C: usize> Model<N, C> {
             }
         }
 
-        self.total_freq = total_freq;
+        // SAFETY: `total_freq > 0`.
+        self.total_freq = NonZero::new(total_freq).unwrap();
     }
 }
 

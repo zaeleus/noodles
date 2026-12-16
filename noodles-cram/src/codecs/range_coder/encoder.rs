@@ -1,4 +1,7 @@
-use std::io::{self, Write};
+use std::{
+    io::{self, Write},
+    num::NonZero,
+};
 
 use crate::io::writer::num::write_u8;
 
@@ -17,7 +20,7 @@ impl Encoder {
         writer: &mut W,
         sym_low: u32,
         sym_freq: u32,
-        tot_freq: u32,
+        tot_freq: NonZero<u32>,
     ) -> io::Result<()>
     where
         W: Write,
