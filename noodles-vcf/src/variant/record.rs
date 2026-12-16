@@ -64,7 +64,7 @@ pub trait Record {
     /// [variant start position]:
     ///
     ///  1. the last base of the [reference bases] (`POS + len(REF) - 1`),
-    ///  2. the end position from the maximum `SVLEN` INFO field value (`POS + SVLEN`) for
+    ///  2. the end position from the maximum `SVLEN` INFO field value (`POS + |SVLEN|`) for
     ///     structural variants that span the reference (`DEL`, `DUP`, `INV`, and `CNV`), or
     ///  3. the end position from the maximum `LEN` samples field value (`POS + LEN - 1`).
     ///
@@ -190,7 +190,10 @@ where
                     continue;
                 };
 
-                let len = match usize::try_from(n) {
+                // § 3 "INFO keys used for structural variants" (2026-02-25): "For backwards
+                // compatibility, the absolute value of SVLEN should be taken and a negative SVLEN
+                // should be treated as positive values."
+                let len = match usize::try_from(n.unsigned_abs()) {
                     Ok(len) => len,
                     Err(_) => {
                         return Some(Err(io::Error::new(
@@ -436,6 +439,26 @@ mod tests {
         assert_eq!(
             Record::variant_end(&record, &Header::builder().set_file_format(VCF_4_5).build())?,
             Position::try_from(14)?
+        );
+
+        // negative SVLEN
+        let record = RecordBuf::builder()
+            .set_variant_start(Position::try_from(2)?)
+            .set_reference_bases("T")
+            .set_alternate_bases([Some(String::from("<DEL>"))].into_iter().collect())
+            .set_info(
+                [(
+                    String::from(key::SV_LENGTHS),
+                    Some(Value::from(vec![Some(-2)])),
+                )]
+                .into_iter()
+                .collect(),
+            )
+            .build();
+
+        assert_eq!(
+            Record::variant_end(&record, &Header::builder().set_file_format(VCF_4_5).build())?,
+            Position::try_from(4)?
         );
 
         Ok(())

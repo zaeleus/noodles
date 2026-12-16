@@ -21,8 +21,8 @@
   * vcf/variant/record: Fix variant end calculation that uses INFO SVLEN for
     VCF 4.5 ([#539])
 
-    This fixes an off-by-one error and filters for structural variants that
-    span the reference.
+    This fixes an off-by-one error, filters for structural variants that span
+    the reference, and handles negative lengths.
 
 [#532]: https://github.com/zaeleus/noodles/issues/532
 [#539]: https://github.com/zaeleus/noodles/issues/539
