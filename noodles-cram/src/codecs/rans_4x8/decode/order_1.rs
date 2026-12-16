@@ -94,10 +94,15 @@ fn read_contexts(src: &mut &[u8]) -> io::Result<([u16; ALPHABET_SIZE], Vec<Conte
         if sym - 1 == prev_sym {
             let len = read_u8(src)?;
 
-            for _ in 0..len {
-                read_context(src, sym, &mut context_map, &mut contexts)?;
-                sym += 1;
+            let end = sym
+                .checked_add(len)
+                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "invalid run length"))?;
+
+            for s in sym..end {
+                read_context(src, s, &mut context_map, &mut contexts)?;
             }
+
+            sym = end;
         }
 
         prev_sym = sym;
@@ -153,11 +158,16 @@ fn read_tables(src: &mut &[u8], symbols: &mut Symbols, entries: &mut Entries) ->
         if sym - 1 == prev_sym {
             let len = read_u8(src)?;
 
-            for _ in 0..len {
+            let end = sym
+                .checked_add(len)
+                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "invalid run length"))?;
+
+            for s in sym..end {
                 let f = read_itf8_as(src)?;
-                fill_symbol(sym, f, &mut cumulative_frequency, symbols, entries)?;
-                sym += 1;
+                fill_symbol(s, f, &mut cumulative_frequency, symbols, entries)?;
             }
+
+            sym = end;
         }
 
         prev_sym = sym;
