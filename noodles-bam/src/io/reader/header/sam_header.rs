@@ -29,6 +29,10 @@ where
             let src = self.inner.fill_buf()?;
 
             if src.is_empty() {
+                if self.inner.get_ref().limit() > 0 {
+                    return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
+                }
+
                 return Ok(n);
             }
 
@@ -67,7 +71,15 @@ where
         const NUL: u8 = 0x00;
         const LINE_FEED: u8 = b'\n';
 
-        let src = self.inner.fill_buf()?;
+        if self.inner.fill_buf()?.is_empty() {
+            if self.inner.get_ref().limit() > 0 {
+                return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
+            }
+
+            return Ok(&[]);
+        }
+
+        let src = self.inner.buffer();
 
         let buf = if self.is_eol && src.first() == Some(&NUL) {
             &[]
@@ -90,6 +102,35 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_discard_to_end_with_truncated_src() -> io::Result<()> {
+        let mut src = &b"@HD\tVN:1.6\n\x00"[..];
+        let mut reader = Reader::new(&mut src, 13);
+
+        let mut buf = Vec::new();
+        reader.read_to_end(&mut buf)?;
+        assert_eq!(buf, b"@HD\tVN:1.6\n");
+
+        assert!(matches!(
+            reader.discard_to_end(),
+            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof
+        ));
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_read_with_truncated_src() {
+        let mut src = &b"@HD\tVN:"[..];
+        let mut reader = Reader::new(&mut src, 13);
+
+        let mut buf = Vec::new();
+        assert!(matches!(
+            reader.read_to_end(&mut buf),
+            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof
+        ));
+    }
 
     #[test]
     fn test_read_with_trailing_nul_padding() -> io::Result<()> {
