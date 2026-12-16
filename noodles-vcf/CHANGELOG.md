@@ -18,8 +18,11 @@
   * vcf/io/writer/record/info/field/key: Relax validation for VCF < 4.3
     ([#532]).
 
-  * vcf/variant/record: Fix off-by-one error in INFO SVLEN variant end
-    ([#539]).
+  * vcf/variant/record: Fix variant end calculation that uses INFO SVLEN for
+    VCF 4.5 ([#539])
+
+    This fixes an off-by-one error and filters for structural variants that
+    span the reference.
 
 [#532]: https://github.com/zaeleus/noodles/issues/532
 [#539]: https://github.com/zaeleus/noodles/issues/539
