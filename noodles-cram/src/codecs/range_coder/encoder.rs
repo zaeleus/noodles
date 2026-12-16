@@ -3,7 +3,7 @@ use std::{
     num::NonZero,
 };
 
-use crate::io::writer::num::write_u8;
+const BUF_SIZE: usize = 64;
 
 #[derive(Debug)]
 pub struct Encoder {
@@ -11,6 +11,8 @@ pub struct Encoder {
     low: u64,
     cache: u8,
     ff_num: u32,
+    buf: [u8; BUF_SIZE],
+    pos: usize,
 }
 
 impl Encoder {
@@ -46,13 +48,13 @@ impl Encoder {
 
         if low < 0xff000000 || carry != 0 {
             let b = self.cache.wrapping_add(carry);
-            write_u8(writer, b)?;
+            self.write_u8(writer, b)?;
 
             if self.ff_num > 0 {
                 let b = carry.wrapping_sub(1);
 
                 while self.ff_num > 0 {
-                    write_u8(writer, b)?;
+                    self.write_u8(writer, b)?;
                     self.ff_num -= 1;
                 }
             }
@@ -75,6 +77,26 @@ impl Encoder {
             self.shift_low(writer)?;
         }
 
+        if self.pos > 0 {
+            writer.write_all(&self.buf[..self.pos])?;
+            self.pos = 0;
+        }
+
+        Ok(())
+    }
+
+    fn write_u8<W>(&mut self, writer: &mut W, b: u8) -> io::Result<()>
+    where
+        W: Write,
+    {
+        if self.pos == BUF_SIZE {
+            writer.write_all(&self.buf)?;
+            self.pos = 0;
+        }
+
+        self.buf[self.pos] = b;
+        self.pos += 1;
+
         Ok(())
     }
 }
@@ -86,6 +108,8 @@ impl Default for Encoder {
             low: 0,
             cache: 0,
             ff_num: 0,
+            buf: [0; BUF_SIZE],
+            pos: 0,
         }
     }
 }
