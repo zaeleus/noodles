@@ -91,6 +91,10 @@ fn read_contexts(src: &mut &[u8]) -> io::Result<([u16; ALPHABET_SIZE], Vec<Conte
             break;
         }
 
+        if sym <= prev_sym {
+            return Err(invalid_context());
+        }
+
         if sym - 1 == prev_sym {
             let len = read_u8(src)?;
 
@@ -153,6 +157,13 @@ fn read_tables(src: &mut &[u8], symbols: &mut Symbols, entries: &mut Entries) ->
 
         if sym == NUL {
             break;
+        }
+
+        if sym <= prev_sym {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "invalid frequency table",
+            ));
         }
 
         if sym - 1 == prev_sym {

@@ -81,6 +81,13 @@ fn read_tables(src: &mut &[u8], symbols: &mut Symbols, entries: &mut Entries) ->
             break;
         }
 
+        if sym <= prev_sym {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "invalid frequency table",
+            ));
+        }
+
         if sym - 1 == prev_sym {
             let len = read_u8(src)?;
 
