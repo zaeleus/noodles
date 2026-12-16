@@ -85,7 +85,7 @@ where
         let this = self.project();
         let src = ready!(this.inner.poll_fill_buf(cx))?;
 
-        let buf = if *this.is_eol && src.first().map(|&b| b == NUL).unwrap_or(true) {
+        let buf = if *this.is_eol && src.first() == Some(&NUL) {
             &[]
         } else if let Some(i) = src.as_bstr().find_byte(LINE_FEED) {
             *this.is_eol = true;

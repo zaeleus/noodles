@@ -69,7 +69,7 @@ where
 
         let src = self.inner.fill_buf()?;
 
-        let buf = if self.is_eol && src.first().map(|&b| b == NUL).unwrap_or(true) {
+        let buf = if self.is_eol && src.first() == Some(&NUL) {
             &[]
         } else if let Some(i) = src.as_bstr().find_byte(LINE_FEED) {
             self.is_eol = true;
