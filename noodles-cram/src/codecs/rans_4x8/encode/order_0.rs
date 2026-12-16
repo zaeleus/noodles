@@ -10,9 +10,19 @@ type RawFrequencies = [u32; ALPHABET_SIZE];
 type Frequencies = [u16; ALPHABET_SIZE]; // F
 type Symbols = [Symbol; ALPHABET_SIZE];
 
+// § 2.1 "Frequency table" (2023-03-15): "The total sum of symbol frequencies are normalised to add
+// up to 4095."
+const SCALING_FACTOR: u16 = 4095;
+
 pub fn encode(src: &[u8], buf: &mut Vec<u8>, dst: &mut Vec<u8>) -> io::Result<()> {
-    let raw_frequencies = build_raw_frequencies(src);
-    let frequencies = normalize_frequencies(&raw_frequencies);
+    let frequencies = if src.is_empty() {
+        let mut frequencies = [0; ALPHABET_SIZE];
+        frequencies[0] = SCALING_FACTOR;
+        frequencies
+    } else {
+        let raw_frequencies = build_raw_frequencies(src);
+        normalize_frequencies(&raw_frequencies)
+    };
 
     let mut symbols = [Symbol::default(); ALPHABET_SIZE];
     build_symbols(&frequencies, &mut symbols);
@@ -142,10 +152,6 @@ fn build_raw_frequencies(src: &[u8]) -> RawFrequencies {
 }
 
 pub(super) fn normalize_frequencies(raw_frequencies: &RawFrequencies) -> Frequencies {
-    // § 2.1 "Frequency table" (2023-03-15): "The total sum of symbol frequencies are normalised to
-    // add up to 4095."
-    const SCALING_FACTOR: u16 = 4095;
-
     let (max_index, sum) = describe_frequencies(raw_frequencies);
 
     if sum == 0 {

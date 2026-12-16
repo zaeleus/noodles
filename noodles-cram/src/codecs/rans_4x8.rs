@@ -22,14 +22,16 @@ mod tests {
 
     #[test]
     fn test_self() -> io::Result<()> {
-        let src = b"noodles".repeat(33);
+        let srcs: &[&[u8]] = &[b"", &b"noodles".repeat(33)];
         let options = [Order::Zero, Order::One];
         let mut encoder = Encoder::default();
 
-        for order in options {
-            let compressed_data = encoder.encode(order, &src)?;
-            let uncompressed_data = decode(compressed_data)?;
-            assert_eq!(uncompressed_data, src);
+        for &src in srcs {
+            for order in options {
+                let compressed_data = encoder.encode(order, src)?;
+                let uncompressed_data = decode(compressed_data)?;
+                assert_eq!(uncompressed_data, src);
+            }
         }
 
         Ok(())
