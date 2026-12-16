@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Added
+
+  * vcf/header/parser/record/value/map/format/number: Parse VCF 4.5 numbers
+    ([#540]).
+
+    VCF 4.5 adds local allele (`LA`, `LR`, and `LG`) and base modification
+    (`M`) FORMAT `Number` values. See _The Variant Call Format Specification:
+    VCFv4.5 and BCFv2.2_ (2026-02-25) § 1.4.4 "Individual format field format".
+
+[#540]: https://github.com/zaeleus/noodles/issues/540
+
 ### Fixed
 
   * vcf/io/writer/record/info/field/key: Relax validation for VCF < 4.3

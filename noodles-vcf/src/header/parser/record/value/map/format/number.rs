@@ -2,6 +2,9 @@ use std::{error, fmt, num};
 
 use crate::header::{FileFormat, record::value::map::format::Number};
 
+const VCF_4_4: FileFormat = FileFormat::new(4, 4);
+const VCF_4_5: FileFormat = FileFormat::new(4, 5);
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ParseError {
     /// The input is empty.
@@ -29,15 +32,17 @@ impl fmt::Display for ParseError {
 }
 
 pub(super) fn parse_number(s: &str, file_format: FileFormat) -> Result<Number, ParseError> {
-    const VCF_4_4: FileFormat = FileFormat::new(4, 4);
-
     match s {
         "" => Err(ParseError::Empty),
         "A" => Ok(Number::AlternateBases),
         "R" => Ok(Number::ReferenceAlternateBases),
         "G" => Ok(Number::Samples),
         "." => Ok(Number::Unknown),
+        "LA" if file_format >= VCF_4_5 => Ok(Number::LocalAlternateBases),
+        "LR" if file_format >= VCF_4_5 => Ok(Number::LocalReferenceAlternateBases),
+        "LG" if file_format >= VCF_4_5 => Ok(Number::LocalSamples),
         "P" if file_format >= VCF_4_4 => Ok(Number::Ploidy),
+        "M" if file_format >= VCF_4_5 => Ok(Number::BaseModifications),
         _ => s.parse().map(Number::Count).map_err(ParseError::Invalid),
     }
 }
@@ -46,12 +51,11 @@ pub(super) fn parse_number(s: &str, file_format: FileFormat) -> Result<Number, P
 mod tests {
     use super::*;
 
+    const VCF_4_3: FileFormat = FileFormat::new(4, 3);
+
     #[test]
     fn test_parse_number() {
-        const VCF_4_3: FileFormat = FileFormat::new(4, 3);
-        const VCF_4_4: FileFormat = FileFormat::new(4, 4);
-
-        for file_format in [VCF_4_3, VCF_4_4] {
+        for file_format in [VCF_4_3, VCF_4_4, VCF_4_5] {
             assert_eq!(parse_number("1", file_format), Ok(Number::Count(1)));
             assert_eq!(parse_number("A", file_format), Ok(Number::AlternateBases));
             assert_eq!(
@@ -72,6 +76,26 @@ mod tests {
             parse_number("P", VCF_4_3),
             Err(ParseError::Invalid(_))
         ));
-        assert_eq!(parse_number("P", VCF_4_4), Ok(Number::Ploidy));
+
+        for file_format in [VCF_4_4, VCF_4_5] {
+            assert_eq!(parse_number("P", file_format), Ok(Number::Ploidy));
+        }
+
+        for file_format in [VCF_4_3, VCF_4_4] {
+            for s in ["LA", "LR", "LG", "M"] {
+                assert!(matches!(
+                    parse_number(s, file_format),
+                    Err(ParseError::Invalid(_))
+                ));
+            }
+        }
+
+        assert_eq!(parse_number("LA", VCF_4_5), Ok(Number::LocalAlternateBases));
+        assert_eq!(
+            parse_number("LR", VCF_4_5),
+            Ok(Number::LocalReferenceAlternateBases)
+        );
+        assert_eq!(parse_number("LG", VCF_4_5), Ok(Number::LocalSamples));
+        assert_eq!(parse_number("M", VCF_4_5), Ok(Number::BaseModifications));
     }
 }
