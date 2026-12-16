@@ -60,49 +60,51 @@ pub trait Record {
     /// For VCF < 4.5, this returns the value of the `END` INFO field, if available; otherwise, the
     /// [variant start position] and [number of reference bases].
     ///
-    /// For VCF >= 4.5, the end position is calculated using the [variant start position] and the
-    /// maximum value of one of the following:
+    /// For VCF >= 4.5, the end position is the maximum of the following calculated from
+    /// [variant start position]:
     ///
-    ///  1. the [number of reference bases],
-    ///  2. the maximum `SVLEN` INFO field value,
-    ///  3. the maximum `LEN` samples field value, or
-    ///  4. position 1.
+    ///  1. the last base of the [reference bases] (`POS + len(REF) - 1`),
+    ///  2. the end position from the maximum `SVLEN` INFO field value (`POS + SVLEN`), or
+    ///  3. the end position from the maximum `LEN` samples field value (`POS + LEN - 1`).
     ///
     /// This position is 1-based, inclusive.
     ///
     /// [variant start position]: `Self::variant_start`
-    /// [number of reference bases]: `ReferenceBases::len`
+    /// [reference bases]: `Self::reference_bases`
     fn variant_end(&self, header: &Header) -> io::Result<Position> {
         const VCF_4_5: FileFormat = FileFormat::new(4, 5);
 
-        let reference_bases = self.reference_bases();
-
-        let len = if header.file_format() < VCF_4_5 {
+        if header.file_format() < VCF_4_5 {
             if let Some(position) = info_end(header, &self.info()).transpose()? {
                 return Ok(position);
-            } else {
-                reference_bases_len(reference_bases.as_ref())?
-            }
-        } else {
-            let mut max_len = reference_bases_len(reference_bases.as_ref())?;
-
-            if let Some(Some(len)) = info_max_sv_len(header, &self.info()).transpose()? {
-                max_len = max_len.max(len);
             }
 
-            let samples = self.samples()?;
-            if let Some(Some(len)) = samples_max_len(header, &samples).transpose()? {
-                max_len = max_len.max(len);
-            }
-
-            max_len
-        };
+            let reference_bases = self.reference_bases();
+            let len = reference_bases_len(reference_bases.as_ref())?;
+            let start = self.variant_start().transpose()?.unwrap_or(Position::MIN);
+            return resolve_end(start, len);
+        }
 
         let start = self.variant_start().transpose()?.unwrap_or(Position::MIN);
+        let reference_bases = self.reference_bases();
+        let len = reference_bases_len(reference_bases.as_ref())?;
+        let mut end = resolve_end(start, len)?;
 
-        start
-            .checked_add(len - 1)
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "position overflow"))
+        if let Some(Some(len)) = info_max_sv_len(header, &self.info()).transpose()? {
+            let sv_end = start
+                .checked_add(len)
+                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "position overflow"))?;
+
+            end = end.max(sv_end);
+        }
+
+        let samples = self.samples()?;
+
+        if let Some(Some(len)) = samples_max_len(header, &samples).transpose()? {
+            end = end.max(resolve_end(start, len)?);
+        }
+
+        Ok(end)
     }
 }
 
@@ -238,6 +240,12 @@ where
     Some(Ok(max_len))
 }
 
+fn resolve_end(start: Position, len: usize) -> io::Result<Position> {
+    start
+        .checked_add(len.saturating_sub(1))
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "position overflow"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -345,7 +353,26 @@ mod tests {
 
         assert_eq!(
             Record::variant_end(&record, &Header::builder().set_file_format(VCF_4_5).build())?,
-            Position::try_from(8)?
+            Position::try_from(9)?
+        );
+
+        // § 5.3 "Encoding Structural Variants" (2026-02-25)
+        let record = RecordBuf::builder()
+            .set_variant_start(Position::try_from(2)?)
+            .set_reference_bases("T")
+            .set_info(
+                [(
+                    String::from(key::SV_LENGTHS),
+                    Some(Value::from(vec![Some(2)])),
+                )]
+                .into_iter()
+                .collect(),
+            )
+            .build();
+
+        assert_eq!(
+            Record::variant_end(&record, &Header::builder().set_file_format(VCF_4_5).build())?,
+            Position::try_from(4)?
         );
 
         Ok(())
