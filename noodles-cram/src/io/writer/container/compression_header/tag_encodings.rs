@@ -97,6 +97,7 @@ pub(super) fn build_tag_encodings(tag_sets: &TagSets) -> TagEncodings {
 
 #[cfg(test)]
 mod tests {
+    use indexmap::IndexMap;
     use noodles_sam::alignment::record::data::field::Tag;
 
     use super::*;
@@ -115,7 +116,7 @@ mod tests {
         let tag_sets = vec![keys.to_vec()];
         let actual = build_tag_encodings(&tag_sets);
 
-        let expected = [
+        let expected: IndexMap<_, _> = [
             (
                 block::ContentId::from(keys[0]),
                 Encoding::new(ByteArray::ByteArrayLength {

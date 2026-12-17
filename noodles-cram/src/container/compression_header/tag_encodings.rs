@@ -1,6 +1,6 @@
-use std::collections::HashMap;
+use indexmap::IndexMap;
 
 use super::{Encoding, encoding::codec::ByteArray};
 use crate::container::block;
 
-pub type TagEncodings = HashMap<block::ContentId, Encoding<ByteArray>>;
+pub type TagEncodings = IndexMap<block::ContentId, Encoding<ByteArray>>;
