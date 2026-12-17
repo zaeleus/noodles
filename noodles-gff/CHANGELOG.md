@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.66.0 - 2026-12-17
+
+### Changed
+
+  * gff: Sync dependencies.
+
 ## 0.65.0 - 2026-12-03
 
 ### Changed

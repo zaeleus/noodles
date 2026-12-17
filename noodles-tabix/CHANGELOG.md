@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.71.0 - 2026-12-17
+
+### Changed
+
+  * tabix: Sync dependencies.
+
 ## 0.70.0 - 2026-12-03
 
 ### Changed
