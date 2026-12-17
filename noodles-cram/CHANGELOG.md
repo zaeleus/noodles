@@ -31,6 +31,12 @@
   * cram/codecs/fqzcomp/parameters: Validate run lengths and values in array
     reader ([#504]).
 
+  * cram/codecs/rans_4x8/encode/order_1: Replace usages of `IntoIterator for
+    &Box<[T; N]>` ([#543]).
+
+    This was stabilized in Rust 1.99.0, but noodles' current minimum supported
+    Rust version (MSRV) is 1.91.0.
+
   * cram/codecs/rans_nx16/decode/stripe: Validate decoded chunk sizes.
 
   * cram/codecs/rans_nx16/encode/order_1: Fix interleaving states ([#452]).
@@ -59,6 +65,7 @@
 [#500]: https://github.com/zaeleus/noodles/issues/500
 [#504]: https://github.com/zaeleus/noodles/issues/504
 [#529]: https://github.com/zaeleus/noodles/issues/529
+[#543]: https://github.com/zaeleus/noodles/issues/543
 
 ## 0.104.0 - 2026-12-03
 

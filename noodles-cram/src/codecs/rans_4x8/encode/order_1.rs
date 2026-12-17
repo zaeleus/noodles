@@ -43,7 +43,12 @@ impl Tables {
     }
 
     fn clear(&mut self) {
-        for (a, f) in self.alphabet.iter_mut().zip(&mut self.raw_frequencies) {
+        // Use `IntoIterator for &mut Box<[T; N]>` when MSRV >= 1.99.0.
+        for (a, f) in self
+            .alphabet
+            .iter_mut()
+            .zip(self.raw_frequencies.iter_mut())
+        {
             if *a {
                 f.fill(0);
                 *a = false;
@@ -158,7 +163,8 @@ fn write_frequencies<W>(
 where
     W: Write,
 {
-    let mut iter = alphabet.iter().zip(raw_frequencies).enumerate();
+    // Use `IntoIterator for &Box<[T; N]>` when MSRV >= 1.99.0.
+    let mut iter = alphabet.iter().zip(raw_frequencies.iter()).enumerate();
     let mut prev_sym = None;
 
     while let Some((sym, (&a, f))) = iter.next() {
@@ -255,7 +261,12 @@ fn build_raw_frequencies(
             frequencies[i][usize::from(b)] += 1;
         }
 
-        for ((&a, f), g) in alphabet.iter().zip(frequencies).zip(frequencies_buf) {
+        // Use `IntoIterator for &mut Box<[T; N]>` when MSRV >= 1.99.0.
+        for ((&a, f), g) in alphabet
+            .iter()
+            .zip(frequencies.iter_mut())
+            .zip(frequencies_buf.iter_mut())
+        {
             if a {
                 for (d, s) in f.iter_mut().zip(g) {
                     *d += *s;
