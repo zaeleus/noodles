@@ -162,7 +162,10 @@ pub(crate) fn uses_cram_3_1_codecs(block_content_encoder_map: &BlockContentEncod
     fn is_cram_3_1_codec(encoder: &Encoder) -> bool {
         matches!(
             encoder,
-            Encoder::RansNx16(_) | Encoder::AdaptiveArithmeticCoding(_) | Encoder::NameTokenizer
+            Encoder::RansNx16(_)
+                | Encoder::AdaptiveArithmeticCoding(_)
+                | Encoder::NameTokenizer
+                | Encoder::Fqzcomp
         )
     }
 
@@ -183,6 +186,7 @@ pub(crate) fn uses_cram_3_1_codecs(block_content_encoder_map: &BlockContentEncod
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::container::compression_header::data_series_encodings::DataSeries;
 
     #[test]
     fn test_uses_cram_3_1_codecs() {
@@ -193,6 +197,11 @@ mod tests {
 
         let block_content_encoder_map = BlockContentEncoderMap::builder()
             .set_core_data_encoder(Some(Encoder::RansNx16(Flags::empty())))
+            .build();
+        assert!(uses_cram_3_1_codecs(&block_content_encoder_map));
+
+        let block_content_encoder_map = BlockContentEncoderMap::builder()
+            .set_data_series_encoder(DataSeries::QualityScores, Some(Encoder::Fqzcomp))
             .build();
         assert!(uses_cram_3_1_codecs(&block_content_encoder_map));
     }

@@ -44,7 +44,10 @@
   * cram/io/reader/container/slice: Check if external reference is required for
     multi-reference slices ([#529]).
 
+  * cram/io/writer/builder: Enable CRAM 3.1 when using fqzcomp ([#481]).
+
 [#452]: https://github.com/zaeleus/noodles/issues/452
+[#481]: https://github.com/zaeleus/noodles/issues/481
 [#492]: https://github.com/zaeleus/noodles/issues/492
 [#498]: https://github.com/zaeleus/noodles/issues/498
 [#500]: https://github.com/zaeleus/noodles/issues/500
