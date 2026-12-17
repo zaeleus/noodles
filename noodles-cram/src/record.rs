@@ -191,19 +191,23 @@ impl sam::alignment::Record for Record<'_> {
     fn quality_scores(&self) -> Box<dyn sam::alignment::record::QualityScores + '_> {
         if self.bam_flags.is_unmapped() || self.cram_flags.quality_scores_are_stored_as_array() {
             Box::new(Scores(self.quality_scores))
-        } else {
+        } else if has_quality_scores(self.features) {
             Box::new(QualityScores::new(self.features, self.read_length))
+        } else {
+            Box::new(Scores(&[]))
         }
     }
 
     fn quality_scores_ref(&self) -> sam::alignment::record::QualityScoresRef<'_> {
         if self.bam_flags.is_unmapped() || self.cram_flags.quality_scores_are_stored_as_array() {
             sam::alignment::record::QualityScoresRef::Raw(self.quality_scores)
-        } else {
+        } else if has_quality_scores(self.features) {
             sam::alignment::record::QualityScoresRef::QualityScores(Box::new(QualityScores::new(
                 self.features,
                 self.read_length,
             )))
+        } else {
+            sam::alignment::record::QualityScoresRef::Raw(&[])
         }
     }
 
@@ -308,8 +312,20 @@ impl<'c> sam::alignment::record::Data<'c> for EmptyData<'c> {
     }
 }
 
+fn has_quality_scores(features: &[Feature<'_>]) -> bool {
+    features.iter().any(|feature| match feature {
+        Feature::Scores { quality_scores, .. } => !quality_scores.is_empty(),
+        Feature::ReadBase { .. } | Feature::QualityScore { .. } => true,
+        _ => false,
+    })
+}
+
 #[cfg(test)]
 mod tests {
+    use std::borrow::Cow;
+
+    use noodles_sam::alignment::Record as _;
+
     use super::*;
 
     #[test]
@@ -350,5 +366,59 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(record.alignment_span(), Some(16));
+    }
+
+    #[test]
+    fn test_quality_scores() -> io::Result<()> {
+        const MISSING: u8 = 0;
+
+        let record = Record {
+            bam_flags: sam::alignment::record::Flags::empty(),
+            cram_flags: Flags::empty(),
+            read_length: 4,
+            ..Default::default()
+        };
+        assert!(record.quality_scores().is_empty());
+
+        let record = Record {
+            bam_flags: sam::alignment::record::Flags::empty(),
+            cram_flags: Flags::empty(),
+            read_length: 4,
+            features: &[Feature::Substitution {
+                position: Position::MIN,
+                code: 0,
+            }],
+            ..Default::default()
+        };
+        assert!(record.quality_scores().is_empty());
+
+        for features in [
+            [Feature::Scores {
+                position: Position::MIN,
+                quality_scores: Cow::from(&[8]),
+            }],
+            [Feature::ReadBase {
+                position: Position::MIN,
+                base: b'A',
+                quality_score: 8,
+            }],
+            [Feature::QualityScore {
+                position: Position::MIN,
+                quality_score: 8,
+            }],
+        ] {
+            let record = Record {
+                bam_flags: sam::alignment::record::Flags::empty(),
+                cram_flags: Flags::empty(),
+                read_length: 4,
+                features: &features,
+                ..Default::default()
+            };
+
+            let actual: Vec<_> = record.quality_scores().iter().collect::<io::Result<_>>()?;
+            assert_eq!(actual, [8, MISSING, MISSING, MISSING]);
+        }
+
+        Ok(())
     }
 }

@@ -48,7 +48,11 @@
 
   * cram/io/writer/builder: Check default encoder for CRAM 3.1 codecs.
 
+  * cram/record: Return empty quality scores if there are no scores to resolve
+    ([#474]).
+
 [#452]: https://github.com/zaeleus/noodles/issues/452
+[#474]: https://github.com/zaeleus/noodles/issues/474
 [#481]: https://github.com/zaeleus/noodles/issues/481
 [#492]: https://github.com/zaeleus/noodles/issues/492
 [#498]: https://github.com/zaeleus/noodles/issues/498
