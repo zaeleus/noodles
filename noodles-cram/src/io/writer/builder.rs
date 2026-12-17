@@ -169,17 +169,13 @@ pub(crate) fn uses_cram_3_1_codecs(block_content_encoder_map: &BlockContentEncod
         )
     }
 
-    if let Some(encoder) = block_content_encoder_map.core_data_encoder()
-        && is_cram_3_1_codec(encoder)
-    {
-        return true;
-    }
-
     block_content_encoder_map
         .data_series_encoders()
         .iter()
         .chain(block_content_encoder_map.tag_values_encoders().values())
         .flatten()
+        .chain(block_content_encoder_map.core_data_encoder())
+        .chain(block_content_encoder_map.default_encoder())
         .any(is_cram_3_1_codec)
 }
 
@@ -202,6 +198,11 @@ mod tests {
 
         let block_content_encoder_map = BlockContentEncoderMap::builder()
             .set_data_series_encoder(DataSeries::QualityScores, Some(Encoder::Fqzcomp))
+            .build();
+        assert!(uses_cram_3_1_codecs(&block_content_encoder_map));
+
+        let block_content_encoder_map = BlockContentEncoderMap::builder()
+            .set_default_encoder(Some(Encoder::RansNx16(Flags::empty())))
             .build();
         assert!(uses_cram_3_1_codecs(&block_content_encoder_map));
     }

@@ -46,6 +46,8 @@
 
   * cram/io/writer/builder: Enable CRAM 3.1 when using fqzcomp ([#481]).
 
+  * cram/io/writer/builder: Check default encoder for CRAM 3.1 codecs.
+
 [#452]: https://github.com/zaeleus/noodles/issues/452
 [#481]: https://github.com/zaeleus/noodles/issues/481
 [#492]: https://github.com/zaeleus/noodles/issues/492
