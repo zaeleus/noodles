@@ -19,12 +19,15 @@ use crate::{
 };
 
 impl Record {
-    pub fn try_clone_from_alignment_record(
+    pub fn try_clone_from_alignment_record<R>(
         &mut self,
         ctx: &mut Context,
         header: &sam::Header,
-        record: &dyn sam::alignment::Record,
-    ) -> io::Result<()> {
+        record: &R,
+    ) -> io::Result<()>
+    where
+        R: sam::alignment::Record + ?Sized,
+    {
         let bam_flags = record.flags()?;
         let mut cram_flags = Flags::QUALITY_SCORES_ARE_STORED_AS_ARRAY;
 
