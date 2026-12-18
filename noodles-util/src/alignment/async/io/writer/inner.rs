@@ -30,11 +30,14 @@ where
         }
     }
 
-    pub(super) async fn write_record(
+    pub(super) async fn write_record<R>(
         &mut self,
         header: &sam::Header,
-        record: &dyn sam::alignment::Record,
-    ) -> io::Result<()> {
+        record: &R,
+    ) -> io::Result<()>
+    where
+        R: sam::alignment::Record,
+    {
         match self {
             Self::Sam(writer) => writer.write_alignment_record(header, record).await,
             Self::SamGz(writer) => writer.write_alignment_record(header, record).await,

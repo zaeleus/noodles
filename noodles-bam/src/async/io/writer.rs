@@ -144,11 +144,14 @@ where
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn write_alignment_record(
+    pub async fn write_alignment_record<R>(
         &mut self,
         header: &sam::Header,
-        record: &dyn sam::alignment::Record,
-    ) -> io::Result<()> {
+        record: &R,
+    ) -> io::Result<()>
+    where
+        R: sam::alignment::Record,
+    {
         use crate::record::codec::encode;
 
         self.buf.clear();

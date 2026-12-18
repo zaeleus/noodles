@@ -259,11 +259,14 @@ where
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn write_alignment_record(
+    pub async fn write_alignment_record<R>(
         &mut self,
         header: &sam::Header,
-        record: &dyn sam::alignment::Record,
-    ) -> io::Result<()> {
+        record: &R,
+    ) -> io::Result<()>
+    where
+        R: sam::alignment::Record,
+    {
         if self.record_count == self.records.len() {
             self.records.push(Record::default());
         }

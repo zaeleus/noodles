@@ -59,11 +59,10 @@ where
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn write_record(
-        &mut self,
-        header: &sam::Header,
-        record: &dyn sam::alignment::Record,
-    ) -> io::Result<()> {
+    pub async fn write_record<R>(&mut self, header: &sam::Header, record: &R) -> io::Result<()>
+    where
+        R: sam::alignment::Record,
+    {
         self.0.write_record(header, record).await
     }
 
