@@ -31,12 +31,12 @@ enum State<'r, 'c: 'r> {
     },
     Prepare(&'r Feature<'c>),
     Score(u8),
-    Scores(slice::Iter<'c, u8>),
+    Scores(slice::Iter<'r, u8>),
     Finish,
     Done,
 }
 
-impl<'r: 'c, 'c: 'r> Iterator for Iter<'r, 'c> {
+impl<'r, 'c: 'r> Iterator for Iter<'r, 'c> {
     type Item = io::Result<u8>;
 
     fn next(&mut self) -> Option<Self::Item> {
@@ -117,9 +117,9 @@ impl<'r: 'c, 'c: 'r> Iterator for Iter<'r, 'c> {
     }
 }
 
-impl<'r: 'c, 'c: 'r> ExactSizeIterator for Iter<'r, 'c> {}
+impl<'r, 'c: 'r> ExactSizeIterator for Iter<'r, 'c> {}
 
-impl<'r: 'c, 'c: 'r> FusedIterator for Iter<'r, 'c> {}
+impl<'r, 'c: 'r> FusedIterator for Iter<'r, 'c> {}
 
 #[cfg(test)]
 mod tests {

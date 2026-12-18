@@ -17,10 +17,10 @@ use noodles_sam::{
     alignment::record::{MappingQuality, data::field::Tag},
 };
 
+pub use self::quality_scores::QualityScores;
 use self::{
     cigar::Cigar,
     data::{Data, field::Value},
-    quality_scores::QualityScores,
     sequence::Sequence,
 };
 pub(crate) use self::{feature::Feature, flags::Flags, mate_flags::MateFlags};
@@ -189,23 +189,26 @@ impl sam::alignment::Record for Record<'_> {
     }
 
     fn quality_scores(&self) -> Box<dyn sam::alignment::record::QualityScores + '_> {
-        if self.bam_flags.is_unmapped() || self.cram_flags.quality_scores_are_stored_as_array() {
-            Box::new(Scores(self.quality_scores))
+        let quality_scores = if self.bam_flags.is_unmapped()
+            || self.cram_flags.quality_scores_are_stored_as_array()
+        {
+            QualityScores::scores(self.quality_scores)
         } else if has_quality_scores(self.features) {
-            Box::new(QualityScores::new(self.features, self.read_length))
+            QualityScores::features(self.features, self.read_length)
         } else {
-            Box::new(Scores(&[]))
-        }
+            QualityScores::scores(&[])
+        };
+
+        Box::new(quality_scores)
     }
 
     fn quality_scores_ref(&self) -> sam::alignment::record::QualityScoresRef<'_> {
         if self.bam_flags.is_unmapped() || self.cram_flags.quality_scores_are_stored_as_array() {
             sam::alignment::record::QualityScoresRef::Raw(self.quality_scores)
         } else if has_quality_scores(self.features) {
-            sam::alignment::record::QualityScoresRef::QualityScores(Box::new(QualityScores::new(
-                self.features,
-                self.read_length,
-            )))
+            sam::alignment::record::QualityScoresRef::QualityScores(Box::new(
+                QualityScores::features(self.features, self.read_length),
+            ))
         } else {
             sam::alignment::record::QualityScoresRef::Raw(&[])
         }
@@ -250,28 +253,6 @@ impl sam::alignment::record::Sequence for Bases<'_> {
     fn clone_into_vec(&self, dst: &mut Vec<u8>) {
         dst.clear();
         dst.extend(self.0);
-    }
-}
-
-struct Scores<'c>(&'c [u8]);
-
-impl sam::alignment::record::QualityScores for Scores<'_> {
-    fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-
-    fn len(&self) -> usize {
-        self.0.len()
-    }
-
-    fn iter(&self) -> Box<dyn Iterator<Item = io::Result<u8>> + '_> {
-        Box::new(self.0.iter().copied().map(Ok))
-    }
-
-    fn try_clone_into_vec(&self, dst: &mut Vec<u8>) -> io::Result<()> {
-        dst.clear();
-        dst.extend(self.0);
-        Ok(())
     }
 }
 

@@ -9,67 +9,99 @@ use super::Feature;
 
 const MISSING: u8 = 0;
 
-pub struct QualityScores<'r, 'c: 'r> {
-    features: &'r [Feature<'c>],
-    read_length: usize,
+/// CRAM record quality scores.
+pub struct QualityScores<'r, 'c: 'r>(Inner<'r, 'c>);
+
+enum Inner<'r, 'c> {
+    Scores(&'r [u8]),
+    Features {
+        features: &'r [Feature<'c>],
+        read_length: usize,
+    },
 }
 
 impl<'r, 'c: 'r> QualityScores<'r, 'c> {
-    pub fn new(features: &'r [Feature<'c>], read_length: usize) -> Self {
-        Self {
-            features,
-            read_length,
-        }
+    pub(crate) fn scores(src: &'r [u8]) -> Self {
+        Self(Inner::Scores(src))
     }
 
-    fn clone_to_vec(&self, dst: &mut Vec<u8>) {
-        dst.clear();
-        dst.resize(self.read_length, MISSING);
-
-        for feature in self.features {
-            match feature {
-                Feature::Scores {
-                    position,
-                    quality_scores,
-                } => {
-                    let start = usize::from(*position) - 1;
-                    let end = start + quality_scores.len();
-                    dst[start..end].copy_from_slice(quality_scores);
-                }
-                Feature::ReadBase {
-                    position,
-                    quality_score,
-                    ..
-                }
-                | Feature::QualityScore {
-                    position,
-                    quality_score,
-                } => {
-                    let i = usize::from(*position) - 1;
-                    dst[i] = *quality_score;
-                }
-                _ => {}
-            }
-        }
+    pub(crate) fn features(features: &'r [Feature<'c>], read_length: usize) -> Self {
+        Self(Inner::Features {
+            features,
+            read_length,
+        })
     }
 }
 
 impl sam::alignment::record::QualityScores for QualityScores<'_, '_> {
     fn is_empty(&self) -> bool {
-        self.len() == 0
+        match self.0 {
+            Inner::Scores(src) => src.is_empty(),
+            Inner::Features { read_length, .. } => read_length == 0,
+        }
     }
 
     fn len(&self) -> usize {
-        self.read_length
+        match self.0 {
+            Inner::Scores(src) => src.len(),
+            Inner::Features { read_length, .. } => read_length,
+        }
     }
 
     fn iter(&self) -> Box<dyn Iterator<Item = io::Result<u8>> + '_> {
-        Box::new(Iter::new(self.features, self.read_length))
+        match self.0 {
+            Inner::Scores(src) => Box::new(src.iter().copied().map(Ok)),
+            Inner::Features {
+                features,
+                read_length,
+            } => Box::new(Iter::new(features, read_length)),
+        }
     }
 
     fn try_clone_into_vec(&self, dst: &mut Vec<u8>) -> io::Result<()> {
-        self.clone_to_vec(dst);
+        match self.0 {
+            Inner::Scores(src) => {
+                dst.clear();
+                dst.extend(src);
+            }
+            Inner::Features {
+                features,
+                read_length,
+            } => clone_features_to_vec(features, read_length, dst),
+        }
+
         Ok(())
+    }
+}
+
+fn clone_features_to_vec(features: &[Feature<'_>], read_length: usize, dst: &mut Vec<u8>) {
+    dst.clear();
+    dst.resize(read_length, MISSING);
+
+    for feature in features {
+        match feature {
+            Feature::Scores {
+                position,
+                quality_scores,
+            } => {
+                let start = usize::from(*position) - 1;
+                let end = start + quality_scores.len();
+                dst[start..end].copy_from_slice(quality_scores);
+            }
+            Feature::ReadBase {
+                position,
+                quality_score,
+                ..
+            }
+            | Feature::QualityScore {
+                position,
+                quality_score,
+            } => {
+                let i = usize::from(*position) - 1;
+                dst[i] = *quality_score;
+            }
+            _ => {}
+        }
     }
 }
 
@@ -82,7 +114,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_clone_into_vec() {
+    fn test_clone_features_into_vec() {
         let mut buf = Vec::new();
 
         let features = [
@@ -101,13 +133,12 @@ mod tests {
             },
         ];
 
-        let quality_scores = QualityScores::new(&features, 8);
-        quality_scores.clone_to_vec(&mut buf);
+        buf.clear();
+        clone_features_to_vec(&features, 8, &mut buf);
         assert_eq!(buf, [MISSING, 5, 8, MISSING, 13, 21, MISSING, MISSING]);
 
         buf.clear();
-        let quality_scores = QualityScores::new(&[], 1);
-        quality_scores.clone_to_vec(&mut buf);
+        clone_features_to_vec(&[], 1, &mut buf);
         assert_eq!(buf, [MISSING]);
     }
 }
