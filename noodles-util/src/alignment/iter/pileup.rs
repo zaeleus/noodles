@@ -21,18 +21,19 @@ enum State {
 ///
 /// This takes an iterator of coordinate-sorted records and emits reference sequence column
 /// statistics.
-pub struct Pileup<'h, I> {
+pub struct Pileup<'h, I, R> {
     header: &'h Header,
     records: I,
     state: State,
     position: Position,
     window: VecDeque<u64>,
-    next_record: Option<Box<dyn Record>>,
+    next_record: Option<R>,
 }
 
-impl<'h, I> Pileup<'h, I>
+impl<'h, I, R> Pileup<'h, I, R>
 where
-    I: Iterator<Item = io::Result<Box<dyn Record>>>,
+    I: Iterator<Item = io::Result<R>>,
+    R: Record,
 {
     /// Creates a pileup iterator.
     ///
@@ -124,9 +125,10 @@ where
     }
 }
 
-impl<I> Iterator for Pileup<'_, I>
+impl<I, R> Iterator for Pileup<'_, I, R>
 where
-    I: Iterator<Item = io::Result<Box<dyn Record>>>,
+    I: Iterator<Item = io::Result<R>>,
+    R: Record,
 {
     type Item = io::Result<(Position, u64)>;
 
@@ -300,7 +302,7 @@ mod tests {
                 .set_cigar(cigar)
                 .build()
         })
-        .map(|record| Ok(Box::new(record) as Box<dyn Record>))
+        .map(Ok)
         .collect();
 
         let header = Header::builder()
