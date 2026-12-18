@@ -39,13 +39,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let index = alignment::fs::read_associated_index(&src)?;
 
-    let query: Box<dyn Iterator<Item = io::Result<Box<dyn sam::alignment::Record>>>> =
-        if raw_region == UNMAPPED {
-            reader.query_unmapped(&header, &index).map(Box::new)?
-        } else {
-            let region = raw_region.parse()?;
-            reader.query(&header, &index, &region).map(Box::new)?
-        };
+    let query: Box<dyn Iterator<Item = io::Result<alignment::Record>>> = if raw_region == UNMAPPED {
+        reader.query_unmapped(&header, &index).map(Box::new)?
+    } else {
+        let region = raw_region.parse()?;
+        reader.query(&header, &index, &region).map(Box::new)?
+    };
 
     let stdout = io::stdout().lock();
     let mut writer = sam::io::Writer::new(BufWriter::new(stdout));

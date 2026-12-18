@@ -10,7 +10,7 @@ use tokio::io::{self, AsyncRead, AsyncSeek};
 
 pub use self::builder::Builder;
 use self::inner::Inner;
-use crate::alignment::Index;
+use crate::alignment::{Index, Record};
 
 /// An async alignment reader.
 pub struct Reader<R>(Inner<R>)
@@ -83,7 +83,7 @@ where
     pub fn records<'r, 'h: 'r>(
         &'r mut self,
         header: &'h sam::Header,
-    ) -> impl Stream<Item = io::Result<Box<dyn sam::alignment::Record>>> + 'r {
+    ) -> impl Stream<Item = io::Result<Record>> + 'r {
         self.0.records(header)
     }
 }
@@ -125,7 +125,7 @@ where
         header: &'h sam::Header,
         index: &'i Index,
         region: &Region,
-    ) -> io::Result<impl Stream<Item = io::Result<Box<dyn sam::alignment::Record>>> + 'r> {
+    ) -> io::Result<impl Stream<Item = io::Result<Record>> + 'r> {
         self.0.query(header, index, region)
     }
 
@@ -158,7 +158,7 @@ where
         &'r mut self,
         header: &'h sam::Header,
         index: &'i Index,
-    ) -> io::Result<impl Stream<Item = io::Result<Box<dyn sam::alignment::Record>>> + 'r> {
+    ) -> io::Result<impl Stream<Item = io::Result<Record>> + 'r> {
         self.0.query_unmapped(header, index).await
     }
 }

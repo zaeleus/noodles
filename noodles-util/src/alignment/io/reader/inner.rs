@@ -97,23 +97,20 @@ where
     pub(super) fn records<'r, 'h: 'r>(
         &'r mut self,
         header: &'h sam::Header,
-    ) -> impl Iterator<Item = io::Result<Box<dyn sam::alignment::Record>>> + 'r {
+    ) -> impl Iterator<Item = io::Result<Record>> + 'r {
         let records: Box<dyn Iterator<Item = io::Result<_>>> = match self {
-            Self::Sam(reader) => Box::new(reader.records().map(|result| {
-                result.map(|record| Box::new(record) as Box<dyn sam::alignment::Record>)
-            })),
-            Self::SamGz(reader) => Box::new(reader.records().map(|result| {
-                result.map(|record| Box::new(record) as Box<dyn sam::alignment::Record>)
-            })),
-            Self::Bam(reader) => Box::new(reader.records().map(|result| {
-                result.map(|record| Box::new(record) as Box<dyn sam::alignment::Record>)
-            })),
-            Self::BamRaw(reader) => Box::new(reader.records().map(|result| {
-                result.map(|record| Box::new(record) as Box<dyn sam::alignment::Record>)
-            })),
-            Self::Cram(reader) => Box::new(reader.get_mut().records(header).map(|result| {
-                result.map(|record| Box::new(record) as Box<dyn sam::alignment::Record>)
-            })),
+            Self::Sam(reader) => Box::new(reader.records().map(|result| result.map(Record::Sam))),
+            Self::SamGz(reader) => Box::new(reader.records().map(|result| result.map(Record::Sam))),
+            Self::Bam(reader) => Box::new(reader.records().map(|result| result.map(Record::Bam))),
+            Self::BamRaw(reader) => {
+                Box::new(reader.records().map(|result| result.map(Record::Bam)))
+            }
+            Self::Cram(reader) => Box::new(
+                reader
+                    .get_mut()
+                    .records(header)
+                    .map(|result| result.map(Record::Cram)),
+            ),
         };
 
         records
@@ -129,28 +126,19 @@ where
         header: &'h sam::Header,
         index: &'i Index,
         region: &Region,
-    ) -> io::Result<impl Iterator<Item = io::Result<Box<dyn sam::alignment::Record>>> + 'r> {
+    ) -> io::Result<impl Iterator<Item = io::Result<Record>> + 'r> {
         let records: Box<dyn Iterator<Item = io::Result<_>>> = match (self, index) {
             (Self::SamGz(reader), Index::Sam(idx)) => {
                 let query = reader.query(header, idx, region)?;
-
-                Box::new(query.records().map(|result| {
-                    result.map(|record| Box::new(record) as Box<dyn sam::alignment::Record>)
-                }))
+                Box::new(query.records().map(|result| result.map(Record::Sam)))
             }
             (Self::Bam(reader), Index::Bam(idx)) => {
                 let query = reader.query(header, idx, region)?;
-
-                Box::new(query.records().map(|result| {
-                    result.map(|record| Box::new(record) as Box<dyn sam::alignment::Record>)
-                }))
+                Box::new(query.records().map(|result| result.map(Record::Bam)))
             }
             (Self::Cram(reader), Index::Cram(idx)) => {
                 let query = reader.get_mut().query(header, idx, region)?;
-
-                Box::new(query.records().map(|result| {
-                    result.map(|record| Box::new(record) as Box<dyn sam::alignment::Record>)
-                }))
+                Box::new(query.records().map(|result| result.map(Record::Cram)))
             }
             _ => {
                 return Err(io::Error::new(
@@ -167,28 +155,19 @@ where
         &'r mut self,
         header: &'h sam::Header,
         index: &'i Index,
-    ) -> io::Result<impl Iterator<Item = io::Result<Box<dyn sam::alignment::Record>>> + 'r> {
+    ) -> io::Result<impl Iterator<Item = io::Result<Record>> + 'r> {
         let records: Box<dyn Iterator<Item = io::Result<_>>> = match (self, index) {
             (Self::SamGz(reader), Index::Sam(idx)) => {
                 let query = reader.query_unmapped(idx)?;
-
-                Box::new(query.map(|result| {
-                    result.map(|record| Box::new(record) as Box<dyn sam::alignment::Record>)
-                }))
+                Box::new(query.map(|result| result.map(Record::Sam)))
             }
             (Self::Bam(reader), Index::Bam(idx)) => {
                 let query = reader.query_unmapped(idx)?;
-
-                Box::new(query.map(|result| {
-                    result.map(|record| Box::new(record) as Box<dyn sam::alignment::Record>)
-                }))
+                Box::new(query.map(|result| result.map(Record::Bam)))
             }
             (Self::Cram(reader), Index::Cram(idx)) => {
                 let query = reader.get_mut().query_unmapped(header, idx)?;
-
-                Box::new(query.map(|result| {
-                    result.map(|record| Box::new(record) as Box<dyn sam::alignment::Record>)
-                }))
+                Box::new(query.map(|result| result.map(Record::Cram)))
             }
             _ => {
                 return Err(io::Error::new(

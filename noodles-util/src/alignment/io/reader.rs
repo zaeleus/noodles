@@ -93,7 +93,7 @@ where
     pub fn records<'r, 'h: 'r>(
         &'r mut self,
         header: &'h sam::Header,
-    ) -> impl Iterator<Item = io::Result<Box<dyn sam::alignment::Record>>> + 'r {
+    ) -> impl Iterator<Item = io::Result<Record>> + 'r {
         self.0.records(header)
     }
 }
@@ -129,7 +129,7 @@ where
         header: &'h sam::Header,
         index: &'i Index,
         region: &Region,
-    ) -> io::Result<impl Iterator<Item = io::Result<Box<dyn sam::alignment::Record>>> + 'r> {
+    ) -> io::Result<impl Iterator<Item = io::Result<Record>> + 'r> {
         self.0.query(header, index, region)
     }
 
@@ -156,7 +156,7 @@ where
         &'r mut self,
         header: &'h sam::Header,
         index: &'i Index,
-    ) -> io::Result<impl Iterator<Item = io::Result<Box<dyn sam::alignment::Record>>> + 'r> {
+    ) -> io::Result<impl Iterator<Item = io::Result<Record>> + 'r> {
         self.0.query_unmapped(header, index)
     }
 }
