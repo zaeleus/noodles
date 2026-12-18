@@ -446,6 +446,8 @@ impl<R> crate::alignment::io::Read<R> for Reader<R>
 where
     R: BufRead,
 {
+    type Record = Record;
+
     fn read_alignment_header(&mut self) -> io::Result<Header> {
         self.read_header()
     }
@@ -453,10 +455,8 @@ where
     fn alignment_records<'a>(
         &'a mut self,
         _header: &'a Header,
-    ) -> Box<dyn Iterator<Item = io::Result<Box<dyn crate::alignment::Record>>> + 'a> {
-        Box::new(self.records().map(|result| {
-            result.map(|record| Box::new(record) as Box<dyn crate::alignment::Record>)
-        }))
+    ) -> impl Iterator<Item = io::Result<Self::Record>> + 'a {
+        self.records()
     }
 }
 

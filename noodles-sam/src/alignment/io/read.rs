@@ -4,6 +4,9 @@ use crate::{Header, alignment::Record};
 
 /// An alignment reader.
 pub trait Read<R> {
+    /// An alignment record.
+    type Record: Record;
+
     /// Reads a SAM header.
     fn read_alignment_header(&mut self) -> io::Result<Header>;
 
@@ -11,5 +14,5 @@ pub trait Read<R> {
     fn alignment_records<'a>(
         &'a mut self,
         header: &'a Header,
-    ) -> Box<dyn Iterator<Item = io::Result<Box<dyn Record>>> + 'a>;
+    ) -> impl Iterator<Item = io::Result<Self::Record>> + 'a;
 }

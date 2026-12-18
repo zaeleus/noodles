@@ -451,6 +451,8 @@ impl<R> sam::alignment::io::Read<R> for Reader<R>
 where
     R: Read,
 {
+    type Record = Record;
+
     fn read_alignment_header(&mut self) -> io::Result<sam::Header> {
         self.read_header()
     }
@@ -458,12 +460,8 @@ where
     fn alignment_records<'a>(
         &'a mut self,
         _header: &'a sam::Header,
-    ) -> Box<dyn Iterator<Item = io::Result<Box<dyn sam::alignment::Record>>> + 'a> {
-        Box::new(
-            self.records().map(|result| {
-                result.map(|record| Box::new(record) as Box<dyn sam::alignment::Record>)
-            }),
-        )
+    ) -> impl Iterator<Item = io::Result<Self::Record>> + 'a {
+        self.records()
     }
 }
 
