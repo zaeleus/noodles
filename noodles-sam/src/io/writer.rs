@@ -151,11 +151,10 @@ where
         self.write_header(header)
     }
 
-    fn write_alignment_record(
-        &mut self,
-        header: &Header,
-        record: &dyn crate::alignment::Record,
-    ) -> io::Result<()> {
+    fn write_alignment_record<R>(&mut self, header: &Header, record: &R) -> io::Result<()>
+    where
+        R: crate::alignment::Record,
+    {
         write_record(&mut self.inner, header, record)
     }
 
