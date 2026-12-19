@@ -2,7 +2,6 @@
 
 pub mod cigar;
 pub mod data;
-mod data_ref;
 mod flags;
 pub mod mapping_quality;
 #[doc(hidden)]
@@ -16,7 +15,7 @@ use bstr::BStr;
 use noodles_core::Position;
 
 pub use self::{
-    cigar::Cigar, data::Data, data_ref::DataRef, flags::Flags, mapping_quality::MappingQuality,
+    cigar::Cigar, data::Data, flags::Flags, mapping_quality::MappingQuality,
     quality_scores::QualityScores, sequence::Sequence,
 };
 use crate::{
@@ -145,11 +144,6 @@ pub trait Record {
             Some(Err(e)) => Some(Err(e)),
             None => Some(Ok(start)),
         }
-    }
-
-    #[doc(hidden)]
-    fn data_ref(&self) -> DataRef<'_> {
-        DataRef::Data(Box::new(self.data()))
     }
 }
 

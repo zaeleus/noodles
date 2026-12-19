@@ -5,14 +5,20 @@ mod typed_map_encoded;
 
 use std::io;
 
-use noodles_sam::alignment::record::{Data, DataRef, data::field::Tag};
+use noodles_sam::alignment::record::{
+    Data,
+    data::{Encoding, field::Tag},
+};
 
 use self::{field::write_field, typed_map_encoded::write_typed_map_encoded_data};
 
-pub(super) fn write_data(dst: &mut Vec<u8>, data: DataRef<'_>) -> io::Result<()> {
-    match data {
-        DataRef::TypedMapEncoded(src) => write_typed_map_encoded_data(dst, src),
-        DataRef::Data(d) => write_generic_data(dst, d),
+pub(super) fn write_data<'r, D>(dst: &mut Vec<u8>, data: D) -> io::Result<()>
+where
+    D: Data<'r>,
+{
+    match data.encoding() {
+        Some(Encoding::TypedMapEncoded(src)) => write_typed_map_encoded_data(dst, src),
+        None => write_generic_data(dst, data),
     }
 }
 
@@ -43,8 +49,7 @@ mod tests {
     fn test_write_data() -> io::Result<()> {
         fn t(buf: &mut Vec<u8>, data: &DataBuf, expected: &[u8]) -> io::Result<()> {
             buf.clear();
-            let d = DataRef::Data(Box::new(data));
-            write_data(buf, d)?;
+            write_data(buf, data)?;
             assert_eq!(buf, expected);
             Ok(())
         }

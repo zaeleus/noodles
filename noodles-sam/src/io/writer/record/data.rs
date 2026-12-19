@@ -4,17 +4,21 @@ mod typed_map_encoded;
 use std::io::{self, Write};
 
 use self::{field::write_field, typed_map_encoded::write_typed_map_encoded_data};
-use crate::alignment::record::{Data, DataRef, data::field::Tag};
+use crate::alignment::record::{
+    Data,
+    data::{Encoding, field::Tag},
+};
 
 const SEPARATOR: u8 = b'\t';
 
-pub(super) fn write_data<W>(writer: &mut W, data: DataRef<'_>) -> io::Result<()>
+pub(super) fn write_data<'r, W, D>(writer: &mut W, data: D) -> io::Result<()>
 where
     W: Write,
+    D: Data<'r>,
 {
-    match data {
-        DataRef::TypedMapEncoded(src) => write_typed_map_encoded_data(writer, src)?,
-        DataRef::Data(data) => write_generic_data(writer, data)?,
+    match data.encoding() {
+        Some(Encoding::TypedMapEncoded(src)) => write_typed_map_encoded_data(writer, src)?,
+        None => write_generic_data(writer, data)?,
     }
 
     Ok(())
@@ -58,8 +62,7 @@ mod tests {
         .into_iter()
         .collect();
 
-        let d = DataRef::Data(Box::new(&data));
-        write_data(&mut buf, d)?;
+        write_data(&mut buf, &data)?;
 
         assert_eq!(buf, b"\tNH:i:1\tCO:Z:noodles");
 

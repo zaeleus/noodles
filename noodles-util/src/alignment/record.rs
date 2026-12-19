@@ -133,14 +133,6 @@ impl sam::alignment::Record for Record {
             Self::Cram(record) => Data::cram(record.data()),
         }
     }
-
-    fn data_ref(&self) -> sam::alignment::record::DataRef<'_> {
-        match self {
-            Record::Sam(record) => sam::alignment::Record::data_ref(record),
-            Record::Bam(record) => sam::alignment::Record::data_ref(record),
-            Record::Cram(record) => sam::alignment::Record::data_ref(record),
-        }
-    }
 }
 
 impl Default for Record {

@@ -7,6 +7,11 @@ use std::io;
 use self::field::{Tag, Value};
 use crate::alignment::record_buf::data::field::Value as ValueBuf;
 
+#[doc(hidden)]
+pub enum Encoding<'a> {
+    TypedMapEncoded(&'a [u8]),
+}
+
 /// Alignment record data.
 pub trait Data<'r> {
     /// Returns whether there are any fields.
@@ -17,6 +22,11 @@ pub trait Data<'r> {
 
     /// Returns an iterator over fields.
     fn iter(&self) -> Box<dyn Iterator<Item = io::Result<(Tag, Value<'r>)>> + 'r>;
+
+    #[doc(hidden)]
+    fn encoding(&self) -> Option<Encoding<'_>> {
+        None
+    }
 
     #[doc(hidden)]
     fn try_clone_into_vec(&self, dst: &mut Vec<(Tag, ValueBuf)>) -> io::Result<()> {

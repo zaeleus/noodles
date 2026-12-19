@@ -316,11 +316,6 @@ impl sam::alignment::Record for RecordRef<'_> {
     fn data(&self) -> Self::Data<'_> {
         self.data()
     }
-
-    fn data_ref(&self) -> sam::alignment::record::DataRef<'_> {
-        let src = self.data().as_bytes();
-        sam::alignment::record::DataRef::TypedMapEncoded(src)
-    }
 }
 
 fn get_reference_sequence_id(src: [u8; 4]) -> Option<i32> {

@@ -93,6 +93,12 @@ impl<'r> sam::alignment::record::Data<'r> for Data<'r> {
     fn iter(&self) -> Box<dyn Iterator<Item = io::Result<(Tag, Value<'r>)>> + 'r> {
         Box::new(self.iter())
     }
+
+    fn encoding(&self) -> Option<sam::alignment::record::data::Encoding<'_>> {
+        Some(sam::alignment::record::data::Encoding::TypedMapEncoded(
+            self.0,
+        ))
+    }
 }
 
 impl AsRef<[u8]> for Data<'_> {

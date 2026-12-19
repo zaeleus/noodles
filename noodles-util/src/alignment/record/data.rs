@@ -53,4 +53,23 @@ impl<'r> sam::alignment::record::Data<'r> for Data<'r> {
             Inner::Cram(data) => sam::alignment::record::Data::iter(data),
         }
     }
+
+    fn encoding(&self) -> Option<sam::alignment::record::data::Encoding<'_>> {
+        match &self.0 {
+            Inner::Sam(data) => sam::alignment::record::Data::encoding(data),
+            Inner::Bam(data) => sam::alignment::record::Data::encoding(data),
+            Inner::Cram(data) => sam::alignment::record::Data::encoding(data),
+        }
+    }
+
+    fn try_clone_into_vec(
+        &self,
+        dst: &mut Vec<(Tag, sam::alignment::record_buf::data::field::Value)>,
+    ) -> io::Result<()> {
+        match &self.0 {
+            Inner::Sam(data) => sam::alignment::record::Data::try_clone_into_vec(data, dst),
+            Inner::Bam(data) => sam::alignment::record::Data::try_clone_into_vec(data, dst),
+            Inner::Cram(data) => sam::alignment::record::Data::try_clone_into_vec(data, dst),
+        }
+    }
 }
