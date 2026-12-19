@@ -54,8 +54,8 @@ impl sam::alignment::record::Cigar for Cigar<'_> {
         self.len()
     }
 
-    fn iter(&self) -> Box<dyn Iterator<Item = io::Result<Op>> + '_> {
-        Box::new(self.iter())
+    fn iter(&self) -> impl Iterator<Item = io::Result<Op>> + '_ {
+        self.iter()
     }
 
     fn encoding(&self) -> Option<sam::alignment::record::cigar::Encoding<'_>> {

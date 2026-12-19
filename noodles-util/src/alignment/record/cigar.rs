@@ -43,11 +43,42 @@ impl sam::alignment::record::Cigar for Cigar<'_> {
         }
     }
 
-    fn iter(&self) -> Box<dyn Iterator<Item = io::Result<Op>> + '_> {
+    fn iter(&self) -> impl Iterator<Item = io::Result<Op>> + '_ {
+        enum Iter<S, B, C> {
+            Sam(S),
+            Bam(B),
+            Cram(C),
+        }
+
+        impl<S, B, C> Iterator for Iter<S, B, C>
+        where
+            S: Iterator<Item = io::Result<Op>>,
+            B: Iterator<Item = io::Result<Op>>,
+            C: Iterator<Item = io::Result<Op>>,
+        {
+            type Item = io::Result<Op>;
+
+            fn next(&mut self) -> Option<Self::Item> {
+                match self {
+                    Iter::Sam(iter) => iter.next(),
+                    Iter::Bam(iter) => iter.next(),
+                    Iter::Cram(iter) => iter.next(),
+                }
+            }
+
+            fn size_hint(&self) -> (usize, Option<usize>) {
+                match self {
+                    Iter::Sam(iter) => iter.size_hint(),
+                    Iter::Bam(iter) => iter.size_hint(),
+                    Iter::Cram(iter) => iter.size_hint(),
+                }
+            }
+        }
+
         match &self.0 {
-            Inner::Sam(cigar) => sam::alignment::record::Cigar::iter(cigar),
-            Inner::Bam(cigar) => sam::alignment::record::Cigar::iter(cigar),
-            Inner::Cram(cigar) => sam::alignment::record::Cigar::iter(cigar),
+            Inner::Sam(cigar) => Iter::Sam(sam::alignment::record::Cigar::iter(cigar)),
+            Inner::Bam(cigar) => Iter::Bam(sam::alignment::record::Cigar::iter(cigar)),
+            Inner::Cram(cigar) => Iter::Cram(sam::alignment::record::Cigar::iter(cigar)),
         }
     }
 

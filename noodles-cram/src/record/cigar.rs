@@ -92,18 +92,16 @@ impl sam::alignment::record::Cigar for Cigar<'_, '_> {
         }
     }
 
-    fn iter(&self) -> Box<dyn Iterator<Item = io::Result<sam::alignment::record::cigar::Op>> + '_> {
-        use std::iter;
-
+    fn iter(&self) -> impl Iterator<Item = io::Result<Op>> + '_ {
         use sam::alignment::record::cigar::iter::TrySimplify;
 
-        if self.is_unmapped {
-            Box::new(iter::empty())
+        let (features, read_length) = if self.is_unmapped {
+            (&[][..], 0)
         } else {
-            Box::new(TrySimplify::new(
-                Iter::new(self.features, self.read_length).map(Ok),
-            ))
-        }
+            (self.features, self.read_length)
+        };
+
+        TrySimplify::new(Iter::new(features, read_length).map(Ok))
     }
 
     fn try_clone_into_vec(&self, dst: &mut Vec<Op>) -> io::Result<()> {

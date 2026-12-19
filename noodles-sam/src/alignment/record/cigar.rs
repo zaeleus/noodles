@@ -24,7 +24,7 @@ pub trait Cigar {
     fn len(&self) -> usize;
 
     /// Returns an iterator over operations.
-    fn iter(&self) -> Box<dyn Iterator<Item = io::Result<Op>> + '_>;
+    fn iter(&self) -> impl Iterator<Item = io::Result<Op>> + '_;
 
     /// Calculates the alignment span over the reference sequence.
     fn alignment_span(&self) -> io::Result<usize> {
@@ -125,87 +125,37 @@ pub(crate) fn decode_op(n: u32) -> io::Result<Op> {
     Ok(Op::new(kind, len))
 }
 
-impl<'a> IntoIterator for &'a dyn Cigar {
-    type Item = io::Result<Op>;
-    type IntoIter = Box<dyn Iterator<Item = Self::Item> + 'a>;
-
-    fn into_iter(self) -> Self::IntoIter {
-        self.iter()
-    }
-}
-
-impl Cigar for Box<dyn Cigar + '_> {
-    fn is_empty(&self) -> bool {
-        (**self).is_empty()
-    }
-
-    fn len(&self) -> usize {
-        (**self).len()
-    }
-
-    fn iter(&self) -> Box<dyn Iterator<Item = io::Result<Op>> + '_> {
-        (**self).iter()
-    }
-
-    fn try_clone_into_vec(&self, dst: &mut Vec<Op>) -> io::Result<()> {
-        (**self).try_clone_into_vec(dst)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    struct T(Vec<Op>);
-
-    impl Cigar for T {
-        fn is_empty(&self) -> bool {
-            self.0.is_empty()
-        }
-
-        fn len(&self) -> usize {
-            self.0.len()
-        }
-
-        fn iter(&self) -> Box<dyn Iterator<Item = io::Result<Op>> + '_> {
-            Box::new(self.0.iter().copied().map(Ok))
-        }
-    }
-
-    #[test]
-    fn test_into_iter() -> io::Result<()> {
-        let cigar: &dyn Cigar = &T(vec![Op::new(Kind::Match, 4)]);
-
-        assert_eq!(
-            cigar.into_iter().collect::<io::Result<Vec<_>>>()?,
-            [Op::new(Kind::Match, 4)]
-        );
-
-        Ok(())
-    }
+    use crate::alignment::record_buf::Cigar as CigarBuf;
 
     #[test]
     fn test_alignment_span() -> io::Result<()> {
-        let cigar: &dyn Cigar = &T(vec![
+        let cigar: CigarBuf = [
             Op::new(Kind::Match, 36),
             Op::new(Kind::Deletion, 4),
             Op::new(Kind::SoftClip, 8),
-        ]);
+        ]
+        .into_iter()
+        .collect();
 
-        assert_eq!(cigar.alignment_span()?, 40);
+        assert_eq!(Cigar::alignment_span(&cigar)?, 40);
 
         Ok(())
     }
 
     #[test]
     fn test_read_length() -> io::Result<()> {
-        let cigar: &dyn Cigar = &T(vec![
+        let cigar: CigarBuf = [
             Op::new(Kind::Match, 36),
             Op::new(Kind::Deletion, 4),
             Op::new(Kind::SoftClip, 8),
-        ]);
+        ]
+        .into_iter()
+        .collect();
 
-        assert_eq!(cigar.read_length()?, 44);
+        assert_eq!(Cigar::read_length(&cigar)?, 44);
 
         Ok(())
     }

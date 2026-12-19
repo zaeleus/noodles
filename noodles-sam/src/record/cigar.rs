@@ -94,12 +94,12 @@ impl crate::alignment::record::Cigar for Cigar<'_> {
             .count()
     }
 
-    fn iter(&self) -> Box<dyn Iterator<Item = io::Result<Op>> + '_> {
-        Box::new(self.iter().map(|result| {
+    fn iter(&self) -> impl Iterator<Item = io::Result<Op>> + '_ {
+        self.iter().map(|result| {
             result
                 .map(|op| Op::new(op.kind(), op.len()))
                 .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
-        }))
+        })
     }
 }
 
