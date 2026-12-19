@@ -8,8 +8,9 @@ use noodles_sam::{self as sam, alignment::record::data::field::Tag};
 
 use self::{field::Value, iter::Iter};
 
+/// CRAM record data.
 pub struct Data<'r, 'c: 'r> {
-    header: &'c sam::Header,
+    header: Option<&'c sam::Header>,
     fields: &'r [(Tag, Value<'c>)],
     read_group_id: Option<usize>,
 }
@@ -21,9 +22,17 @@ impl<'r, 'c: 'r> Data<'r, 'c> {
         read_group_id: Option<usize>,
     ) -> Self {
         Self {
-            header,
+            header: Some(header),
             fields,
             read_group_id,
+        }
+    }
+
+    pub(super) fn empty() -> Self {
+        Self {
+            header: None,
+            fields: &[],
+            read_group_id: None,
         }
     }
 
@@ -40,8 +49,10 @@ impl<'r, 'c: 'r> Data<'r, 'c> {
             dst.push((*tag, value.into()));
         }
 
-        if let Some(id) = self.read_group_id {
-            let name = get_read_group_name(self.header, id)?;
+        if let Some(header) = self.header
+            && let Some(id) = self.read_group_id
+        {
+            let name = get_read_group_name(header, id)?;
             let value = sam::alignment::record_buf::data::field::Value::String(name.into());
 
             if let Some((_, v)) = dst.iter_mut().find(|(t, _)| *t == Tag::READ_GROUP) {
@@ -62,8 +73,10 @@ impl<'r, 'c: 'r> sam::alignment::record::Data<'r> for Data<'r, 'c> {
 
     fn get(&self, tag: &Tag) -> Option<io::Result<sam::alignment::record::data::field::Value<'r>>> {
         if *tag == Tag::READ_GROUP {
+            let header = self.header?;
+
             return self.read_group_id.map(|id| {
-                get_read_group_name(self.header, id)
+                get_read_group_name(header, id)
                     .map(sam::alignment::record::data::field::Value::String)
             });
         }

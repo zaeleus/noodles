@@ -8,7 +8,7 @@ mod mate_flags;
 mod quality_scores;
 mod sequence;
 
-use std::{io, iter, marker::PhantomData};
+use std::io;
 
 use bstr::{BStr, ByteSlice};
 use noodles_core::Position;
@@ -17,8 +17,8 @@ use noodles_sam::{
     alignment::record::{MappingQuality, data::field::Tag},
 };
 
-use self::data::{Data, field::Value};
-pub use self::{cigar::Cigar, quality_scores::QualityScores, sequence::Sequence};
+use self::data::field::Value;
+pub use self::{cigar::Cigar, data::Data, quality_scores::QualityScores, sequence::Sequence};
 pub(crate) use self::{feature::Feature, flags::Flags, mate_flags::MateFlags};
 use crate::container::compression_header::preservation_map::SubstitutionMatrix;
 
@@ -202,11 +202,13 @@ impl<'c> sam::alignment::Record for Record<'c> {
     }
 
     fn data(&self) -> Box<dyn sam::alignment::record::Data<'_> + '_> {
-        if let Some(header) = self.header {
-            Box::new(Data::new(header, self.data, self.read_group_id))
+        let data = if let Some(header) = self.header {
+            Data::new(header, self.data, self.read_group_id)
         } else {
-            Box::new(EmptyData::new())
-        }
+            Data::empty()
+        };
+
+        Box::new(data)
     }
 
     fn alignment_span(&self) -> Option<io::Result<usize>> {
@@ -215,43 +217,6 @@ impl<'c> sam::alignment::Record for Record<'c> {
 
     fn alignment_end(&self) -> Option<io::Result<Position>> {
         self.alignment_end().map(Ok)
-    }
-}
-
-struct EmptyData<'c>(PhantomData<&'c ()>);
-
-impl EmptyData<'_> {
-    fn new() -> Self {
-        Self(PhantomData)
-    }
-}
-
-impl<'c> sam::alignment::record::Data<'c> for EmptyData<'c> {
-    fn is_empty(&self) -> bool {
-        true
-    }
-
-    fn get(
-        &self,
-        _tag: &Tag,
-    ) -> Option<io::Result<sam::alignment::record::data::field::Value<'c>>> {
-        None
-    }
-
-    fn iter(
-        &self,
-    ) -> Box<
-        dyn Iterator<Item = io::Result<(Tag, sam::alignment::record::data::field::Value<'c>)>> + 'c,
-    > {
-        Box::new(iter::empty())
-    }
-
-    fn try_clone_into_vec(
-        &self,
-        dst: &mut Vec<(Tag, sam::alignment::record_buf::data::field::Value)>,
-    ) -> io::Result<()> {
-        dst.clear();
-        Ok(())
     }
 }
 

@@ -11,14 +11,14 @@ enum State<'r, 'c: 'r> {
 }
 
 pub(super) struct Iter<'r, 'c: 'r> {
-    header: &'c sam::Header,
+    header: Option<&'c sam::Header>,
     state: State<'r, 'c>,
     read_group_id: Option<usize>,
 }
 
 impl<'r, 'c: 'r> Iter<'r, 'c> {
     pub(super) fn new(
-        header: &'c sam::Header,
+        header: Option<&'c sam::Header>,
         fields: &'r [(Tag, Value<'c>)],
         read_group_id: Option<usize>,
     ) -> Self {
@@ -43,8 +43,10 @@ impl<'r: 'c, 'c: 'r> Iterator for Iter<'r, 'c> {
                 State::ReadGroup => {
                     self.state = State::Done;
 
-                    if let Some(id) = self.read_group_id {
-                        return Some(get_read_group_name(self.header, id).map(|name| {
+                    if let Some(header) = self.header
+                        && let Some(id) = self.read_group_id
+                    {
+                        return Some(get_read_group_name(header, id).map(|name| {
                             (
                                 Tag::READ_GROUP,
                                 sam::alignment::record::data::field::Value::String(name),
@@ -89,7 +91,15 @@ mod tests {
     #[test]
     fn test_size_hint() {
         let header = sam::Header::default();
-        assert_eq!(Iter::new(&header, &[], None).size_hint(), (0, Some(0)));
-        assert_eq!(Iter::new(&header, &[], Some(0)).size_hint(), (1, Some(1)));
+
+        assert_eq!(
+            Iter::new(Some(&header), &[], None).size_hint(),
+            (0, Some(0))
+        );
+
+        assert_eq!(
+            Iter::new(Some(&header), &[], Some(0)).size_hint(),
+            (1, Some(1))
+        );
     }
 }
