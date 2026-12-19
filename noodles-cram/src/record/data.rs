@@ -97,10 +97,9 @@ impl<'r, 'c: 'r> sam::alignment::record::Data<'r> for Data<'r, 'c> {
 
     fn iter(
         &self,
-    ) -> Box<
-        dyn Iterator<Item = io::Result<(Tag, sam::alignment::record::data::field::Value<'r>)>> + 'r,
-    > {
-        Box::new(Iter::new(self.header, self.fields, self.read_group_id))
+    ) -> impl Iterator<Item = io::Result<(Tag, sam::alignment::record::data::field::Value<'r>)>>
+    + use<'r, 'c> {
+        Iter::new(self.header, self.fields, self.read_group_id)
     }
 
     fn try_clone_into_vec(

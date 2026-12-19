@@ -290,11 +290,9 @@ impl<'r> crate::alignment::record::Data<'r> for &'r Data {
 
     fn iter(
         &self,
-    ) -> Box<
-        dyn Iterator<Item = io::Result<(Tag, crate::alignment::record::data::field::Value<'r>)>>
-            + 'r,
-    > {
-        Box::new(Data::iter(self).map(|(tag, value)| Ok((tag, value.into()))))
+    ) -> impl Iterator<Item = io::Result<(Tag, crate::alignment::record::data::field::Value<'r>)>>
+    + use<'r> {
+        Data::iter(self).map(|(tag, value)| Ok((tag, value.into())))
     }
 
     fn try_clone_into_vec(&self, dst: &mut Vec<(Tag, Value)>) -> io::Result<()> {

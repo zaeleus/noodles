@@ -40,7 +40,7 @@ impl<'r> Data<'r> {
     }
 
     /// Returns an iterator over all tag-value pairs.
-    pub fn iter(&self) -> impl Iterator<Item = io::Result<(Tag, Value<'r>)>> + 'r {
+    pub fn iter(&self) -> impl Iterator<Item = io::Result<(Tag, Value<'r>)>> + use<'r> {
         let mut src = self.0;
 
         iter::from_fn(move || {
@@ -81,8 +81,8 @@ impl<'r> crate::alignment::record::Data<'r> for Data<'r> {
         self.get(tag)
     }
 
-    fn iter(&self) -> Box<dyn Iterator<Item = io::Result<(Tag, Value<'r>)>> + 'r> {
-        Box::new(self.iter())
+    fn iter(&self) -> impl Iterator<Item = io::Result<(Tag, Value<'r>)>> + use<'r> {
+        self.iter()
     }
 }
 

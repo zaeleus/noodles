@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+  * sam/alignment/record: Replace `Box<dyn Trait>` field return types with
+    generic associated types (GATs).
+
+    `Record` now defines associated `Cigar<'a>`, `Sequence<'a>`,
+    `QualityScores<'a>`, and `Data<'a>` types for `Record::cigar`,
+    `Record::sequence`, `Record::quality_scores`, and `Record::data`,
+    respectively. `Record` is no longer dyn-compatible.
+
 ## 0.96.0 - 2026-12-17
 
 ### Fixed

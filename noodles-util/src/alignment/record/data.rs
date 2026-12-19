@@ -46,11 +46,42 @@ impl<'r> sam::alignment::record::Data<'r> for Data<'r> {
         }
     }
 
-    fn iter(&self) -> Box<dyn Iterator<Item = io::Result<(Tag, Value<'r>)>> + 'r> {
+    fn iter(&self) -> impl Iterator<Item = io::Result<(Tag, Value<'r>)>> + use<'r> {
+        enum Iter<S, B, C> {
+            Sam(S),
+            Bam(B),
+            Cram(C),
+        }
+
+        impl<'r, S, B, C> Iterator for Iter<S, B, C>
+        where
+            S: Iterator<Item = io::Result<(Tag, Value<'r>)>>,
+            B: Iterator<Item = io::Result<(Tag, Value<'r>)>>,
+            C: Iterator<Item = io::Result<(Tag, Value<'r>)>>,
+        {
+            type Item = io::Result<(Tag, Value<'r>)>;
+
+            fn next(&mut self) -> Option<Self::Item> {
+                match self {
+                    Iter::Sam(iter) => iter.next(),
+                    Iter::Bam(iter) => iter.next(),
+                    Iter::Cram(iter) => iter.next(),
+                }
+            }
+
+            fn size_hint(&self) -> (usize, Option<usize>) {
+                match self {
+                    Iter::Sam(iter) => iter.size_hint(),
+                    Iter::Bam(iter) => iter.size_hint(),
+                    Iter::Cram(iter) => iter.size_hint(),
+                }
+            }
+        }
+
         match &self.0 {
-            Inner::Sam(data) => sam::alignment::record::Data::iter(data),
-            Inner::Bam(data) => sam::alignment::record::Data::iter(data),
-            Inner::Cram(data) => sam::alignment::record::Data::iter(data),
+            Inner::Sam(data) => Iter::Sam(sam::alignment::record::Data::iter(data)),
+            Inner::Bam(data) => Iter::Bam(sam::alignment::record::Data::iter(data)),
+            Inner::Cram(data) => Iter::Cram(sam::alignment::record::Data::iter(data)),
         }
     }
 
