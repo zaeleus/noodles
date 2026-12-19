@@ -258,6 +258,11 @@ impl sam::alignment::Record for RecordRef<'_> {
     where
         Self: 'a;
 
+    type Data<'a>
+        = Data<'a>
+    where
+        Self: 'a;
+
     fn name(&self) -> Option<&BStr> {
         self.name()
     }
@@ -308,8 +313,8 @@ impl sam::alignment::Record for RecordRef<'_> {
         self.quality_scores()
     }
 
-    fn data(&self) -> Box<dyn sam::alignment::record::Data<'_> + '_> {
-        Box::new(self.data())
+    fn data(&self) -> Self::Data<'_> {
+        self.data()
     }
 
     fn data_ref(&self) -> sam::alignment::record::DataRef<'_> {

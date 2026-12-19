@@ -512,6 +512,7 @@ impl Record for RecordBuf {
     type Cigar<'a> = &'a Cigar;
     type Sequence<'a> = &'a Sequence;
     type QualityScores<'a> = &'a QualityScores;
+    type Data<'a> = &'a Data;
 
     fn name(&self) -> Option<&BStr> {
         self.name()
@@ -560,8 +561,8 @@ impl Record for RecordBuf {
         self.quality_scores()
     }
 
-    fn data(&self) -> Box<dyn super::record::Data<'_> + '_> {
-        Box::new(self.data())
+    fn data(&self) -> Self::Data<'_> {
+        self.data()
     }
 }
 

@@ -78,7 +78,7 @@ impl Record {
             };
 
         let data = record.data();
-        let read_group_name = get_filtered_data(data.as_ref(), &mut self.data)?;
+        let read_group_name = get_filtered_data(&data, &mut self.data)?;
 
         self.read_group_id = read_group_name
             .map(|name| get_read_group_id(header, name))
@@ -344,10 +344,13 @@ where
     Ok(alignment_span_delta)
 }
 
-fn get_filtered_data<'r>(
-    data: &dyn sam::alignment::record::Data<'r>,
+fn get_filtered_data<'r, D>(
+    data: &D,
     data_buf: &mut Vec<(Tag, ValueBuf)>,
-) -> io::Result<Option<&'r BStr>> {
+) -> io::Result<Option<&'r BStr>>
+where
+    D: sam::alignment::record::Data<'r>,
+{
     data_buf.clear();
 
     let mut read_group_name = None;

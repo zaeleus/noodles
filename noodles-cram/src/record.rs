@@ -120,6 +120,11 @@ impl<'c> sam::alignment::Record for Record<'c> {
     where
         Self: 'a;
 
+    type Data<'a>
+        = Data<'a, 'c>
+    where
+        Self: 'a;
+
     fn name(&self) -> Option<&BStr> {
         self.name.map(|buf| buf.as_bstr())
     }
@@ -201,14 +206,12 @@ impl<'c> sam::alignment::Record for Record<'c> {
         }
     }
 
-    fn data(&self) -> Box<dyn sam::alignment::record::Data<'_> + '_> {
-        let data = if let Some(header) = self.header {
+    fn data(&self) -> Self::Data<'_> {
+        if let Some(header) = self.header {
             Data::new(header, self.data, self.read_group_id)
         } else {
             Data::empty()
-        };
-
-        Box::new(data)
+        }
     }
 
     fn alignment_span(&self) -> Option<io::Result<usize>> {

@@ -7,7 +7,7 @@ use crate::{
     Header,
     alignment::{
         Record,
-        record::{Cigar, QualityScores, Sequence},
+        record::{Cigar, Data, QualityScores, Sequence},
     },
 };
 

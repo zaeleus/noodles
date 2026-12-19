@@ -272,6 +272,7 @@ impl sam::alignment::Record for Record {
     type Cigar<'a> = Cigar<'a>;
     type Sequence<'a> = Sequence<'a>;
     type QualityScores<'a> = QualityScores<'a>;
+    type Data<'a> = Data<'a>;
 
     fn name(&self) -> Option<&BStr> {
         self.name()
@@ -323,8 +324,8 @@ impl sam::alignment::Record for Record {
         self.quality_scores()
     }
 
-    fn data(&self) -> Box<dyn sam::alignment::record::Data<'_> + '_> {
-        Box::new(self.data())
+    fn data(&self) -> Self::Data<'_> {
+        self.data()
     }
 
     fn data_ref(&self) -> sam::alignment::record::DataRef<'_> {

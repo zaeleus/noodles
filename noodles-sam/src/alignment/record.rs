@@ -44,6 +44,11 @@ pub trait Record {
     where
         Self: 'a;
 
+    /// The data type.
+    type Data<'a>: Data<'a>
+    where
+        Self: 'a;
+
     /// Returns the name.
     fn name(&self) -> Option<&BStr>;
 
@@ -86,7 +91,7 @@ pub trait Record {
     fn quality_scores(&self) -> Self::QualityScores<'_>;
 
     /// Returns the data.
-    fn data(&self) -> Box<dyn Data<'_> + '_>;
+    fn data(&self) -> Self::Data<'_>;
 
     /// Returns the associated reference sequence.
     fn reference_sequence<'h>(
@@ -144,7 +149,7 @@ pub trait Record {
 
     #[doc(hidden)]
     fn data_ref(&self) -> DataRef<'_> {
-        DataRef::Data(self.data())
+        DataRef::Data(Box::new(self.data()))
     }
 }
 
