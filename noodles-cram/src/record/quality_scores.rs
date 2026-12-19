@@ -58,6 +58,13 @@ impl sam::alignment::record::QualityScores for QualityScores<'_, '_> {
         }
     }
 
+    fn encoding(&self) -> Option<sam::alignment::record::quality_scores::Encoding<'_>> {
+        match self.0 {
+            Inner::Scores(src) => Some(sam::alignment::record::quality_scores::Encoding::Raw(src)),
+            Inner::Features { .. } => None,
+        }
+    }
+
     fn try_clone_into_vec(&self, dst: &mut Vec<u8>) -> io::Result<()> {
         match self.0 {
             Inner::Scores(src) => {

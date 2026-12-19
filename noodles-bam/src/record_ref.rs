@@ -312,11 +312,6 @@ impl sam::alignment::Record for RecordRef<'_> {
         self.quality_scores()
     }
 
-    fn quality_scores_ref(&self) -> sam::alignment::record::QualityScoresRef<'_> {
-        let src = self.quality_scores().as_bytes();
-        sam::alignment::record::QualityScoresRef::Raw(src)
-    }
-
     fn data(&self) -> Box<dyn sam::alignment::record::Data<'_> + '_> {
         Box::new(self.data())
     }

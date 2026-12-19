@@ -203,18 +203,6 @@ impl<'c> sam::alignment::Record for Record<'c> {
         }
     }
 
-    fn quality_scores_ref(&self) -> sam::alignment::record::QualityScoresRef<'_> {
-        if self.bam_flags.is_unmapped() || self.cram_flags.quality_scores_are_stored_as_array() {
-            sam::alignment::record::QualityScoresRef::Raw(self.quality_scores)
-        } else if has_quality_scores(self.features) {
-            sam::alignment::record::QualityScoresRef::QualityScores(Box::new(
-                QualityScores::features(self.features, self.read_length),
-            ))
-        } else {
-            sam::alignment::record::QualityScoresRef::Raw(&[])
-        }
-    }
-
     fn data(&self) -> Box<dyn sam::alignment::record::Data<'_> + '_> {
         if let Some(header) = self.header {
             Box::new(Data::new(header, self.data, self.read_group_id))

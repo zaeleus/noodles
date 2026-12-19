@@ -6,8 +6,8 @@ pub mod data;
 mod data_ref;
 mod flags;
 pub mod mapping_quality;
-mod quality_scores;
-mod quality_scores_ref;
+#[doc(hidden)]
+pub mod quality_scores;
 mod sequence;
 pub mod sequence_ref;
 
@@ -17,8 +17,9 @@ use bstr::BStr;
 use noodles_core::Position;
 
 pub use self::{
-    cigar::Cigar, data::Data, flags::Flags, mapping_quality::MappingQuality,
-    quality_scores::QualityScores, sequence::Sequence,
+    cigar::Cigar, cigar_ref::CigarRef, data::Data, data_ref::DataRef, flags::Flags,
+    mapping_quality::MappingQuality, quality_scores::QualityScores, sequence::Sequence,
+    sequence_ref::SequenceRef,
 };
 use crate::{
     Header,
@@ -26,11 +27,6 @@ use crate::{
         ReferenceSequences,
         record::value::{Map, map::ReferenceSequence},
     },
-};
-
-pub use self::{
-    cigar_ref::CigarRef, data_ref::DataRef, quality_scores_ref::QualityScoresRef,
-    sequence_ref::SequenceRef,
 };
 
 /// An alignment record.
@@ -146,11 +142,6 @@ pub trait Record {
     #[doc(hidden)]
     fn sequence_ref(&self) -> SequenceRef<'_> {
         SequenceRef::Sequence(self.sequence())
-    }
-
-    #[doc(hidden)]
-    fn quality_scores_ref(&self) -> QualityScoresRef<'_> {
-        QualityScoresRef::QualityScores(Box::new(self.quality_scores()))
     }
 
     #[doc(hidden)]

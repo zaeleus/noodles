@@ -153,7 +153,7 @@ where
     write_sequence(dst, read_length, sequence)?;
 
     // qual
-    write_quality_scores(dst, base_count, record.quality_scores_ref())?;
+    write_quality_scores(dst, base_count, record.quality_scores())?;
 
     write_data(dst, record.data_ref())?;
 

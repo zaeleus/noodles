@@ -6,7 +6,10 @@ use noodles_fasta as fasta;
 use noodles_sam::{
     self as sam,
     alignment::{
-        record::data::field::{Tag, Value},
+        record::{
+            QualityScores as _,
+            data::field::{Tag, Value},
+        },
         record_buf::{QualityScores, Sequence, data::field::Value as ValueBuf},
     },
 };
@@ -41,7 +44,7 @@ impl Record {
             src_sequence.clone_into_vec(self.sequence.as_mut());
         }
 
-        let src_quality_scores = record.quality_scores_ref();
+        let src_quality_scores = record.quality_scores();
 
         if src_quality_scores.is_empty() {
             self.quality_scores.as_mut().clear();

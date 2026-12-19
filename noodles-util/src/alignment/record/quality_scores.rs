@@ -56,4 +56,18 @@ impl sam::alignment::record::QualityScores for QualityScores<'_> {
             }
         }
     }
+
+    fn encoding(&self) -> Option<sam::alignment::record::quality_scores::Encoding<'_>> {
+        match &self.0 {
+            Inner::Sam(quality_scores) => {
+                sam::alignment::record::QualityScores::encoding(quality_scores)
+            }
+            Inner::Bam(quality_scores) => {
+                sam::alignment::record::QualityScores::encoding(quality_scores)
+            }
+            Inner::Cram(quality_scores) => {
+                sam::alignment::record::QualityScores::encoding(quality_scores)
+            }
+        }
+    }
 }

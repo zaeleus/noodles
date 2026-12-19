@@ -136,14 +136,6 @@ impl sam::alignment::Record for Record {
         }
     }
 
-    fn quality_scores_ref(&self) -> sam::alignment::record::QualityScoresRef<'_> {
-        match self {
-            Record::Sam(record) => sam::alignment::Record::quality_scores_ref(record),
-            Record::Bam(record) => sam::alignment::Record::quality_scores_ref(record),
-            Record::Cram(record) => sam::alignment::Record::quality_scores_ref(record),
-        }
-    }
-
     fn data(&self) -> Box<dyn sam::alignment::record::Data<'_> + '_> {
         match self {
             Self::Sam(record) => sam::alignment::Record::data(record),

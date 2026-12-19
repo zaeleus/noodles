@@ -1,7 +1,7 @@
 use std::io::{self, Write};
 
 use super::MISSING;
-use crate::alignment::record::{QualityScores, QualityScoresRef};
+use crate::alignment::record::{QualityScores, quality_scores::Encoding};
 
 const OFFSET: u8 = b'!';
 
@@ -11,21 +11,22 @@ const OFFSET: u8 = b'!';
 const MISSING_SCORE: u8 = MISSING - OFFSET;
 const ADJUSTED_MISSING_SCORE: u8 = MISSING_SCORE + 1;
 
-pub(super) fn write_quality_scores<W>(
+pub(super) fn write_quality_scores<W, S>(
     writer: &mut W,
     base_count: usize,
-    quality_scores: QualityScoresRef<'_>,
+    quality_scores: S,
 ) -> io::Result<()>
 where
     W: Write,
+    S: QualityScores,
 {
     if quality_scores.is_empty() {
         writer.write_all(&[MISSING])?;
     } else if quality_scores.len() == base_count {
-        match quality_scores {
-            QualityScoresRef::Raw(s) => write_raw_quality_scores(writer, s)?,
-            QualityScoresRef::Offset(s, offset) => write_offset_quality_scores(writer, s, offset)?,
-            QualityScoresRef::QualityScores(s) => write_generic_quality_scores(writer, s)?,
+        match quality_scores.encoding() {
+            Some(Encoding::Raw(s)) => write_raw_quality_scores(writer, s)?,
+            Some(Encoding::Offset(s, offset)) => write_offset_quality_scores(writer, s, offset)?,
+            None => write_generic_quality_scores(writer, quality_scores)?,
         }
     } else {
         return Err(io::Error::new(
@@ -181,8 +182,7 @@ mod tests {
             expected: &[u8],
         ) -> io::Result<()> {
             buf.clear();
-            let s = QualityScoresRef::QualityScores(Box::new(quality_scores));
-            write_quality_scores(buf, base_count, s)?;
+            write_quality_scores(buf, base_count, quality_scores)?;
             assert_eq!(buf, expected);
             Ok(())
         }
@@ -200,17 +200,43 @@ mod tests {
 
         buf.clear();
         let quality_scores = [45, 35, 43, 50].into_iter().collect();
-        let s = QualityScoresRef::QualityScores(Box::new(&quality_scores));
         assert!(matches!(
-            write_quality_scores(&mut buf, 3, s),
+            write_quality_scores(&mut buf, 3, &quality_scores),
             Err(e) if e.kind() == io::ErrorKind::InvalidInput
         ));
 
         buf.clear();
         let quality_scores = [255].into_iter().collect();
-        let s = QualityScoresRef::QualityScores(Box::new(&quality_scores));
         assert!(matches!(
-            write_quality_scores(&mut buf, 1, s),
+            write_quality_scores(&mut buf, 1, &quality_scores),
+            Err(e) if e.kind() == io::ErrorKind::InvalidInput
+        ));
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_write_raw_quality_scores() -> io::Result<()> {
+        fn t(buf: &mut Vec<u8>, src: &[u8], expected: &[u8]) -> io::Result<()> {
+            buf.clear();
+            write_raw_quality_scores(buf, src)?;
+            assert_eq!(buf, expected);
+            Ok(())
+        }
+
+        let mut buf = Vec::new();
+
+        t(&mut buf, &[45, 35, 43, 50], b"NDLS")?;
+        t(&mut buf, &[9], b"+")?;
+
+        let src = [45, 35, 43, 50].repeat(96);
+        let expected = b"NDLS".repeat(96);
+        t(&mut buf, &src, &expected)?;
+
+        buf.clear();
+        let quality_scores = [255];
+        assert!(matches!(
+            write_raw_quality_scores(&mut buf, &quality_scores),
             Err(e) if e.kind() == io::ErrorKind::InvalidInput
         ));
 
@@ -248,10 +274,11 @@ mod tests {
     }
 
     #[test]
-    fn test_write_raw_quality_scores() -> io::Result<()> {
+    fn test_write_generic_quality_scores() -> io::Result<()> {
         fn t(buf: &mut Vec<u8>, src: &[u8], expected: &[u8]) -> io::Result<()> {
             buf.clear();
-            write_raw_quality_scores(buf, src)?;
+            let quality_scores: QualityScoresBuf = src.iter().copied().collect();
+            write_generic_quality_scores(buf, &quality_scores)?;
             assert_eq!(buf, expected);
             Ok(())
         }
@@ -261,14 +288,10 @@ mod tests {
         t(&mut buf, &[45, 35, 43, 50], b"NDLS")?;
         t(&mut buf, &[9], b"+")?;
 
-        let src = [45, 35, 43, 50].repeat(96);
-        let expected = b"NDLS".repeat(96);
-        t(&mut buf, &src, &expected)?;
-
         buf.clear();
-        let quality_scores = [255];
+        let quality_scores: QualityScoresBuf = [255].into_iter().collect();
         assert!(matches!(
-            write_raw_quality_scores(&mut buf, &quality_scores),
+            write_generic_quality_scores(&mut buf, &quality_scores),
             Err(e) if e.kind() == io::ErrorKind::InvalidInput
         ));
 

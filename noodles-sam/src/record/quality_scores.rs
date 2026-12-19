@@ -65,6 +65,14 @@ impl crate::alignment::record::QualityScores for QualityScores<'_> {
                 .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "invalid score"))
         }))
     }
+
+    fn encoding(&self) -> Option<crate::alignment::record::quality_scores::Encoding<'_>> {
+        const OFFSET: u8 = b'!';
+
+        Some(crate::alignment::record::quality_scores::Encoding::Offset(
+            self.0, OFFSET,
+        ))
+    }
 }
 
 impl AsRef<[u8]> for QualityScores<'_> {

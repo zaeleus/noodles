@@ -85,7 +85,7 @@ where
     write_sequence(writer, read_length, sequence)?;
 
     writer.write_all(DELIMITER)?;
-    write_quality_scores(writer, base_count, record.quality_scores_ref())?;
+    write_quality_scores(writer, base_count, record.quality_scores())?;
 
     write_data(writer, record.data_ref())?;
 

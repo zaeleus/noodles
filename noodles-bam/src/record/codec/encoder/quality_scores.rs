@@ -1,6 +1,6 @@
 use std::{io, iter};
 
-use noodles_sam::alignment::record::{QualityScores, QualityScoresRef};
+use noodles_sam::alignment::record::{QualityScores, quality_scores::Encoding};
 
 use super::num::write_u8;
 
@@ -8,19 +8,22 @@ use super::num::write_u8;
 // [0, 93]..."
 const MAX_SCORE: u8 = 93;
 
-pub(super) fn write_quality_scores(
+pub(super) fn write_quality_scores<S>(
     dst: &mut Vec<u8>,
     base_count: usize,
-    quality_scores: QualityScoresRef<'_>,
-) -> io::Result<()> {
+    quality_scores: S,
+) -> io::Result<()>
+where
+    S: QualityScores,
+{
     // § 4.2.3 SEQ and QUAL encoding (2022-08-22)
     const MISSING: u8 = 255;
 
     if quality_scores.len() == base_count {
-        match quality_scores {
-            QualityScoresRef::Raw(s) => write_raw_quality_scores(dst, s)?,
-            QualityScoresRef::Offset(s, offset) => write_offset_quality_scores(dst, s, offset)?,
-            QualityScoresRef::QualityScores(s) => write_generic_quality_scores(dst, s)?,
+        match quality_scores.encoding() {
+            Some(Encoding::Raw(s)) => write_raw_quality_scores(dst, s)?,
+            Some(Encoding::Offset(s, offset)) => write_offset_quality_scores(dst, s, offset)?,
+            None => write_generic_quality_scores(dst, quality_scores)?,
         }
     } else if quality_scores.is_empty() {
         dst.extend(iter::repeat_n(MISSING, base_count));
@@ -97,8 +100,7 @@ mod tests {
             expected: &[u8],
         ) -> io::Result<()> {
             buf.clear();
-            let s = QualityScoresRef::QualityScores(Box::new(quality_scores));
-            write_quality_scores(buf, base_count, s)?;
+            write_quality_scores(buf, base_count, quality_scores)?;
             assert_eq!(buf, expected);
             Ok(())
         }
@@ -118,9 +120,8 @@ mod tests {
 
         buf.clear();
         let quality_scores = [45, 35, 43, 50].into_iter().collect();
-        let s = QualityScoresRef::QualityScores(Box::new(&quality_scores));
         assert!(matches!(
-            write_quality_scores(&mut buf, 3, s),
+            write_quality_scores(&mut buf, 3, &quality_scores),
             Err(e) if e.kind() == io::ErrorKind::InvalidInput
         ));
 
@@ -159,6 +160,25 @@ mod tests {
         let quality_scores = [255];
         assert!(matches!(
             write_offset_quality_scores(&mut dst, &quality_scores, offset),
+            Err(e) if e.kind() == io::ErrorKind::InvalidInput
+        ));
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_write_generic_quality_scores() -> io::Result<()> {
+        let mut dst = Vec::new();
+
+        dst.clear();
+        let quality_scores: QualityScoresBuf = [45, 35, 43, 50].into_iter().collect();
+        write_generic_quality_scores(&mut dst, &quality_scores)?;
+        assert_eq!(dst, [45, 35, 43, 50]);
+
+        dst.clear();
+        let quality_scores: QualityScoresBuf = [255].into_iter().collect();
+        assert!(matches!(
+            write_generic_quality_scores(&mut dst, &quality_scores),
             Err(e) if e.kind() == io::ErrorKind::InvalidInput
         ));
 

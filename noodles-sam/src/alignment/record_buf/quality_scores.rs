@@ -94,4 +94,10 @@ impl crate::alignment::record::QualityScores for &QualityScores {
     fn iter(&self) -> Box<dyn Iterator<Item = io::Result<u8>> + '_> {
         Box::new(self.0.iter().copied().map(Ok))
     }
+
+    fn encoding(&self) -> Option<crate::alignment::record::quality_scores::Encoding<'_>> {
+        Some(crate::alignment::record::quality_scores::Encoding::Raw(
+            &self.0,
+        ))
+    }
 }

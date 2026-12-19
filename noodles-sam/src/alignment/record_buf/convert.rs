@@ -3,7 +3,10 @@ use std::io;
 use bstr::ByteVec;
 
 use super::RecordBuf;
-use crate::{Header, alignment::Record};
+use crate::{
+    Header,
+    alignment::{Record, record::QualityScores},
+};
 
 impl RecordBuf {
     /// Converts an alignment record to a buffer.
@@ -86,7 +89,7 @@ impl RecordBuf {
             .clone_into_vec(self.sequence_mut().as_mut());
 
         record
-            .quality_scores_ref()
+            .quality_scores()
             .try_clone_into_vec(self.quality_scores_mut().as_mut())?;
 
         record
