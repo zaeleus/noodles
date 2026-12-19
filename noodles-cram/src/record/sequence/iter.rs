@@ -68,12 +68,12 @@ enum State<'r, 'c: 'r> {
     Next,
     Prepare(slice::Iter<'c, u8>, Position, &'r Feature<'c>),
     Base(u8),
-    Bases(slice::Iter<'c, u8>),
+    Bases(slice::Iter<'r, u8>),
     Finish(slice::Iter<'c, u8>),
     Done,
 }
 
-impl<'r: 'c, 'c: 'r> Iterator for Iter<'r, 'c> {
+impl<'r, 'c: 'r> Iterator for Iter<'r, 'c> {
     type Item = u8;
 
     fn next(&mut self) -> Option<Self::Item> {
@@ -204,9 +204,9 @@ impl<'r: 'c, 'c: 'r> Iterator for Iter<'r, 'c> {
     }
 }
 
-impl<'r: 'c, 'c: 'r> ExactSizeIterator for Iter<'r, 'c> {}
+impl<'r, 'c: 'r> ExactSizeIterator for Iter<'r, 'c> {}
 
-impl<'r: 'c, 'c: 'r> FusedIterator for Iter<'r, 'c> {}
+impl<'r, 'c: 'r> FusedIterator for Iter<'r, 'c> {}
 
 #[cfg(test)]
 mod tests {

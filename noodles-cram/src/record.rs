@@ -17,13 +17,12 @@ use noodles_sam::{
     alignment::record::{MappingQuality, data::field::Tag},
 };
 
-pub use self::quality_scores::QualityScores;
 use self::{
     cigar::Cigar,
     data::{Data, field::Value},
-    sequence::Sequence,
 };
 pub(crate) use self::{feature::Feature, flags::Flags, mate_flags::MateFlags};
+pub use self::{quality_scores::QualityScores, sequence::Sequence};
 use crate::container::compression_header::preservation_map::SubstitutionMatrix;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -161,8 +160,8 @@ impl<'c> sam::alignment::Record for Record<'c> {
     }
 
     fn sequence(&self) -> Box<dyn sam::alignment::record::Sequence + '_> {
-        if self.bam_flags.is_unmapped() || self.cram_flags.sequence_is_missing() {
-            Box::new(Bases(self.sequence))
+        let sequence = if self.bam_flags.is_unmapped() || self.cram_flags.sequence_is_missing() {
+            Sequence::bases(self.sequence)
         } else {
             let (reference_sequence, alignment_start) = match self.reference_sequence.as_ref() {
                 Some(ReferenceSequence { start, sequence }) => {
@@ -175,14 +174,16 @@ impl<'c> sam::alignment::Record for Record<'c> {
                 None => (None, Position::MIN),
             };
 
-            Box::new(Sequence::new(
+            Sequence::features(
                 reference_sequence,
                 self.substitution_matrix,
                 self.features,
                 alignment_start,
                 self.read_length,
-            ))
-        }
+            )
+        };
+
+        Box::new(sequence)
     }
 
     fn sequence_ref(&self) -> sam::alignment::record::SequenceRef<'_> {
@@ -217,31 +218,6 @@ impl<'c> sam::alignment::Record for Record<'c> {
 
     fn alignment_end(&self) -> Option<io::Result<Position>> {
         self.alignment_end().map(Ok)
-    }
-}
-
-struct Bases<'c>(&'c [u8]);
-
-impl sam::alignment::record::Sequence for Bases<'_> {
-    fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-
-    fn len(&self) -> usize {
-        self.0.len()
-    }
-
-    fn get(&self, i: usize) -> Option<u8> {
-        self.0.get(i).copied()
-    }
-
-    fn iter(&self) -> Box<dyn Iterator<Item = u8> + '_> {
-        Box::new(self.0.iter().copied())
-    }
-
-    fn clone_into_vec(&self, dst: &mut Vec<u8>) {
-        dst.clear();
-        dst.extend(self.0);
     }
 }
 
