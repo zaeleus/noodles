@@ -31,6 +31,11 @@ use crate::{
 
 /// An alignment record.
 pub trait Record {
+    /// The sequence type.
+    type Sequence<'a>: Sequence
+    where
+        Self: 'a;
+
     /// The quality score type.
     type QualityScores<'a>: QualityScores
     where
@@ -72,7 +77,7 @@ pub trait Record {
     fn template_length(&self) -> io::Result<i32>;
 
     /// Returns the sequence.
-    fn sequence(&self) -> Box<dyn Sequence + '_>;
+    fn sequence(&self) -> Self::Sequence<'_>;
 
     /// Returns the quality scores.
     fn quality_scores(&self) -> Self::QualityScores<'_>;
@@ -141,7 +146,7 @@ pub trait Record {
 
     #[doc(hidden)]
     fn sequence_ref(&self) -> SequenceRef<'_> {
-        SequenceRef::Sequence(self.sequence())
+        SequenceRef::Sequence(Box::new(self.sequence()))
     }
 
     #[doc(hidden)]

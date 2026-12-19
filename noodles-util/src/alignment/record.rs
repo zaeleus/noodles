@@ -1,6 +1,7 @@
 //! Alignment record.
 
 mod quality_scores;
+mod sequence;
 
 use std::io;
 
@@ -9,7 +10,7 @@ use noodles_bam as bam;
 use noodles_core::Position;
 use noodles_sam as sam;
 
-pub use self::quality_scores::QualityScores;
+pub use self::{quality_scores::QualityScores, sequence::Sequence};
 
 /// An alignment record.
 pub enum Record {
@@ -22,6 +23,7 @@ pub enum Record {
 }
 
 impl sam::alignment::Record for Record {
+    type Sequence<'a> = Sequence<'a>;
     type QualityScores<'a> = QualityScores<'a>;
 
     fn name(&self) -> Option<&BStr> {
@@ -112,11 +114,11 @@ impl sam::alignment::Record for Record {
         }
     }
 
-    fn sequence(&self) -> Box<dyn sam::alignment::record::Sequence + '_> {
+    fn sequence(&self) -> Self::Sequence<'_> {
         match self {
-            Self::Sam(record) => sam::alignment::Record::sequence(record),
-            Self::Bam(record) => sam::alignment::Record::sequence(record),
-            Self::Cram(record) => sam::alignment::Record::sequence(record),
+            Self::Sam(record) => Sequence::sam(record.sequence()),
+            Self::Bam(record) => Sequence::bam(record.sequence()),
+            Self::Cram(record) => Sequence::cram(record.sequence()),
         }
     }
 

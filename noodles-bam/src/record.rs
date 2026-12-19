@@ -269,6 +269,7 @@ impl fmt::Debug for Record {
 }
 
 impl sam::alignment::Record for Record {
+    type Sequence<'a> = Sequence<'a>;
     type QualityScores<'a> = QualityScores<'a>;
 
     fn name(&self) -> Option<&BStr> {
@@ -318,8 +319,8 @@ impl sam::alignment::Record for Record {
         Ok(self.template_length())
     }
 
-    fn sequence(&self) -> Box<dyn sam::alignment::record::Sequence + '_> {
-        Box::new(self.sequence())
+    fn sequence(&self) -> Self::Sequence<'_> {
+        self.sequence()
     }
 
     fn sequence_ref(&self) -> sam::alignment::record::SequenceRef<'_> {

@@ -509,6 +509,7 @@ impl RecordBuf {
 }
 
 impl Record for RecordBuf {
+    type Sequence<'a> = &'a Sequence;
     type QualityScores<'a> = &'a QualityScores;
 
     fn name(&self) -> Option<&BStr> {
@@ -550,8 +551,8 @@ impl Record for RecordBuf {
         Ok(self.template_length())
     }
 
-    fn sequence(&self) -> Box<dyn super::record::Sequence + '_> {
-        Box::new(self.sequence())
+    fn sequence(&self) -> Self::Sequence<'_> {
+        self.sequence()
     }
 
     fn sequence_ref(&self) -> super::record::SequenceRef<'_> {

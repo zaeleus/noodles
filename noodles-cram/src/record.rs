@@ -108,6 +108,11 @@ impl Default for Record<'_> {
 }
 
 impl<'c> sam::alignment::Record for Record<'c> {
+    type Sequence<'a>
+        = Sequence<'a, 'c>
+    where
+        Self: 'a;
+
     type QualityScores<'a>
         = QualityScores<'a, 'c>
     where
@@ -159,8 +164,8 @@ impl<'c> sam::alignment::Record for Record<'c> {
         Ok(self.template_length)
     }
 
-    fn sequence(&self) -> Box<dyn sam::alignment::record::Sequence + '_> {
-        let sequence = if self.bam_flags.is_unmapped() || self.cram_flags.sequence_is_missing() {
+    fn sequence(&self) -> Self::Sequence<'_> {
+        if self.bam_flags.is_unmapped() || self.cram_flags.sequence_is_missing() {
             Sequence::bases(self.sequence)
         } else {
             let (reference_sequence, alignment_start) = match self.reference_sequence.as_ref() {
@@ -181,16 +186,14 @@ impl<'c> sam::alignment::Record for Record<'c> {
                 alignment_start,
                 self.read_length,
             )
-        };
-
-        Box::new(sequence)
+        }
     }
 
     fn sequence_ref(&self) -> sam::alignment::record::SequenceRef<'_> {
         if self.bam_flags.is_unmapped() || self.cram_flags.sequence_is_missing() {
             sam::alignment::record::SequenceRef::Raw(self.sequence)
         } else {
-            sam::alignment::record::SequenceRef::Sequence(self.sequence())
+            sam::alignment::record::SequenceRef::Sequence(Box::new(self.sequence()))
         }
     }
 

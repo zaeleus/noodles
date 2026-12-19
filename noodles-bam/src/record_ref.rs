@@ -243,6 +243,11 @@ impl fmt::Debug for RecordRef<'_> {
 }
 
 impl sam::alignment::Record for RecordRef<'_> {
+    type Sequence<'a>
+        = Sequence<'a>
+    where
+        Self: 'a;
+
     type QualityScores<'a>
         = QualityScores<'a>
     where
@@ -295,8 +300,8 @@ impl sam::alignment::Record for RecordRef<'_> {
         Ok(self.template_length())
     }
 
-    fn sequence(&self) -> Box<dyn sam::alignment::record::Sequence + '_> {
-        Box::new(self.sequence())
+    fn sequence(&self) -> Self::Sequence<'_> {
+        self.sequence()
     }
 
     fn sequence_ref(&self) -> sam::alignment::record::SequenceRef<'_> {

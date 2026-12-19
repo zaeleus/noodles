@@ -265,6 +265,7 @@ impl TryFrom<&[u8]> for Record {
 }
 
 impl crate::alignment::Record for Record {
+    type Sequence<'a> = Sequence<'a>;
     type QualityScores<'a> = QualityScores<'a>;
 
     fn name(&self) -> Option<&BStr> {
@@ -309,8 +310,8 @@ impl crate::alignment::Record for Record {
         self.template_length()
     }
 
-    fn sequence(&self) -> Box<dyn crate::alignment::record::Sequence + '_> {
-        Box::new(self.sequence())
+    fn sequence(&self) -> Self::Sequence<'_> {
+        self.sequence()
     }
 
     fn sequence_ref(&self) -> crate::alignment::record::SequenceRef<'_> {
