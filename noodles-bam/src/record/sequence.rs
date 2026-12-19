@@ -87,6 +87,13 @@ impl sam::alignment::record::Sequence for Sequence<'_> {
     fn iter(&self) -> Box<dyn Iterator<Item = u8> + '_> {
         Box::new(self.iter())
     }
+
+    fn encoding(&self) -> Option<sam::alignment::record::sequence::Encoding<'_>> {
+        Some(sam::alignment::record::sequence::Encoding::FourBitPacked(
+            self.src,
+            self.base_count,
+        ))
+    }
 }
 
 impl AsRef<[u8]> for Sequence<'_> {

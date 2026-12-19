@@ -8,8 +8,8 @@ mod flags;
 pub mod mapping_quality;
 #[doc(hidden)]
 pub mod quality_scores;
-mod sequence;
-pub mod sequence_ref;
+#[doc(hidden)]
+pub mod sequence;
 
 use std::io;
 
@@ -19,7 +19,6 @@ use noodles_core::Position;
 pub use self::{
     cigar::Cigar, cigar_ref::CigarRef, data::Data, data_ref::DataRef, flags::Flags,
     mapping_quality::MappingQuality, quality_scores::QualityScores, sequence::Sequence,
-    sequence_ref::SequenceRef,
 };
 use crate::{
     Header,
@@ -142,11 +141,6 @@ pub trait Record {
     #[doc(hidden)]
     fn cigar_ref(&self) -> CigarRef<'_> {
         CigarRef::Cigar(self.cigar())
-    }
-
-    #[doc(hidden)]
-    fn sequence_ref(&self) -> SequenceRef<'_> {
-        SequenceRef::Sequence(Box::new(self.sequence()))
     }
 
     #[doc(hidden)]

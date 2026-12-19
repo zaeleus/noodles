@@ -56,4 +56,12 @@ impl sam::alignment::record::Sequence for Sequence<'_> {
             Inner::Cram(sequence) => sam::alignment::record::Sequence::iter(sequence),
         }
     }
+
+    fn encoding(&self) -> Option<sam::alignment::record::sequence::Encoding<'_>> {
+        match &self.0 {
+            Inner::Sam(sequence) => sam::alignment::record::Sequence::encoding(sequence),
+            Inner::Bam(sequence) => sam::alignment::record::Sequence::encoding(sequence),
+            Inner::Cram(sequence) => sam::alignment::record::Sequence::encoding(sequence),
+        }
+    }
 }

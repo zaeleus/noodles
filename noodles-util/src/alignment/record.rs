@@ -122,14 +122,6 @@ impl sam::alignment::Record for Record {
         }
     }
 
-    fn sequence_ref(&self) -> sam::alignment::record::SequenceRef<'_> {
-        match self {
-            Record::Sam(record) => sam::alignment::Record::sequence_ref(record),
-            Record::Bam(record) => sam::alignment::Record::sequence_ref(record),
-            Record::Cram(record) => sam::alignment::Record::sequence_ref(record),
-        }
-    }
-
     fn quality_scores(&self) -> Self::QualityScores<'_> {
         match self {
             Self::Sam(record) => QualityScores::sam(record.quality_scores()),

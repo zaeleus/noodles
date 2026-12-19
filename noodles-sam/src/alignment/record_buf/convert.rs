@@ -5,7 +5,10 @@ use bstr::ByteVec;
 use super::RecordBuf;
 use crate::{
     Header,
-    alignment::{Record, record::QualityScores},
+    alignment::{
+        Record,
+        record::{QualityScores, Sequence},
+    },
 };
 
 impl RecordBuf {
@@ -85,7 +88,7 @@ impl RecordBuf {
         *self.template_length_mut() = record.template_length()?;
 
         record
-            .sequence_ref()
+            .sequence()
             .clone_into_vec(self.sequence_mut().as_mut());
 
         record

@@ -1,6 +1,6 @@
 use std::io;
 
-use noodles_sam::alignment::record::{Sequence, SequenceRef};
+use noodles_sam::alignment::record::{Sequence, sequence::Encoding};
 
 use super::num::{write_u8, write_u32_le};
 
@@ -15,11 +15,14 @@ pub(super) fn write_length(dst: &mut Vec<u8>, base_count: usize) -> io::Result<(
     Ok(())
 }
 
-pub(super) fn write_sequence(
+pub(super) fn write_sequence<S>(
     dst: &mut Vec<u8>,
     read_length: usize,
-    sequence: SequenceRef<'_>,
-) -> io::Result<()> {
+    sequence: S,
+) -> io::Result<()>
+where
+    S: Sequence,
+{
     if sequence.is_empty() {
         return Ok(());
     }
@@ -33,10 +36,10 @@ pub(super) fn write_sequence(
         ));
     }
 
-    match sequence {
-        SequenceRef::FourBitPacked(s) => write_four_bit_packed_sequence(dst, s.as_ref()),
-        SequenceRef::Raw(s) => write_raw_sequence(dst, s),
-        SequenceRef::Sequence(s) => write_generic_sequence(dst, s)?,
+    match sequence.encoding() {
+        Some(Encoding::FourBitPacked(src, _)) => write_four_bit_packed_sequence(dst, src),
+        Some(Encoding::Raw(src)) => write_raw_sequence(dst, src),
+        None => write_generic_sequence(dst, sequence)?,
     }
 
     Ok(())
@@ -140,8 +143,7 @@ mod tests {
     fn test_write_sequence() -> Result<(), Box<dyn std::error::Error>> {
         fn t(buf: &mut Vec<u8>, sequence: &SequenceBuf, expected: &[u8]) -> io::Result<()> {
             buf.clear();
-            let s = SequenceRef::Sequence(Box::new(sequence));
-            write_sequence(buf, s.len(), s)?;
+            write_sequence(buf, sequence.len(), sequence)?;
             assert_eq!(buf, expected);
             Ok(())
         }
@@ -154,15 +156,13 @@ mod tests {
 
         buf.clear();
         let sequence = SequenceBuf::default();
-        let s = SequenceRef::Sequence(Box::new(&sequence));
-        write_sequence(&mut buf, 2, s)?;
+        write_sequence(&mut buf, 2, &sequence)?;
         assert!(buf.is_empty());
 
         buf.clear();
         let sequence = SequenceBuf::from(b"A");
-        let s = SequenceRef::Sequence(Box::new(&sequence));
         assert!(matches!(
-            write_sequence(&mut buf, 2, s),
+            write_sequence(&mut buf, 2, &sequence),
             Err(e) if e.kind() == io::ErrorKind::InvalidInput,
         ));
 
@@ -190,6 +190,23 @@ mod tests {
         let sequence = b"ACGT";
         write_raw_sequence(&mut dst, sequence);
         assert_eq!(dst, [0x12, 0x48]);
+    }
+
+    #[test]
+    fn test_write_generic_sequence() -> io::Result<()> {
+        let mut dst = Vec::new();
+
+        dst.clear();
+        let sequence = SequenceBuf::from(b"ACG");
+        write_generic_sequence(&mut dst, &sequence)?;
+        assert_eq!(dst, [0x12, 0x40]);
+
+        dst.clear();
+        let sequence = SequenceBuf::from(b"ACGT");
+        write_generic_sequence(&mut dst, &sequence)?;
+        assert_eq!(dst, [0x12, 0x48]);
+
+        Ok(())
     }
 
     #[test]

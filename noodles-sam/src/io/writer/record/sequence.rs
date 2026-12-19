@@ -1,15 +1,16 @@
 use std::io::{self, Write};
 
 use super::MISSING;
-use crate::alignment::record::{Sequence, SequenceRef, sequence_ref::FourBitPacked};
+use crate::alignment::record::{Sequence, sequence::Encoding};
 
-pub(super) fn write_sequence<W>(
+pub(super) fn write_sequence<W, S>(
     writer: &mut W,
     read_length: usize,
-    sequence: SequenceRef<'_>,
+    sequence: S,
 ) -> io::Result<()>
 where
     W: Write,
+    S: Sequence,
 {
     // § 1.4.10 "`SEQ`" (2022-08-22): "This field can be a '*' when the sequence is not stored."
     if sequence.is_empty() {
@@ -26,23 +27,26 @@ where
         ));
     }
 
-    match sequence {
-        SequenceRef::FourBitPacked(sequence) => write_four_bit_packed_sequence(writer, &sequence)?,
-        SequenceRef::Raw(sequence) => write_raw_sequence(writer, sequence)?,
-        SequenceRef::Sequence(sequence) => write_generic_sequence(writer, sequence)?,
+    match sequence.encoding() {
+        Some(Encoding::FourBitPacked(src, base_count)) => {
+            write_four_bit_packed_sequence(writer, src, base_count)?
+        }
+        Some(Encoding::Raw(src)) => write_raw_sequence(writer, src)?,
+        None => write_generic_sequence(writer, sequence)?,
     }
 
     Ok(())
 }
 
-fn write_four_bit_packed_sequence<W>(writer: &mut W, sequence: &FourBitPacked) -> io::Result<()>
+fn write_four_bit_packed_sequence<W>(
+    writer: &mut W,
+    src: &[u8],
+    base_count: usize,
+) -> io::Result<()>
 where
     W: Write,
 {
     const CHUNK_SIZE: usize = 128;
-
-    let src = sequence.as_ref();
-    let base_count = sequence.len();
 
     let pair_count = base_count / 2;
     let (pairs, rest) = src.split_at(src.len().min(pair_count));
@@ -131,35 +135,30 @@ mod tests {
 
         buf.clear();
         let sequence = SequenceBuf::default();
-        let s = SequenceRef::Sequence(Box::new(&sequence));
-        write_sequence(&mut buf, 0, s)?;
+        write_sequence(&mut buf, 0, &sequence)?;
         assert_eq!(buf, b"*");
 
         buf.clear();
         let sequence = SequenceBuf::from(b"ACGT");
-        let s = SequenceRef::Sequence(Box::new(&sequence));
-        write_sequence(&mut buf, 4, s)?;
+        write_sequence(&mut buf, 4, &sequence)?;
         assert_eq!(buf, b"ACGT");
 
         buf.clear();
         let sequence = SequenceBuf::from(b"ACGT");
-        let s = SequenceRef::Sequence(Box::new(&sequence));
-        write_sequence(&mut buf, 0, s)?;
+        write_sequence(&mut buf, 0, &sequence)?;
         assert_eq!(buf, b"ACGT");
 
         buf.clear();
         let sequence = SequenceBuf::from(b"ACGT");
-        let s = SequenceRef::Sequence(Box::new(&sequence));
         assert!(matches!(
-            write_sequence(&mut buf, 1, s),
+            write_sequence(&mut buf, 1, &sequence),
             Err(e) if e.kind() == io::ErrorKind::InvalidInput,
         ));
 
         buf.clear();
         let sequence = SequenceBuf::from(vec![b'!']);
-        let s = SequenceRef::Sequence(Box::new(&sequence));
         assert!(matches!(
-            write_sequence(&mut buf, 1, s),
+            write_sequence(&mut buf, 1, &sequence),
             Err(e) if e.kind() == io::ErrorKind::InvalidInput,
         ));
 
@@ -168,26 +167,22 @@ mod tests {
 
     #[test]
     fn test_write_four_bit_packed_sequence() -> io::Result<()> {
-        fn t(buf: &mut Vec<u8>, sequence: &FourBitPacked, expected: &[u8]) -> io::Result<()> {
+        fn t(buf: &mut Vec<u8>, src: &[u8], base_count: usize, expected: &[u8]) -> io::Result<()> {
             buf.clear();
-            write_four_bit_packed_sequence(buf, sequence)?;
+            write_four_bit_packed_sequence(buf, src, base_count)?;
             assert_eq!(buf, expected);
             Ok(())
         }
 
         let mut buf = Vec::new();
 
-        t(&mut buf, &FourBitPacked::new(&[0x12, 0x40], 3), b"ACG")?;
-        t(&mut buf, &FourBitPacked::new(&[0x12, 0x48], 4), b"ACGT")?;
-        t(
-            &mut buf,
-            &FourBitPacked::new(&[0x12, 0x48, 0x00], 4),
-            b"ACGT",
-        )?;
+        t(&mut buf, &[0x12, 0x40], 3, b"ACG")?;
+        t(&mut buf, &[0x12, 0x48], 4, b"ACGT")?;
+        t(&mut buf, &[0x12, 0x48, 0x00], 4, b"ACGT")?;
 
         let src = [0x12, 0x48].repeat(96);
         let expected = b"ACGT".repeat(96);
-        t(&mut buf, &FourBitPacked::new(&src, 384), &expected)?;
+        t(&mut buf, &src, 384, &expected)?;
 
         Ok(())
     }
@@ -203,6 +198,25 @@ mod tests {
         buf.clear();
         assert!(matches!(
             write_raw_sequence(&mut buf, &[0xf0, 0x9f, 0x8d, 0x9c]),
+            Err(e) if e.kind() == io::ErrorKind::InvalidInput
+        ));
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_write_generic_sequence() -> io::Result<()> {
+        let mut buf = Vec::new();
+
+        buf.clear();
+        let sequence = SequenceBuf::from(b"ACGT");
+        write_generic_sequence(&mut buf, &sequence)?;
+        assert_eq!(buf, b"ACGT");
+
+        buf.clear();
+        let sequence = SequenceBuf::from(&[0xf0, 0x9f, 0x8d, 0x9c]);
+        assert!(matches!(
+            write_generic_sequence(&mut buf, &sequence),
             Err(e) if e.kind() == io::ErrorKind::InvalidInput
         ));
 

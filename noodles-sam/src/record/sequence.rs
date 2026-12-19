@@ -45,6 +45,10 @@ impl crate::alignment::record::Sequence for Sequence<'_> {
     fn iter(&self) -> Box<dyn Iterator<Item = u8> + '_> {
         Box::new(self.as_ref().iter().copied())
     }
+
+    fn encoding(&self) -> Option<crate::alignment::record::sequence::Encoding<'_>> {
+        Some(crate::alignment::record::sequence::Encoding::Raw(self.0))
+    }
 }
 
 impl<'a> From<Sequence<'a>> for crate::alignment::record_buf::Sequence {

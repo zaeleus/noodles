@@ -26,7 +26,10 @@ use self::{
     sequence::write_sequence,
     template_length::write_template_length,
 };
-use crate::{Header, alignment::Record};
+use crate::{
+    Header,
+    alignment::{Record, record::Sequence},
+};
 
 const MISSING: u8 = b'*';
 
@@ -80,7 +83,7 @@ where
     write_template_length(writer, template_length)?;
 
     writer.write_all(DELIMITER)?;
-    let sequence = record.sequence_ref();
+    let sequence = record.sequence();
     let base_count = sequence.len();
     write_sequence(writer, read_length, sequence)?;
 

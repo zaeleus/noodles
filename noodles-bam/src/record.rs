@@ -323,15 +323,6 @@ impl sam::alignment::Record for Record {
         self.sequence()
     }
 
-    fn sequence_ref(&self) -> sam::alignment::record::SequenceRef<'_> {
-        use sam::alignment::record::sequence_ref::FourBitPacked;
-
-        let sequence = self.sequence();
-        let src = sequence.as_bytes();
-        let base_count = sequence.len();
-        sam::alignment::record::SequenceRef::FourBitPacked(FourBitPacked::new(src, base_count))
-    }
-
     fn quality_scores(&self) -> Self::QualityScores<'_> {
         self.quality_scores()
     }

@@ -86,6 +86,13 @@ impl sam::alignment::record::Sequence for Sequence<'_, '_> {
         }
     }
 
+    fn encoding(&self) -> Option<sam::alignment::record::sequence::Encoding<'_>> {
+        match self.0 {
+            Inner::Bases(src) => Some(sam::alignment::record::sequence::Encoding::Raw(src)),
+            Inner::Features { .. } => None,
+        }
+    }
+
     fn clone_into_vec(&self, dst: &mut Vec<u8>) {
         match self.0 {
             Inner::Bases(src) => {

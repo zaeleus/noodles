@@ -7,7 +7,7 @@ use noodles_sam::{
     self as sam,
     alignment::{
         record::{
-            QualityScores as _,
+            QualityScores as _, Sequence as _,
             data::field::{Tag, Value},
         },
         record_buf::{QualityScores, Sequence, data::field::Value as ValueBuf},
@@ -34,7 +34,7 @@ impl Record {
         let bam_flags = record.flags()?;
         let mut cram_flags = Flags::QUALITY_SCORES_ARE_STORED_AS_ARRAY;
 
-        let src_sequence = record.sequence_ref();
+        let src_sequence = record.sequence();
         let read_length = src_sequence.len();
 
         if src_sequence.is_empty() {

@@ -314,10 +314,6 @@ impl crate::alignment::Record for Record {
         self.sequence()
     }
 
-    fn sequence_ref(&self) -> crate::alignment::record::SequenceRef<'_> {
-        crate::alignment::record::SequenceRef::Raw(self.0.sequence())
-    }
-
     fn quality_scores(&self) -> Self::QualityScores<'_> {
         self.quality_scores()
     }

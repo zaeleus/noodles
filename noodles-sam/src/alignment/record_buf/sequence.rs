@@ -107,4 +107,8 @@ impl crate::alignment::record::Sequence for &Sequence {
     fn iter(&self) -> Box<dyn Iterator<Item = u8> + '_> {
         Box::new(self.0.iter().copied())
     }
+
+    fn encoding(&self) -> Option<crate::alignment::record::sequence::Encoding<'_>> {
+        Some(crate::alignment::record::sequence::Encoding::Raw(&self.0))
+    }
 }

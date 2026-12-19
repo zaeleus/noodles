@@ -555,10 +555,6 @@ impl Record for RecordBuf {
         self.sequence()
     }
 
-    fn sequence_ref(&self) -> super::record::SequenceRef<'_> {
-        super::record::SequenceRef::Raw(self.sequence.as_ref())
-    }
-
     fn quality_scores(&self) -> Self::QualityScores<'_> {
         self.quality_scores()
     }
