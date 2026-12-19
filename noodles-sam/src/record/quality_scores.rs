@@ -57,13 +57,13 @@ impl crate::alignment::record::QualityScores for QualityScores<'_> {
         self.len()
     }
 
-    fn iter(&self) -> Box<dyn Iterator<Item = io::Result<u8>> + '_> {
+    fn iter(&self) -> impl Iterator<Item = io::Result<u8>> + '_ {
         const OFFSET: u8 = b'!';
 
-        Box::new(self.as_ref().iter().map(|&b| {
+        self.as_ref().iter().map(|&b| {
             b.checked_sub(OFFSET)
                 .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "invalid score"))
-        }))
+        })
     }
 
     fn encoding(&self) -> Option<crate::alignment::record::quality_scores::Encoding<'_>> {

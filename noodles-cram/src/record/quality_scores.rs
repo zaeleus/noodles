@@ -48,13 +48,40 @@ impl sam::alignment::record::QualityScores for QualityScores<'_, '_> {
         }
     }
 
-    fn iter(&self) -> Box<dyn Iterator<Item = io::Result<u8>> + '_> {
+    fn iter(&self) -> impl Iterator<Item = io::Result<u8>> + '_ {
+        enum QualityScoresIter<S, F> {
+            Scores(S),
+            Features(F),
+        }
+
+        impl<S, F> Iterator for QualityScoresIter<S, F>
+        where
+            S: Iterator<Item = io::Result<u8>>,
+            F: Iterator<Item = io::Result<u8>>,
+        {
+            type Item = io::Result<u8>;
+
+            fn next(&mut self) -> Option<Self::Item> {
+                match self {
+                    Self::Scores(iter) => iter.next(),
+                    Self::Features(iter) => iter.next(),
+                }
+            }
+
+            fn size_hint(&self) -> (usize, Option<usize>) {
+                match self {
+                    Self::Scores(iter) => iter.size_hint(),
+                    Self::Features(iter) => iter.size_hint(),
+                }
+            }
+        }
+
         match self.0 {
-            Inner::Scores(src) => Box::new(src.iter().copied().map(Ok)),
+            Inner::Scores(src) => QualityScoresIter::Scores(src.iter().copied().map(Ok)),
             Inner::Features {
                 features,
                 read_length,
-            } => Box::new(Iter::new(features, read_length)),
+            } => QualityScoresIter::Features(Iter::new(features, read_length)),
         }
     }
 

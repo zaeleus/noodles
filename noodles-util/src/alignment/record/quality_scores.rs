@@ -43,16 +43,47 @@ impl sam::alignment::record::QualityScores for QualityScores<'_> {
         }
     }
 
-    fn iter(&self) -> Box<dyn Iterator<Item = io::Result<u8>> + '_> {
+    fn iter(&self) -> impl Iterator<Item = io::Result<u8>> + '_ {
+        enum Iter<S, B, C> {
+            Sam(S),
+            Bam(B),
+            Cram(C),
+        }
+
+        impl<S, B, C> Iterator for Iter<S, B, C>
+        where
+            S: Iterator<Item = io::Result<u8>>,
+            B: Iterator<Item = io::Result<u8>>,
+            C: Iterator<Item = io::Result<u8>>,
+        {
+            type Item = io::Result<u8>;
+
+            fn next(&mut self) -> Option<Self::Item> {
+                match self {
+                    Iter::Sam(iter) => iter.next(),
+                    Iter::Bam(iter) => iter.next(),
+                    Iter::Cram(iter) => iter.next(),
+                }
+            }
+
+            fn size_hint(&self) -> (usize, Option<usize>) {
+                match self {
+                    Iter::Sam(iter) => iter.size_hint(),
+                    Iter::Bam(iter) => iter.size_hint(),
+                    Iter::Cram(iter) => iter.size_hint(),
+                }
+            }
+        }
+
         match &self.0 {
             Inner::Sam(quality_scores) => {
-                sam::alignment::record::QualityScores::iter(quality_scores)
+                Iter::Sam(sam::alignment::record::QualityScores::iter(quality_scores))
             }
             Inner::Bam(quality_scores) => {
-                sam::alignment::record::QualityScores::iter(quality_scores)
+                Iter::Bam(sam::alignment::record::QualityScores::iter(quality_scores))
             }
             Inner::Cram(quality_scores) => {
-                sam::alignment::record::QualityScores::iter(quality_scores)
+                Iter::Cram(sam::alignment::record::QualityScores::iter(quality_scores))
             }
         }
     }

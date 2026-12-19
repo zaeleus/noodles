@@ -41,8 +41,8 @@ impl sam::alignment::record::QualityScores for QualityScores<'_> {
         self.len()
     }
 
-    fn iter(&self) -> Box<dyn Iterator<Item = io::Result<u8>> + '_> {
-        Box::new(self.as_ref().iter().copied().map(Ok))
+    fn iter(&self) -> impl Iterator<Item = io::Result<u8>> + '_ {
+        self.as_ref().iter().copied().map(Ok)
     }
 
     fn encoding(&self) -> Option<sam::alignment::record::quality_scores::Encoding<'_>> {
