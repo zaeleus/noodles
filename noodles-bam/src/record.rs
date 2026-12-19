@@ -269,6 +269,8 @@ impl fmt::Debug for Record {
 }
 
 impl sam::alignment::Record for Record {
+    type QualityScores<'a> = QualityScores<'a>;
+
     fn name(&self) -> Option<&BStr> {
         self.name()
     }
@@ -329,8 +331,8 @@ impl sam::alignment::Record for Record {
         sam::alignment::record::SequenceRef::FourBitPacked(FourBitPacked::new(src, base_count))
     }
 
-    fn quality_scores(&self) -> Box<dyn sam::alignment::record::QualityScores + '_> {
-        Box::new(self.quality_scores())
+    fn quality_scores(&self) -> Self::QualityScores<'_> {
+        self.quality_scores()
     }
 
     fn quality_scores_ref(&self) -> sam::alignment::record::QualityScoresRef<'_> {

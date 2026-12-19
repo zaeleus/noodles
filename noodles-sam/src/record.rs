@@ -265,6 +265,8 @@ impl TryFrom<&[u8]> for Record {
 }
 
 impl crate::alignment::Record for Record {
+    type QualityScores<'a> = QualityScores<'a>;
+
     fn name(&self) -> Option<&BStr> {
         self.name()
     }
@@ -315,8 +317,8 @@ impl crate::alignment::Record for Record {
         crate::alignment::record::SequenceRef::Raw(self.0.sequence())
     }
 
-    fn quality_scores(&self) -> Box<dyn crate::alignment::record::QualityScores + '_> {
-        Box::new(self.quality_scores())
+    fn quality_scores(&self) -> Self::QualityScores<'_> {
+        self.quality_scores()
     }
 
     fn quality_scores_ref(&self) -> crate::alignment::record::QualityScoresRef<'_> {

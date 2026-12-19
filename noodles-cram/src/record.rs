@@ -108,7 +108,12 @@ impl Default for Record<'_> {
     }
 }
 
-impl sam::alignment::Record for Record<'_> {
+impl<'c> sam::alignment::Record for Record<'c> {
+    type QualityScores<'a>
+        = QualityScores<'a, 'c>
+    where
+        Self: 'a;
+
     fn name(&self) -> Option<&BStr> {
         self.name.map(|buf| buf.as_bstr())
     }
@@ -188,18 +193,14 @@ impl sam::alignment::Record for Record<'_> {
         }
     }
 
-    fn quality_scores(&self) -> Box<dyn sam::alignment::record::QualityScores + '_> {
-        let quality_scores = if self.bam_flags.is_unmapped()
-            || self.cram_flags.quality_scores_are_stored_as_array()
-        {
+    fn quality_scores(&self) -> Self::QualityScores<'_> {
+        if self.bam_flags.is_unmapped() || self.cram_flags.quality_scores_are_stored_as_array() {
             QualityScores::scores(self.quality_scores)
         } else if has_quality_scores(self.features) {
             QualityScores::features(self.features, self.read_length)
         } else {
             QualityScores::scores(&[])
-        };
-
-        Box::new(quality_scores)
+        }
     }
 
     fn quality_scores_ref(&self) -> sam::alignment::record::QualityScoresRef<'_> {
@@ -305,7 +306,7 @@ fn has_quality_scores(features: &[Feature<'_>]) -> bool {
 mod tests {
     use std::borrow::Cow;
 
-    use noodles_sam::alignment::Record as _;
+    use noodles_sam::alignment::{Record as _, record::QualityScores as _};
 
     use super::*;
 

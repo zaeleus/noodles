@@ -509,6 +509,8 @@ impl RecordBuf {
 }
 
 impl Record for RecordBuf {
+    type QualityScores<'a> = &'a QualityScores;
+
     fn name(&self) -> Option<&BStr> {
         self.name()
     }
@@ -556,8 +558,8 @@ impl Record for RecordBuf {
         super::record::SequenceRef::Raw(self.sequence.as_ref())
     }
 
-    fn quality_scores(&self) -> Box<dyn super::record::QualityScores + '_> {
-        Box::new(self.quality_scores())
+    fn quality_scores(&self) -> Self::QualityScores<'_> {
+        self.quality_scores()
     }
 
     fn quality_scores_ref(&self) -> super::record::QualityScoresRef<'_> {

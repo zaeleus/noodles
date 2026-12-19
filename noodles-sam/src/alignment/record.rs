@@ -35,6 +35,11 @@ pub use self::{
 
 /// An alignment record.
 pub trait Record {
+    /// The quality score type.
+    type QualityScores<'a>: QualityScores
+    where
+        Self: 'a;
+
     /// Returns the name.
     fn name(&self) -> Option<&BStr>;
 
@@ -74,7 +79,7 @@ pub trait Record {
     fn sequence(&self) -> Box<dyn Sequence + '_>;
 
     /// Returns the quality scores.
-    fn quality_scores(&self) -> Box<dyn QualityScores + '_>;
+    fn quality_scores(&self) -> Self::QualityScores<'_>;
 
     /// Returns the data.
     fn data(&self) -> Box<dyn Data<'_> + '_>;
@@ -145,7 +150,7 @@ pub trait Record {
 
     #[doc(hidden)]
     fn quality_scores_ref(&self) -> QualityScoresRef<'_> {
-        QualityScoresRef::QualityScores(self.quality_scores())
+        QualityScoresRef::QualityScores(Box::new(self.quality_scores()))
     }
 
     #[doc(hidden)]
