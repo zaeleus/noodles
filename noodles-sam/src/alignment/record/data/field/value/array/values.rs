@@ -102,6 +102,13 @@ where
             Inner::Bytes(src) => Iter::Bytes(src.chunks(N::SIZE).map(N::from_le_bytes)),
         }
     }
+
+    pub(super) fn try_to_vec(&self) -> io::Result<Vec<N>> {
+        match self.0 {
+            Inner::Slice(src) => Ok(src.to_vec()),
+            Inner::String(_) | Inner::Bytes(_) => self.iter().collect(),
+        }
+    }
 }
 
 impl<N> fmt::Debug for Values<'_, N>
