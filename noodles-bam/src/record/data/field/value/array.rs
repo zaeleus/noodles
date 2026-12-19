@@ -1,14 +1,15 @@
 //! BAM record data field array value.
 
 mod subtype;
-mod values;
 
 use std::{io, mem};
 
-use noodles_sam::alignment::record::data::field::value::{Array, array::Subtype};
+use noodles_sam::alignment::record::data::field::value::{
+    Array,
+    array::{Subtype, Values},
+};
 
 pub(crate) use self::subtype::decode_subtype;
-pub use self::values::Values;
 use crate::io::reader::num::read_u32_le;
 
 pub(super) fn decode_array<'a>(src: &mut &'a [u8]) -> io::Result<Array<'a>> {
@@ -16,13 +17,13 @@ pub(super) fn decode_array<'a>(src: &mut &'a [u8]) -> io::Result<Array<'a>> {
     let buf = decode_raw_array(src, subtype)?;
 
     match subtype {
-        Subtype::Int8 => Ok(Array::Int8(Box::new(Values::new(buf)))),
-        Subtype::UInt8 => Ok(Array::UInt8(Box::new(Values::new(buf)))),
-        Subtype::Int16 => Ok(Array::Int16(Box::new(Values::new(buf)))),
-        Subtype::UInt16 => Ok(Array::UInt16(Box::new(Values::new(buf)))),
-        Subtype::Int32 => Ok(Array::Int32(Box::new(Values::new(buf)))),
-        Subtype::UInt32 => Ok(Array::UInt32(Box::new(Values::new(buf)))),
-        Subtype::Float => Ok(Array::Float(Box::new(Values::new(buf)))),
+        Subtype::Int8 => Ok(Array::Int8(Values::bytes(buf))),
+        Subtype::UInt8 => Ok(Array::UInt8(Values::bytes(buf))),
+        Subtype::Int16 => Ok(Array::Int16(Values::bytes(buf))),
+        Subtype::UInt16 => Ok(Array::UInt16(Values::bytes(buf))),
+        Subtype::Int32 => Ok(Array::Int32(Values::bytes(buf))),
+        Subtype::UInt32 => Ok(Array::UInt32(Values::bytes(buf))),
+        Subtype::Float => Ok(Array::Float(Values::bytes(buf))),
     }
 }
 

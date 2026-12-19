@@ -32,13 +32,12 @@ pub fn write_value(dst: &mut Vec<u8>, value: &Value) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use bstr::ByteSlice;
+    use noodles_sam::alignment::record::data::field::value::{Array, array::Values};
 
     use super::*;
 
     #[test]
     fn test_write_value() -> Result<(), Box<dyn std::error::Error>> {
-        use noodles_sam::alignment::record::data::field::value::Array;
-
         fn t(buf: &mut Vec<u8>, value: &Value, expected: &[u8]) -> io::Result<()> {
             buf.clear();
             write_value(buf, value)?;
@@ -69,11 +68,9 @@ mod tests {
             &[b'C', b'A', b'F', b'E', 0x00],
         )?;
 
-        use super::array::tests::T;
-
         t(
             &mut buf,
-            &Value::Array(Array::UInt8(Box::new(T::new(&[0])))),
+            &Value::Array(Array::UInt8(Values::from(&[0][..]))),
             &[
                 b'C', // subtype = UInt8
                 0x01, 0x00, 0x00, 0x00, // count = 2

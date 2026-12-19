@@ -1,11 +1,12 @@
 mod subtype;
-mod values;
 
 use std::io;
 
 use self::subtype::parse_subtype;
-pub use self::values::Values;
-use crate::alignment::record::data::field::value::{Array, array::Subtype};
+use crate::alignment::record::data::field::value::{
+    Array,
+    array::{Subtype, Values},
+};
 
 pub(super) fn parse_array<'a>(src: &mut &'a [u8]) -> io::Result<Array<'a>> {
     use super::parse_string;
@@ -23,13 +24,13 @@ pub(super) fn parse_array<'a>(src: &mut &'a [u8]) -> io::Result<Array<'a>> {
     }
 
     match subtype {
-        Subtype::Int8 => Ok(Array::Int8(Box::new(Values::new(buf)))),
-        Subtype::UInt8 => Ok(Array::UInt8(Box::new(Values::new(buf)))),
-        Subtype::Int16 => Ok(Array::Int16(Box::new(Values::new(buf)))),
-        Subtype::UInt16 => Ok(Array::UInt16(Box::new(Values::new(buf)))),
-        Subtype::Int32 => Ok(Array::Int32(Box::new(Values::new(buf)))),
-        Subtype::UInt32 => Ok(Array::UInt32(Box::new(Values::new(buf)))),
-        Subtype::Float => Ok(Array::Float(Box::new(Values::new(buf)))),
+        Subtype::Int8 => Ok(Array::Int8(Values::string(buf))),
+        Subtype::UInt8 => Ok(Array::UInt8(Values::string(buf))),
+        Subtype::Int16 => Ok(Array::Int16(Values::string(buf))),
+        Subtype::UInt16 => Ok(Array::UInt16(Values::string(buf))),
+        Subtype::Int32 => Ok(Array::Int32(Values::string(buf))),
+        Subtype::UInt32 => Ok(Array::UInt32(Values::string(buf))),
+        Subtype::Float => Ok(Array::Float(Values::string(buf))),
     }
 }
 

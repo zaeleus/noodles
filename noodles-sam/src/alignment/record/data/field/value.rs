@@ -10,7 +10,7 @@ pub use self::array::Array;
 use super::Type;
 
 /// An alignment record data field value.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum Value<'a> {
     /// A character (`A`).
     Character(u8),

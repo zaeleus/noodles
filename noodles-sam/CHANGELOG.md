@@ -12,6 +12,9 @@
     `Record::sequence`, `Record::quality_scores`, and `Record::data`,
     respectively. `Record` is no longer dyn-compatible.
 
+  * sam/alignment/record/data/field/value/array: Replace `Values` trait with
+    concrete implementation.
+
 ## 0.96.0 - 2026-12-17
 
 ### Fixed

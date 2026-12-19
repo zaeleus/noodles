@@ -36,12 +36,10 @@ mod tests {
     use bstr::ByteSlice;
 
     use super::*;
+    use crate::alignment::record::data::field::value::{Array, array::Values};
 
     #[test]
     fn test_write_value() -> Result<(), Box<dyn std::error::Error>> {
-        use super::array::tests::T;
-        use crate::alignment::record::data::field::value::Array;
-
         fn t(buf: &mut Vec<u8>, value: &Value, expected: &[u8]) -> io::Result<()> {
             buf.clear();
             write_value(buf, value)?;
@@ -63,7 +61,7 @@ mod tests {
         t(&mut buf, &Value::Hex(b"CAFE".as_bstr()), b"CAFE")?;
         t(
             &mut buf,
-            &Value::Array(Array::Int8(Box::new(T::new(&[0])))),
+            &Value::Array(Array::Int8(Values::from(&[0][..]))),
             b"c,0",
         )?;
 

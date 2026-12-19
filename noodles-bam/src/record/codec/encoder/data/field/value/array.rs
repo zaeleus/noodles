@@ -84,33 +84,9 @@ pub fn write_header(dst: &mut Vec<u8>, subtype: Subtype, len: usize) -> io::Resu
 
 #[cfg(test)]
 pub(super) mod tests {
-    use noodles_sam as sam;
+    use noodles_sam::alignment::record::data::field::value::array::Values;
 
     use super::*;
-
-    pub(crate) struct T<'a, N>(&'a [N]);
-
-    impl<'a, N> T<'a, N>
-    where
-        N: Copy,
-    {
-        pub(crate) fn new(values: &'a [N]) -> Self {
-            Self(values)
-        }
-    }
-
-    impl<'a, N> sam::alignment::record::data::field::value::array::Values<'a, N> for T<'a, N>
-    where
-        N: Copy,
-    {
-        fn len(&self) -> usize {
-            self.0.len()
-        }
-
-        fn iter(&self) -> Box<dyn Iterator<Item = io::Result<N>> + '_> {
-            Box::new(self.0.iter().copied().map(Ok))
-        }
-    }
 
     #[test]
     fn test_write_array() -> io::Result<()> {
@@ -125,7 +101,7 @@ pub(super) mod tests {
 
         t(
             &mut buf,
-            &Array::Int8(Box::new(T::new(&[1, -2]))),
+            &Array::Int8(Values::from(&[1, -2][..])),
             &[
                 b'c', // subtype = Int8
                 0x02, 0x00, 0x00, 0x00, // count = 2
@@ -136,7 +112,7 @@ pub(super) mod tests {
 
         t(
             &mut buf,
-            &Array::UInt8(Box::new(T::new(&[3, 5]))),
+            &Array::UInt8(Values::from(&[3, 5][..])),
             &[
                 b'C', // subtype = UInt8
                 0x02, 0x00, 0x00, 0x00, // count = 2
@@ -147,7 +123,7 @@ pub(super) mod tests {
 
         t(
             &mut buf,
-            &Array::Int16(Box::new(T::new(&[8, -13]))),
+            &Array::Int16(Values::from(&[8, -13][..])),
             &[
                 b's', // subtype = Int16
                 0x02, 0x00, 0x00, 0x00, // count = 2
@@ -158,7 +134,7 @@ pub(super) mod tests {
 
         t(
             &mut buf,
-            &Array::UInt16(Box::new(T::new(&[21, 34]))),
+            &Array::UInt16(Values::from(&[21, 34][..])),
             &[
                 b'S', // subtype = UInt16
                 0x02, 0x00, 0x00, 0x00, // count = 2
@@ -169,7 +145,7 @@ pub(super) mod tests {
 
         t(
             &mut buf,
-            &Array::Int32(Box::new(T::new(&[55, -89]))),
+            &Array::Int32(Values::from(&[55, -89][..])),
             &[
                 b'i', // subtype = Int32
                 0x02, 0x00, 0x00, 0x00, // count = 2
@@ -180,7 +156,7 @@ pub(super) mod tests {
 
         t(
             &mut buf,
-            &Array::UInt32(Box::new(T::new(&[144, 223]))),
+            &Array::UInt32(Values::from(&[144, 223][..])),
             &[
                 b'I', // subtype = UInt32
                 0x02, 0x00, 0x00, 0x00, // count = 2
@@ -191,7 +167,7 @@ pub(super) mod tests {
 
         t(
             &mut buf,
-            &Array::Float(Box::new(T::new(&[8.0, 13.0]))),
+            &Array::Float(Values::from(&[8.0, 13.0][..])),
             &[
                 b'f', // subtype = Float
                 0x02, 0x00, 0x00, 0x00, // count = 2

@@ -17,14 +17,16 @@ pub enum Array<'c> {
 
 impl<'c> From<&'c Array<'c>> for sam::alignment::record::data::field::value::Array<'c> {
     fn from(array: &'c Array<'c>) -> Self {
+        use noodles_sam::alignment::record::data::field::value::array::Values;
+
         match array {
-            Array::Int8(values) => Self::Int8(Box::new(values)),
-            Array::UInt8(values) => Self::UInt8(Box::new(values)),
-            Array::Int16(values) => Self::Int16(Box::new(values)),
-            Array::UInt16(values) => Self::UInt16(Box::new(values)),
-            Array::Int32(values) => Self::Int32(Box::new(values)),
-            Array::UInt32(values) => Self::UInt32(Box::new(values)),
-            Array::Float(values) => Self::Float(Box::new(values)),
+            Array::Int8(values) => Self::Int8(Values::bytes(values.as_bytes())),
+            Array::UInt8(values) => Self::UInt8(Values::bytes(values.as_bytes())),
+            Array::Int16(values) => Self::Int16(Values::bytes(values.as_bytes())),
+            Array::UInt16(values) => Self::UInt16(Values::bytes(values.as_bytes())),
+            Array::Int32(values) => Self::Int32(Values::bytes(values.as_bytes())),
+            Array::UInt32(values) => Self::UInt32(Values::bytes(values.as_bytes())),
+            Array::Float(values) => Self::Float(Values::bytes(values.as_bytes())),
         }
     }
 }

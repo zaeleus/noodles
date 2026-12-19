@@ -87,30 +87,7 @@ where
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
-
-    pub(crate) struct T<'a, N>(&'a [N]);
-
-    impl<'a, N> T<'a, N>
-    where
-        N: Copy,
-    {
-        pub(crate) fn new(values: &'a [N]) -> Self {
-            Self(values)
-        }
-    }
-
-    impl<'a, N> crate::alignment::record::data::field::value::array::Values<'a, N> for T<'a, N>
-    where
-        N: Copy,
-    {
-        fn len(&self) -> usize {
-            self.0.len()
-        }
-
-        fn iter(&self) -> Box<dyn Iterator<Item = io::Result<N>> + '_> {
-            Box::new(self.0.iter().copied().map(Ok))
-        }
-    }
+    use crate::alignment::record::data::field::value::array::Values;
 
     #[test]
     fn test_write_array() -> io::Result<()> {
@@ -125,38 +102,38 @@ pub(super) mod tests {
 
         t(
             &mut buf,
-            &Array::Int8(Box::new(T::new(&[1, -2]))),
+            &Array::Int8(Values::from(&[1, -2][..])),
             b"c,1,-2",
         )?;
-        t(&mut buf, &Array::UInt8(Box::new(T::new(&[3, 5]))), b"C,3,5")?;
+        t(&mut buf, &Array::UInt8(Values::from(&[3, 5][..])), b"C,3,5")?;
         t(
             &mut buf,
-            &Array::Int16(Box::new(T::new(&[8, -13]))),
+            &Array::Int16(Values::from(&[8, -13][..])),
             b"s,8,-13",
         )?;
         t(
             &mut buf,
-            &Array::UInt16(Box::new(T::new(&[21, 34]))),
+            &Array::UInt16(Values::from(&[21, 34][..])),
             b"S,21,34",
         )?;
         t(
             &mut buf,
-            &Array::Int32(Box::new(T::new(&[55, -89]))),
+            &Array::Int32(Values::from(&[55, -89][..])),
             b"i,55,-89",
         )?;
         t(
             &mut buf,
-            &Array::UInt32(Box::new(T::new(&[144, 223]))),
+            &Array::UInt32(Values::from(&[144, 223][..])),
             b"I,144,223",
         )?;
         t(
             &mut buf,
-            &Array::Float(Box::new(T::new(&[8.0, 13.0]))),
+            &Array::Float(Values::from(&[8.0, 13.0][..])),
             b"f,8,13",
         )?;
 
         buf.clear();
-        let array = Array::Float(Box::new(T::new(&[f32::NAN])));
+        let array = Array::Float(Values::from(&[f32::NAN][..]));
         assert!(matches!(
             write_array(&mut buf, &array),
             Err(e) if e.kind() == io::ErrorKind::InvalidInput

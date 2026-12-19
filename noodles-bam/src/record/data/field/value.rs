@@ -78,7 +78,7 @@ fn read_string<'a>(src: &mut &'a [u8]) -> io::Result<&'a BStr> {
 
 #[cfg(test)]
 mod tests {
-    use noodles_sam::alignment::record::data::field::value::Array;
+    use noodles_sam::alignment::record::data::field::value::{Array, array::Values};
 
     use super::*;
 
@@ -95,7 +95,7 @@ mod tests {
         assert_eq!(Value::String(b"ndls".as_bstr()).ty(), Type::String);
         assert_eq!(Value::Hex(b"CAFE".as_bstr()).ty(), Type::Hex);
         assert_eq!(
-            Value::Array(Array::UInt8(Box::new(array::Values::new(&[0])))).ty(),
+            Value::Array(Array::UInt8(Values::bytes(&[0x00]))).ty(),
             Type::Array
         );
     }
