@@ -42,8 +42,8 @@ impl crate::alignment::record::Sequence for Sequence<'_> {
         self.get(i)
     }
 
-    fn iter(&self) -> Box<dyn Iterator<Item = u8> + '_> {
-        Box::new(self.as_ref().iter().copied())
+    fn iter(&self) -> impl Iterator<Item = u8> + '_ {
+        self.as_ref().iter().copied()
     }
 
     fn encoding(&self) -> Option<crate::alignment::record::sequence::Encoding<'_>> {
@@ -60,11 +60,12 @@ impl<'a> From<Sequence<'a>> for crate::alignment::record_buf::Sequence {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::alignment::record::Sequence as _;
 
     #[test]
     fn test_crate_alignment_record_sequence_iter() {
         fn t(src: &[u8]) {
-            let sequence: &dyn crate::alignment::record::Sequence = &Sequence::new(src);
+            let sequence = Sequence::new(src);
             let actual: Vec<_> = sequence.iter().collect();
             assert_eq!(actual, src);
         }

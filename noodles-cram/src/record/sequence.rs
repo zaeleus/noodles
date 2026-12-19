@@ -67,16 +67,43 @@ impl sam::alignment::record::Sequence for Sequence<'_, '_> {
         }
     }
 
-    fn iter(&self) -> Box<dyn Iterator<Item = u8> + '_> {
+    fn iter(&self) -> impl Iterator<Item = u8> + '_ {
+        enum SequenceIter<B, F> {
+            Bases(B),
+            Features(F),
+        }
+
+        impl<B, F> Iterator for SequenceIter<B, F>
+        where
+            B: Iterator<Item = u8>,
+            F: Iterator<Item = u8>,
+        {
+            type Item = u8;
+
+            fn next(&mut self) -> Option<Self::Item> {
+                match self {
+                    SequenceIter::Bases(iter) => iter.next(),
+                    SequenceIter::Features(iter) => iter.next(),
+                }
+            }
+
+            fn size_hint(&self) -> (usize, Option<usize>) {
+                match self {
+                    SequenceIter::Bases(iter) => iter.size_hint(),
+                    SequenceIter::Features(iter) => iter.size_hint(),
+                }
+            }
+        }
+
         match self.0 {
-            Inner::Bases(src) => Box::new(src.iter().copied()),
+            Inner::Bases(src) => SequenceIter::Bases(src.iter().copied()),
             Inner::Features {
                 reference_sequence,
                 substitution_matrix,
                 features,
                 alignment_start,
                 read_length,
-            } => Box::new(Iter::new(
+            } => SequenceIter::Features(Iter::new(
                 reference_sequence,
                 substitution_matrix,
                 features,

@@ -84,8 +84,8 @@ impl sam::alignment::record::Sequence for Sequence<'_> {
         self.get(i)
     }
 
-    fn iter(&self) -> Box<dyn Iterator<Item = u8> + '_> {
-        Box::new(self.iter())
+    fn iter(&self) -> impl Iterator<Item = u8> + '_ {
+        self.iter()
     }
 
     fn encoding(&self) -> Option<sam::alignment::record::sequence::Encoding<'_>> {

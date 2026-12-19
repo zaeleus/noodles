@@ -49,11 +49,42 @@ impl sam::alignment::record::Sequence for Sequence<'_> {
         }
     }
 
-    fn iter(&self) -> Box<dyn Iterator<Item = u8> + '_> {
+    fn iter(&self) -> impl Iterator<Item = u8> + '_ {
+        enum Iter<S, B, C> {
+            Sam(S),
+            Bam(B),
+            Cram(C),
+        }
+
+        impl<S, B, C> Iterator for Iter<S, B, C>
+        where
+            S: Iterator<Item = u8>,
+            B: Iterator<Item = u8>,
+            C: Iterator<Item = u8>,
+        {
+            type Item = u8;
+
+            fn next(&mut self) -> Option<Self::Item> {
+                match self {
+                    Iter::Sam(iter) => iter.next(),
+                    Iter::Bam(iter) => iter.next(),
+                    Iter::Cram(iter) => iter.next(),
+                }
+            }
+
+            fn size_hint(&self) -> (usize, Option<usize>) {
+                match self {
+                    Iter::Sam(iter) => iter.size_hint(),
+                    Iter::Bam(iter) => iter.size_hint(),
+                    Iter::Cram(iter) => iter.size_hint(),
+                }
+            }
+        }
+
         match &self.0 {
-            Inner::Sam(sequence) => sam::alignment::record::Sequence::iter(sequence),
-            Inner::Bam(sequence) => sam::alignment::record::Sequence::iter(sequence),
-            Inner::Cram(sequence) => sam::alignment::record::Sequence::iter(sequence),
+            Inner::Sam(sequence) => Iter::Sam(sam::alignment::record::Sequence::iter(sequence)),
+            Inner::Bam(sequence) => Iter::Bam(sam::alignment::record::Sequence::iter(sequence)),
+            Inner::Cram(sequence) => Iter::Cram(sam::alignment::record::Sequence::iter(sequence)),
         }
     }
 
