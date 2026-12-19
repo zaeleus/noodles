@@ -30,6 +30,11 @@ use crate::{
 
 /// An alignment record.
 pub trait Record {
+    /// The CIGAR operations type.
+    type Cigar<'a>: Cigar
+    where
+        Self: 'a;
+
     /// The sequence type.
     type Sequence<'a>: Sequence
     where
@@ -59,7 +64,7 @@ pub trait Record {
     fn mapping_quality(&self) -> Option<io::Result<MappingQuality>>;
 
     /// Returns the CIGAR operations.
-    fn cigar(&self) -> Box<dyn Cigar + '_>;
+    fn cigar(&self) -> Self::Cigar<'_>;
 
     /// Returns the mate reference sequence ID.
     fn mate_reference_sequence_id<'r, 'h: 'r>(
@@ -140,7 +145,7 @@ pub trait Record {
 
     #[doc(hidden)]
     fn cigar_ref(&self) -> CigarRef<'_> {
-        CigarRef::Cigar(self.cigar())
+        CigarRef::Cigar(Box::new(self.cigar()))
     }
 
     #[doc(hidden)]

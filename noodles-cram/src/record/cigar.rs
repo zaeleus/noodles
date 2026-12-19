@@ -10,7 +10,8 @@ use noodles_sam::{
 use self::iter::Iter;
 use super::Feature;
 
-pub(super) struct Cigar<'r, 'c: 'r> {
+/// CRAM record CIGAR operations.
+pub struct Cigar<'r, 'c: 'r> {
     features: &'r [Feature<'c>],
     is_unmapped: bool,
     read_length: usize,

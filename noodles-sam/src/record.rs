@@ -265,6 +265,7 @@ impl TryFrom<&[u8]> for Record {
 }
 
 impl crate::alignment::Record for Record {
+    type Cigar<'a> = Cigar<'a>;
     type Sequence<'a> = Sequence<'a>;
     type QualityScores<'a> = QualityScores<'a>;
 
@@ -291,8 +292,8 @@ impl crate::alignment::Record for Record {
         self.mapping_quality()
     }
 
-    fn cigar(&self) -> Box<dyn crate::alignment::record::Cigar + '_> {
-        Box::new(self.cigar())
+    fn cigar(&self) -> Self::Cigar<'_> {
+        self.cigar()
     }
 
     fn mate_reference_sequence_id<'r, 'h: 'r>(

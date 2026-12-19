@@ -509,6 +509,7 @@ impl RecordBuf {
 }
 
 impl Record for RecordBuf {
+    type Cigar<'a> = &'a Cigar;
     type Sequence<'a> = &'a Sequence;
     type QualityScores<'a> = &'a QualityScores;
 
@@ -532,8 +533,8 @@ impl Record for RecordBuf {
         self.mapping_quality().map(Ok)
     }
 
-    fn cigar(&self) -> Box<dyn super::record::Cigar + '_> {
-        Box::new(self.cigar())
+    fn cigar(&self) -> Self::Cigar<'_> {
+        self.cigar()
     }
 
     fn mate_reference_sequence_id<'r, 'h: 'r>(

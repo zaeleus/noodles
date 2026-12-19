@@ -243,6 +243,11 @@ impl fmt::Debug for RecordRef<'_> {
 }
 
 impl sam::alignment::Record for RecordRef<'_> {
+    type Cigar<'a>
+        = Cigar<'a>
+    where
+        Self: 'a;
+
     type Sequence<'a>
         = Sequence<'a>
     where
@@ -276,8 +281,8 @@ impl sam::alignment::Record for RecordRef<'_> {
         self.mapping_quality().map(Ok)
     }
 
-    fn cigar(&self) -> Box<dyn sam::alignment::record::Cigar + '_> {
-        Box::new(self.cigar())
+    fn cigar(&self) -> Self::Cigar<'_> {
+        self.cigar()
     }
 
     fn cigar_ref(&self) -> sam::alignment::record::CigarRef<'_> {

@@ -17,12 +17,9 @@ use noodles_sam::{
     alignment::record::{MappingQuality, data::field::Tag},
 };
 
-use self::{
-    cigar::Cigar,
-    data::{Data, field::Value},
-};
+use self::data::{Data, field::Value};
+pub use self::{cigar::Cigar, quality_scores::QualityScores, sequence::Sequence};
 pub(crate) use self::{feature::Feature, flags::Flags, mate_flags::MateFlags};
-pub use self::{quality_scores::QualityScores, sequence::Sequence};
 use crate::container::compression_header::preservation_map::SubstitutionMatrix;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -108,6 +105,11 @@ impl Default for Record<'_> {
 }
 
 impl<'c> sam::alignment::Record for Record<'c> {
+    type Cigar<'a>
+        = Cigar<'a, 'c>
+    where
+        Self: 'a;
+
     type Sequence<'a>
         = Sequence<'a, 'c>
     where
@@ -141,12 +143,12 @@ impl<'c> sam::alignment::Record for Record<'c> {
         self.mapping_quality.map(Ok)
     }
 
-    fn cigar(&self) -> Box<dyn sam::alignment::record::Cigar + '_> {
-        Box::new(Cigar::new(
+    fn cigar(&self) -> Self::Cigar<'_> {
+        Cigar::new(
             self.features,
             self.bam_flags.is_unmapped(),
             self.read_length,
-        ))
+        )
     }
 
     fn mate_reference_sequence_id<'r, 'h: 'r>(

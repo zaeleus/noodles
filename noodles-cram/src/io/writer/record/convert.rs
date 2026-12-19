@@ -64,7 +64,7 @@ impl Record {
                 let reference_sequence = ctx.get_reference_sequence(header, id)?;
 
                 cigar_to_features(
-                    record.cigar().as_ref(),
+                    &record.cigar(),
                     reference_sequence,
                     cram_flags,
                     start,
@@ -120,15 +120,18 @@ fn get_read_group_id(header: &sam::Header, read_group_name: &BStr) -> io::Result
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "invalid read group name"))
 }
 
-fn cigar_to_features(
-    cigar: &dyn sam::alignment::record::Cigar,
+fn cigar_to_features<C>(
+    cigar: &C,
     reference_sequence: &fasta::repository::Sequence,
     flags: Flags,
     alignment_start: Position,
     sequence: &Sequence,
     quality_scores: &QualityScores,
     features: &mut Vec<Feature>,
-) -> io::Result<isize> {
+) -> io::Result<isize>
+where
+    C: sam::alignment::record::Cigar,
+{
     use noodles_sam::alignment::record::cigar::op::Kind;
 
     features.clear();

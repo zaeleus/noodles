@@ -1,5 +1,6 @@
 //! Alignment record.
 
+mod cigar;
 mod quality_scores;
 mod sequence;
 
@@ -10,7 +11,7 @@ use noodles_bam as bam;
 use noodles_core::Position;
 use noodles_sam as sam;
 
-pub use self::{quality_scores::QualityScores, sequence::Sequence};
+pub use self::{cigar::Cigar, quality_scores::QualityScores, sequence::Sequence};
 
 /// An alignment record.
 pub enum Record {
@@ -23,6 +24,7 @@ pub enum Record {
 }
 
 impl sam::alignment::Record for Record {
+    type Cigar<'a> = Cigar<'a>;
     type Sequence<'a> = Sequence<'a>;
     type QualityScores<'a> = QualityScores<'a>;
 
@@ -69,11 +71,11 @@ impl sam::alignment::Record for Record {
         }
     }
 
-    fn cigar(&self) -> Box<dyn sam::alignment::record::Cigar + '_> {
+    fn cigar(&self) -> Self::Cigar<'_> {
         match self {
-            Self::Sam(record) => sam::alignment::Record::cigar(record),
-            Self::Bam(record) => sam::alignment::Record::cigar(record),
-            Self::Cram(record) => sam::alignment::Record::cigar(record),
+            Self::Sam(record) => Cigar::sam(record.cigar()),
+            Self::Bam(record) => Cigar::bam(record.cigar()),
+            Self::Cram(record) => Cigar::cram(record.cigar()),
         }
     }
 

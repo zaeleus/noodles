@@ -269,6 +269,7 @@ impl fmt::Debug for Record {
 }
 
 impl sam::alignment::Record for Record {
+    type Cigar<'a> = Cigar<'a>;
     type Sequence<'a> = Sequence<'a>;
     type QualityScores<'a> = QualityScores<'a>;
 
@@ -295,8 +296,8 @@ impl sam::alignment::Record for Record {
         self.mapping_quality().map(Ok)
     }
 
-    fn cigar(&self) -> Box<dyn sam::alignment::record::Cigar + '_> {
-        Box::new(self.cigar())
+    fn cigar(&self) -> Self::Cigar<'_> {
+        self.cigar()
     }
 
     fn cigar_ref(&self) -> sam::alignment::record::CigarRef<'_> {
