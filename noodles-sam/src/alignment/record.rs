@@ -1,7 +1,6 @@
 //! Alignment record.
 
 pub mod cigar;
-pub(crate) mod cigar_ref;
 pub mod data;
 mod data_ref;
 mod flags;
@@ -17,8 +16,8 @@ use bstr::BStr;
 use noodles_core::Position;
 
 pub use self::{
-    cigar::Cigar, cigar_ref::CigarRef, data::Data, data_ref::DataRef, flags::Flags,
-    mapping_quality::MappingQuality, quality_scores::QualityScores, sequence::Sequence,
+    cigar::Cigar, data::Data, data_ref::DataRef, flags::Flags, mapping_quality::MappingQuality,
+    quality_scores::QualityScores, sequence::Sequence,
 };
 use crate::{
     Header,
@@ -141,11 +140,6 @@ pub trait Record {
             Some(Err(e)) => Some(Err(e)),
             None => Some(Ok(start)),
         }
-    }
-
-    #[doc(hidden)]
-    fn cigar_ref(&self) -> CigarRef<'_> {
-        CigarRef::Cigar(Box::new(self.cigar()))
     }
 
     #[doc(hidden)]

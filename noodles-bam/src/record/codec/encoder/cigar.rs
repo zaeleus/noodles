@@ -5,8 +5,8 @@ use std::{error, fmt, io};
 use noodles_sam::{
     self as sam,
     alignment::record::{
-        Cigar, CigarRef,
-        cigar::{Op, op::Kind},
+        Cigar,
+        cigar::{Encoding, Op, op::Kind},
     },
 };
 
@@ -41,11 +41,14 @@ impl fmt::Display for EncodeError {
 // § 4.2.2 "N_CIGAR_OP field" (2023-11-16): "For an alignment with more [than 65535] CIGAR
 // operations, BAM [...] sets `CIGAR` to `kSmN` as a placeholder, where `k` equals `l_seq`, `m` is
 // the reference sequence length in the alignment..."
-pub(super) fn overflowing_write_cigar_op_count(
+pub(super) fn overflowing_write_cigar_op_count<C>(
     dst: &mut Vec<u8>,
     base_count: usize,
-    cigar: &CigarRef<'_>,
-) -> io::Result<Option<(sam::alignment::record_buf::Cigar, usize)>> {
+    cigar: &C,
+) -> io::Result<Option<(sam::alignment::record_buf::Cigar, usize)>>
+where
+    C: Cigar,
+{
     const OVERFLOWING_OP_COUNT: u16 = 2;
 
     if let Ok(op_count) = u16::try_from(cigar.len()) {
@@ -65,13 +68,13 @@ pub(super) fn overflowing_write_cigar_op_count(
     }
 }
 
-pub(super) fn write_cigar(
-    dst: &mut Vec<u8>,
-    cigar: &CigarRef<'_>,
-) -> Result<(usize, usize), EncodeError> {
-    match cigar {
-        CigarRef::FourBytePacked(src) => write_four_byte_packed_cigar(dst, src),
-        CigarRef::Cigar(c) => write_generic_cigar(dst, c),
+pub(super) fn write_cigar<C>(dst: &mut Vec<u8>, cigar: &C) -> Result<(usize, usize), EncodeError>
+where
+    C: Cigar,
+{
+    match cigar.encoding() {
+        Some(Encoding::FourBytePacked(src)) => write_four_byte_packed_cigar(dst, src),
+        None => write_generic_cigar(dst, cigar),
     }
 }
 
@@ -133,12 +136,15 @@ where
     Ok((alignment_span, read_length))
 }
 
-fn calculate_alignment_span_and_read_length(cigar: &CigarRef<'_>) -> io::Result<(usize, usize)> {
+fn calculate_alignment_span_and_read_length<C>(cigar: &C) -> io::Result<(usize, usize)>
+where
+    C: Cigar,
+{
     let mut alignment_span = 0;
     let mut read_length = 0;
 
-    match cigar {
-        CigarRef::FourBytePacked(src) => {
+    match cigar.encoding() {
+        Some(Encoding::FourBytePacked(src)) => {
             let (chunks, []) = src.as_chunks() else {
                 unreachable!();
             };
@@ -156,8 +162,8 @@ fn calculate_alignment_span_and_read_length(cigar: &CigarRef<'_>) -> io::Result<
                 }
             }
         }
-        CigarRef::Cigar(c) => {
-            for result in c.iter() {
+        None => {
+            for result in cigar.iter() {
                 let op = result?;
 
                 if op.kind().consumes_reference() {
@@ -188,8 +194,7 @@ mod tests {
 
         buf.clear();
         let cigar: CigarBuf = [Op::new(Kind::Match, 4)].into_iter().collect();
-        let overflowing_cigar =
-            overflowing_write_cigar_op_count(&mut buf, 4, &CigarRef::Cigar(Box::new(&cigar)))?;
+        let overflowing_cigar = overflowing_write_cigar_op_count(&mut buf, 4, &cigar)?;
         assert_eq!(buf, [0x01, 0x00]);
         assert!(overflowing_cigar.is_none());
 
@@ -197,8 +202,7 @@ mod tests {
         buf.clear();
         let cigar: CigarBuf =
             iter::repeat_n(Op::new(Kind::Match, 1), MAX_CIGAR_OP_COUNT + 1).collect();
-        let overflowing_cigar =
-            overflowing_write_cigar_op_count(&mut buf, 4, &CigarRef::Cigar(Box::new(&cigar)))?;
+        let overflowing_cigar = overflowing_write_cigar_op_count(&mut buf, 4, &cigar)?;
         assert_eq!(buf, [0x02, 0x00]);
         assert_eq!(
             overflowing_cigar,
@@ -217,8 +221,7 @@ mod tests {
     fn test_write_cigar() -> Result<(), EncodeError> {
         fn t(buf: &mut Vec<u8>, cigar: &CigarBuf, expected: &[u8]) -> Result<(), EncodeError> {
             buf.clear();
-            let c = CigarRef::Cigar(Box::new(cigar));
-            write_cigar(buf, &c)?;
+            write_cigar(buf, &cigar)?;
             assert_eq!(buf, expected);
             Ok(())
         }

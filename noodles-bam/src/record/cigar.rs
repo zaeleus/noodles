@@ -57,6 +57,12 @@ impl sam::alignment::record::Cigar for Cigar<'_> {
     fn iter(&self) -> Box<dyn Iterator<Item = io::Result<Op>> + '_> {
         Box::new(self.iter())
     }
+
+    fn encoding(&self) -> Option<sam::alignment::record::cigar::Encoding<'_>> {
+        Some(sam::alignment::record::cigar::Encoding::FourBytePacked(
+            self.0,
+        ))
+    }
 }
 
 impl AsRef<[u8]> for Cigar<'_> {

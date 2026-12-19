@@ -15,7 +15,7 @@ use std::io::{self, Write};
 
 pub use self::cigar::write_cigar;
 use self::{
-    cigar::write_cigar_ref,
+    cigar::write_cigar_inner,
     data::write_data,
     flags::write_flags,
     mapping_quality::write_mapping_quality,
@@ -61,7 +61,7 @@ where
     write_mapping_quality(writer, mapping_quality)?;
 
     writer.write_all(DELIMITER)?;
-    let read_length = write_cigar_ref(writer, record.cigar_ref())?;
+    let read_length = write_cigar_inner(writer, &record.cigar())?;
 
     writer.write_all(DELIMITER)?;
 

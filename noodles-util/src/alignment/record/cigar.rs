@@ -50,4 +50,20 @@ impl sam::alignment::record::Cigar for Cigar<'_> {
             Inner::Cram(cigar) => sam::alignment::record::Cigar::iter(cigar),
         }
     }
+
+    fn encoding(&self) -> Option<sam::alignment::record::cigar::Encoding<'_>> {
+        match &self.0 {
+            Inner::Sam(cigar) => sam::alignment::record::Cigar::encoding(cigar),
+            Inner::Bam(cigar) => sam::alignment::record::Cigar::encoding(cigar),
+            Inner::Cram(cigar) => sam::alignment::record::Cigar::encoding(cigar),
+        }
+    }
+
+    fn try_clone_into_vec(&self, dst: &mut Vec<Op>) -> io::Result<()> {
+        match &self.0 {
+            Inner::Sam(cigar) => sam::alignment::record::Cigar::try_clone_into_vec(cigar, dst),
+            Inner::Bam(cigar) => sam::alignment::record::Cigar::try_clone_into_vec(cigar, dst),
+            Inner::Cram(cigar) => sam::alignment::record::Cigar::try_clone_into_vec(cigar, dst),
+        }
+    }
 }

@@ -79,14 +79,6 @@ impl sam::alignment::Record for Record {
         }
     }
 
-    fn cigar_ref(&self) -> sam::alignment::record::CigarRef<'_> {
-        match self {
-            Record::Sam(record) => sam::alignment::Record::cigar_ref(record),
-            Record::Bam(record) => sam::alignment::Record::cigar_ref(record),
-            Record::Cram(record) => sam::alignment::Record::cigar_ref(record),
-        }
-    }
-
     fn mate_reference_sequence_id<'r, 'h: 'r>(
         &'r self,
         header: &'h sam::Header,

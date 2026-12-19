@@ -4,7 +4,10 @@ use std::io::{self, Write};
 
 use self::op::{MAX_ENCODED_SIZE, encode_op};
 use super::MISSING;
-use crate::alignment::record::{Cigar, CigarRef, cigar_ref::decode_op};
+use crate::alignment::record::{
+    Cigar,
+    cigar::{Encoding, decode_op},
+};
 
 const BUF_SIZE: usize = 256;
 
@@ -37,17 +40,18 @@ where
     W: Write,
     C: Cigar,
 {
-    write_generic_cigar(writer, cigar)?;
+    write_cigar_inner(writer, cigar)?;
     Ok(())
 }
 
-pub(super) fn write_cigar_ref<W>(writer: &mut W, cigar: CigarRef<'_>) -> io::Result<usize>
+pub(super) fn write_cigar_inner<W, C>(writer: &mut W, cigar: &C) -> io::Result<usize>
 where
     W: Write,
+    C: Cigar,
 {
-    match cigar {
-        CigarRef::FourBytePacked(src) => write_four_byte_packed_cigar(writer, src),
-        CigarRef::Cigar(cigar) => write_generic_cigar(writer, &cigar),
+    match cigar.encoding() {
+        Some(Encoding::FourBytePacked(src)) => write_four_byte_packed_cigar(writer, src),
+        None => write_generic_cigar(writer, cigar),
     }
 }
 

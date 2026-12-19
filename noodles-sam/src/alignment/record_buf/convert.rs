@@ -7,7 +7,7 @@ use crate::{
     Header,
     alignment::{
         Record,
-        record::{QualityScores, Sequence},
+        record::{Cigar, QualityScores, Sequence},
     },
 };
 
@@ -79,7 +79,7 @@ impl RecordBuf {
         *self.mapping_quality_mut() = record.mapping_quality().transpose()?;
 
         record
-            .cigar_ref()
+            .cigar()
             .try_clone_into_vec(self.cigar_mut().as_mut())?;
 
         *self.mate_reference_sequence_id_mut() =

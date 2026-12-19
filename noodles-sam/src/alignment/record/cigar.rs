@@ -7,7 +7,13 @@ pub mod iter;
 
 use std::io;
 
+use self::op::Kind;
 pub use self::op::Op;
+
+#[doc(hidden)]
+pub enum Encoding<'a> {
+    FourBytePacked(&'a [u8]),
+}
 
 /// Alignment record CIGAR operations.
 pub trait Cigar {
@@ -51,19 +57,72 @@ pub trait Cigar {
     }
 
     #[doc(hidden)]
+    fn encoding(&self) -> Option<Encoding<'_>> {
+        None
+    }
+
+    #[doc(hidden)]
     fn try_clone_into_vec(&self, dst: &mut Vec<Op>) -> io::Result<()> {
         dst.clear();
 
-        let iter = self.iter();
-        dst.reserve(iter.size_hint().0);
+        match self.encoding() {
+            Some(Encoding::FourBytePacked(src)) => clone_four_byte_packed_into_vec(src, dst),
+            None => {
+                let iter = self.iter();
+                dst.reserve(iter.size_hint().0);
 
-        for result in iter {
-            let op = result?;
-            dst.push(op);
+                for result in iter {
+                    let op = result?;
+                    dst.push(op);
+                }
+
+                Ok(())
+            }
         }
-
-        Ok(())
     }
+}
+
+fn clone_four_byte_packed_into_vec(src: &[u8], dst: &mut Vec<Op>) -> io::Result<()> {
+    let (chunks, []) = src.as_chunks() else {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "invalid CIGAR src",
+        ));
+    };
+
+    dst.reserve(chunks.len());
+
+    for chunk in chunks {
+        let n = u32::from_le_bytes(*chunk);
+        let op = decode_op(n)?;
+        dst.push(op);
+    }
+
+    Ok(())
+}
+
+pub(crate) fn decode_op(n: u32) -> io::Result<Op> {
+    let kind = match n & 0x0f {
+        0 => Kind::Match,
+        1 => Kind::Insertion,
+        2 => Kind::Deletion,
+        3 => Kind::Skip,
+        4 => Kind::SoftClip,
+        5 => Kind::HardClip,
+        6 => Kind::Pad,
+        7 => Kind::SequenceMatch,
+        8 => Kind::SequenceMismatch,
+        _ => {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "invalid CIGAR op kind",
+            ));
+        }
+    };
+
+    let len = usize::try_from(n >> 4).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+
+    Ok(Op::new(kind, len))
 }
 
 impl<'a> IntoIterator for &'a dyn Cigar {
@@ -96,7 +155,6 @@ impl Cigar for Box<dyn Cigar + '_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::alignment::record::cigar::op::Kind;
 
     struct T(Vec<Op>);
 

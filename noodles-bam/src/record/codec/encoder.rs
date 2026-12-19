@@ -109,7 +109,7 @@ where
     // n_cigar_op
     let sequence = record.sequence();
     let base_count = sequence.len();
-    let cigar = record.cigar_ref();
+    let cigar = record.cigar();
     let overflowing_cigar = overflowing_write_cigar_op_count(dst, base_count, &cigar)?;
 
     // flag
