@@ -103,6 +103,14 @@ where
         }
     }
 
+    #[doc(hidden)]
+    pub fn as_bytes(&self) -> Option<&'a [u8]> {
+        match self.0 {
+            Inner::Bytes(src) if src.len().is_multiple_of(N::SIZE) => Some(src),
+            _ => None,
+        }
+    }
+
     pub(super) fn try_to_vec(&self) -> io::Result<Vec<N>> {
         match self.0 {
             Inner::Slice(src) => Ok(src.to_vec()),

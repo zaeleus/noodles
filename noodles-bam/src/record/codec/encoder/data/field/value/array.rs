@@ -15,57 +15,85 @@ pub fn write_array(dst: &mut Vec<u8>, array: &Array) -> io::Result<()> {
         Array::Int8(values) => {
             write_header(dst, Subtype::Int8, values.len())?;
 
-            for result in values.iter() {
-                let n = result?;
-                write_i8(dst, n);
+            if let Some(src) = values.as_bytes() {
+                dst.extend(src);
+            } else {
+                for result in values.iter() {
+                    let n = result?;
+                    write_i8(dst, n);
+                }
             }
         }
         Array::UInt8(values) => {
             write_header(dst, Subtype::UInt8, values.len())?;
 
-            for result in values.iter() {
-                let n = result?;
-                write_u8(dst, n);
+            if let Some(src) = values.as_bytes() {
+                dst.extend(src);
+            } else {
+                for result in values.iter() {
+                    let n = result?;
+                    write_u8(dst, n);
+                }
             }
         }
         Array::Int16(values) => {
             write_header(dst, Subtype::Int16, values.len())?;
 
-            for result in values.iter() {
-                let n = result?;
-                write_i16_le(dst, n);
+            if let Some(src) = values.as_bytes() {
+                dst.extend(src);
+            } else {
+                for result in values.iter() {
+                    let n = result?;
+                    write_i16_le(dst, n);
+                }
             }
         }
         Array::UInt16(values) => {
             write_header(dst, Subtype::UInt16, values.len())?;
 
-            for result in values.iter() {
-                let n = result?;
-                write_u16_le(dst, n);
+            if let Some(src) = values.as_bytes() {
+                dst.extend(src);
+            } else {
+                for result in values.iter() {
+                    let n = result?;
+                    write_u16_le(dst, n);
+                }
             }
         }
         Array::Int32(values) => {
             write_header(dst, Subtype::Int32, values.len())?;
 
-            for result in values.iter() {
-                let n = result?;
-                write_i32_le(dst, n);
+            if let Some(src) = values.as_bytes() {
+                dst.extend(src);
+            } else {
+                for result in values.iter() {
+                    let n = result?;
+                    write_i32_le(dst, n);
+                }
             }
         }
         Array::UInt32(values) => {
             write_header(dst, Subtype::UInt32, values.len())?;
 
-            for result in values.iter() {
-                let n = result?;
-                write_u32_le(dst, n);
+            if let Some(src) = values.as_bytes() {
+                dst.extend(src);
+            } else {
+                for result in values.iter() {
+                    let n = result?;
+                    write_u32_le(dst, n);
+                }
             }
         }
         Array::Float(values) => {
             write_header(dst, Subtype::Float, values.len())?;
 
-            for result in values.iter() {
-                let n = result?;
-                write_f32_le(dst, n);
+            if let Some(src) = values.as_bytes() {
+                dst.extend(src);
+            } else {
+                for result in values.iter() {
+                    let n = result?;
+                    write_f32_le(dst, n);
+                }
             }
         }
     }
