@@ -51,11 +51,7 @@ impl TryFrom<crate::variant::record::samples::series::value::Genotype<'_>> for G
     fn try_from(
         genotype: crate::variant::record::samples::series::value::Genotype<'_>,
     ) -> Result<Self, Self::Error> {
-        genotype
-            .iter()
-            .map(|result| result.map(|(position, phasing)| Allele::new(position, phasing)))
-            .collect::<io::Result<_>>()
-            .map(Self)
+        genotype.try_to_vec().map(Self)
     }
 }
 

@@ -95,6 +95,16 @@ impl<'a> Genotype<'a> {
             Inner::Int32(file_format, src) => Iter::Int32(bytes::iter::<4>(file_format, src)),
         }
     }
+
+    pub(crate) fn try_to_vec(&self) -> io::Result<Vec<Allele>> {
+        match self.0 {
+            Inner::Slice(src) => Ok(src.to_vec()),
+            Inner::String(_) | Inner::Int8(..) | Inner::Int16(..) | Inner::Int32(..) => self
+                .iter()
+                .map(|result| result.map(|(position, phasing)| Allele::new(position, phasing)))
+                .collect(),
+        }
+    }
 }
 
 impl fmt::Debug for Genotype<'_> {
