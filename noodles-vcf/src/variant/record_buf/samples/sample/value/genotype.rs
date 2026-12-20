@@ -4,7 +4,6 @@ pub mod allele;
 mod parser;
 
 pub use self::{allele::Allele, parser::ParseError};
-use crate::variant::record::samples::series::value::genotype::Phasing;
 
 use std::{io, str::FromStr};
 
@@ -46,11 +45,11 @@ impl FromIterator<Allele> for Genotype {
     }
 }
 
-impl TryFrom<&dyn crate::variant::record::samples::series::value::Genotype> for Genotype {
+impl TryFrom<crate::variant::record::samples::series::value::Genotype<'_>> for Genotype {
     type Error = io::Error;
 
     fn try_from(
-        genotype: &dyn crate::variant::record::samples::series::value::Genotype,
+        genotype: crate::variant::record::samples::series::value::Genotype<'_>,
     ) -> Result<Self, Self::Error> {
         genotype
             .iter()
@@ -60,19 +59,10 @@ impl TryFrom<&dyn crate::variant::record::samples::series::value::Genotype> for 
     }
 }
 
-impl crate::variant::record::samples::series::value::Genotype for &Genotype {
-    fn iter(&self) -> Box<dyn Iterator<Item = io::Result<(Option<usize>, Phasing)>> + '_> {
-        Box::new(
-            self.0
-                .iter()
-                .map(|allele| Ok((allele.position(), allele.phasing()))),
-        )
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::variant::record::samples::series::value::genotype::Phasing;
 
     #[test]
     fn test_from_str() {

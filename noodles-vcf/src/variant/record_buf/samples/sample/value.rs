@@ -91,7 +91,7 @@ impl<'a> From<&'a Value> for crate::variant::record::samples::series::Value<'a> 
             Value::Float(n) => Self::Float(*n),
             Value::Character(c) => Self::Character(*c),
             Value::String(s) => Self::String(Cow::from(s)),
-            Value::Genotype(genotype) => Self::Genotype(Box::new(genotype)),
+            Value::Genotype(genotype) => Self::Genotype(genotype.as_ref().into()),
             Value::Array(array) => Self::Array(array.into()),
         }
     }

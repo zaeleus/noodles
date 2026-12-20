@@ -1,7 +1,5 @@
 //! BCF record samples series.
 
-pub mod value;
-
 use std::{borrow::Cow, io, mem, ops::Range, str};
 
 use memchr::memchr;
@@ -10,7 +8,10 @@ use noodles_vcf::{
     header::record::value::map::format::{self, Number},
     variant::record::samples::{
         keys::key,
-        series::{Value, value::Array},
+        series::{
+            Value,
+            value::{Array, Genotype},
+        },
     },
 };
 
@@ -387,19 +388,18 @@ fn get_genotype_value<'r>(
     header: &vcf::Header,
     i: usize,
 ) -> Option<Option<io::Result<Value<'r>>>> {
-    use self::value::{Genotype, genotype::Values};
-    use crate::record::value::array;
+    let file_format = header.file_format();
 
-    let values = match ty {
+    let genotype = match ty {
         Type::Int8(len) => src
             .get(range::<i8>(i, len))
-            .map(|buf| Values::Int8(array::Values::new(buf)))?,
+            .map(|buf| Genotype::int8(file_format, buf))?,
         Type::Int16(len) => src
             .get(range::<i16>(i, len))
-            .map(|buf| Values::Int16(array::Values::new(buf)))?,
+            .map(|buf| Genotype::int16(file_format, buf))?,
         Type::Int32(len) => src
             .get(range::<i32>(i, len))
-            .map(|buf| Values::Int32(array::Values::new(buf)))?,
+            .map(|buf| Genotype::int32(file_format, buf))?,
         _ => {
             return Some(Some(Err(io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -408,10 +408,7 @@ fn get_genotype_value<'r>(
         }
     };
 
-    Some(Some(Ok(Value::Genotype(Box::new(Genotype::new(
-        header.file_format(),
-        values,
-    ))))))
+    Some(Some(Ok(Value::Genotype(genotype))))
 }
 
 fn type_mismatch_error(actual: Type, expected: format::Type) -> io::Error {

@@ -782,7 +782,7 @@ where
     for value in values {
         let raw_value = match value {
             Some(Value::String(s)) => encode_genotype_str(s)?,
-            Some(Value::Genotype(genotype)) => encode_genotype(genotype.as_ref())?,
+            Some(Value::Genotype(genotype)) => encode_genotype(*genotype)?,
             None => vec![MISSING_ALLELE],
             _ => return Err(io::Error::from(io::ErrorKind::InvalidInput)),
         };
@@ -812,10 +812,10 @@ fn encode_genotype_str(src: &str) -> io::Result<Vec<i32>> {
         .parse()
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
 
-    encode_genotype(&&genotype)
+    encode_genotype(Genotype::from(genotype.as_ref()))
 }
 
-fn encode_genotype(genotype: &dyn Genotype) -> io::Result<Vec<i32>> {
+fn encode_genotype(genotype: Genotype<'_>) -> io::Result<Vec<i32>> {
     let values: Vec<_> = genotype
         .iter()
         .map(|result| result.and_then(|(position, phasing)| encode_allele(position, phasing)))
@@ -1781,72 +1781,65 @@ mod tests {
     fn test_encode_genotype() -> Result<(), Box<dyn std::error::Error>> {
         use noodles_vcf::variant::{
             record::samples::series::value::genotype::Phasing,
-            record_buf::samples::sample::value::{Genotype as GenotypeBuf, genotype::Allele},
+            record_buf::samples::sample::value::genotype::Allele,
         };
 
-        let genotype = &[
+        let src = [
             Allele::new(Some(0), Phasing::Unphased),
             Allele::new(Some(1), Phasing::Unphased),
-        ]
-        .into_iter()
-        .collect();
-        assert_eq!(encode_genotype(&genotype)?, [0x02, 0x04]);
+        ];
+        let genotype = Genotype::from(&src[..]);
+        assert_eq!(encode_genotype(genotype)?, [0x02, 0x04]);
 
-        let genotype = &[
+        let src = [
             Allele::new(Some(0), Phasing::Phased),
             Allele::new(Some(1), Phasing::Phased),
-        ]
-        .into_iter()
-        .collect();
-        assert_eq!(encode_genotype(&genotype)?, [0x03, 0x05]);
+        ];
+        let genotype = Genotype::from(&src[..]);
+        assert_eq!(encode_genotype(genotype)?, [0x03, 0x05]);
 
-        let genotype = &[
+        let src = [
             Allele::new(None, Phasing::Unphased),
             Allele::new(None, Phasing::Unphased),
-        ]
-        .into_iter()
-        .collect();
-        assert_eq!(encode_genotype(&genotype)?, [0x00, 0x00]);
+        ];
+        let genotype = Genotype::from(&src[..]);
+        assert_eq!(encode_genotype(genotype)?, [0x00, 0x00]);
 
-        let genotype = &[Allele::new(Some(0), Phasing::Phased)]
-            .into_iter()
-            .collect();
-        assert_eq!(encode_genotype(&genotype)?, [0x03]);
+        let src = [Allele::new(Some(0), Phasing::Phased)];
+        let genotype = Genotype::from(&src[..]);
+        assert_eq!(encode_genotype(genotype)?, [0x03]);
 
-        let genotype = &[Allele::new(Some(1), Phasing::Phased)]
-            .into_iter()
-            .collect();
-        assert_eq!(encode_genotype(&genotype)?, [0x05]);
+        let src = [Allele::new(Some(1), Phasing::Phased)];
+        let genotype = Genotype::from(&src[..]);
+        assert_eq!(encode_genotype(genotype)?, [0x05]);
 
-        let genotype = &[
+        let src = [
             Allele::new(Some(0), Phasing::Unphased),
             Allele::new(Some(1), Phasing::Unphased),
             Allele::new(Some(2), Phasing::Unphased),
-        ]
-        .into_iter()
-        .collect();
-        assert_eq!(encode_genotype(&genotype)?, [0x02, 0x04, 0x06]);
+        ];
+        let genotype = Genotype::from(&src[..]);
+        assert_eq!(encode_genotype(genotype)?, [0x02, 0x04, 0x06]);
 
-        let genotype = &[
+        let src = [
             Allele::new(Some(0), Phasing::Unphased),
             Allele::new(Some(1), Phasing::Unphased),
             Allele::new(Some(2), Phasing::Phased),
-        ]
-        .into_iter()
-        .collect();
-        assert_eq!(encode_genotype(&genotype)?, [0x02, 0x04, 0x07]);
+        ];
+        let genotype = Genotype::from(&src[..]);
+        assert_eq!(encode_genotype(genotype)?, [0x02, 0x04, 0x07]);
 
-        let genotype = &[
+        let src = [
             Allele::new(None, Phasing::Phased),
             Allele::new(None, Phasing::Phased),
-        ]
-        .into_iter()
-        .collect();
-        assert_eq!(encode_genotype(&genotype)?, [0x01, 0x01]);
+        ];
+        let genotype = Genotype::from(&src[..]);
+        assert_eq!(encode_genotype(genotype)?, [0x01, 0x01]);
 
-        let genotype = &GenotypeBuf::default();
+        let src = [];
+        let genotype = Genotype::from(&src[..]);
         assert!(matches!(
-            encode_genotype(&genotype),
+            encode_genotype(genotype),
             Err(e) if e.kind() == io::ErrorKind::InvalidInput
         ));
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+  * vcf/variant/record/samples/series/value/genotype: Replace `Genotype` trait
+    with concrete implementation.
+
 ## 0.99.0 - 2026-12-17
 
 ### Added

@@ -1,16 +1,16 @@
 //! VCF record samples series value.
 
-mod genotype;
-
 use std::io;
 
-pub use self::genotype::Genotype;
 use crate::{
     Header,
     io::reader::record_buf::value::percent_decode,
     variant::record::samples::{
         keys::key,
-        series::{Value, value::Array},
+        series::{
+            Value,
+            value::{Array, Genotype},
+        },
     },
 };
 
@@ -93,7 +93,7 @@ fn parse_string_value(src: &str) -> io::Result<Value<'_>> {
 }
 
 fn parse_genotype_value(src: &str) -> Value<'_> {
-    Value::Genotype(Box::new(Genotype::new(src)))
+    Value::Genotype(Genotype::string(src))
 }
 
 fn parse_integer_array_value(src: &str) -> Value<'_> {

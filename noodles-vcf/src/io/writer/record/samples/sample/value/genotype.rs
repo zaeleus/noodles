@@ -11,7 +11,7 @@ const VCF_4_4: FileFormat = FileFormat::new(4, 4);
 pub(super) fn write_genotype<W>(
     writer: &mut W,
     header: &Header,
-    genotype: &dyn Genotype,
+    genotype: Genotype<'_>,
 ) -> io::Result<()>
 where
     W: Write,
@@ -108,12 +108,12 @@ mod tests {
 
         buf.clear();
         let header = Header::builder().set_file_format(VCF_4_0).build();
-        write_genotype(&mut buf, &header, &&genotype)?;
+        write_genotype(&mut buf, &header, Genotype::from(genotype.as_ref()))?;
         assert_eq!(buf, b"0");
 
         buf.clear();
         let header = Header::builder().set_file_format(VCF_4_4).build();
-        write_genotype(&mut buf, &header, &&genotype)?;
+        write_genotype(&mut buf, &header, Genotype::from(genotype.as_ref()))?;
         assert_eq!(buf, b"0");
 
         Ok(())

@@ -61,7 +61,7 @@ where
         Value::Character(c) => write_character(writer, *c).map_err(WriteError::Io),
         Value::String(s) => write_string(writer, s).map_err(WriteError::Io),
         Value::Genotype(genotype) => {
-            write_genotype(writer, header, genotype.as_ref()).map_err(WriteError::Io)
+            write_genotype(writer, header, *genotype).map_err(WriteError::Io)
         }
         Value::Array(array) => write_array(writer, array).map_err(WriteError::InvalidArray),
     }
