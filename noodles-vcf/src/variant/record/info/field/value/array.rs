@@ -33,16 +33,10 @@ impl<'a> TryFrom<Array<'a>> for crate::variant::record_buf::info::field::value::
 
     fn try_from(array: Array<'a>) -> Result<Self, Self::Error> {
         match array {
-            Array::Integer(values) => values.iter().collect::<Result<_, _>>().map(Self::Integer),
-            Array::Float(values) => values.iter().collect::<Result<_, _>>().map(Self::Float),
-            Array::Character(values) => {
-                values.iter().collect::<Result<_, _>>().map(Self::Character)
-            }
-            Array::String(values) => values
-                .iter()
-                .map(|result| result.map(|value| value.map(String::from)))
-                .collect::<Result<_, _>>()
-                .map(Self::String),
+            Array::Integer(values) => values.try_to_vec().map(Self::Integer),
+            Array::Float(values) => values.try_to_vec().map(Self::Float),
+            Array::Character(values) => values.try_to_vec().map(Self::Character),
+            Array::String(values) => values.try_to_vec().map(Self::String),
         }
     }
 }

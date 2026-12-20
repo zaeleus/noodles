@@ -63,6 +63,10 @@ where
     pub fn iter(&self) -> impl Iterator<Item = io::Result<Option<N>>> + use<'a, N> {
         N::iter(self.0)
     }
+
+    pub(crate) fn try_to_vec(&self) -> io::Result<Vec<Option<N::Output>>> {
+        N::try_to_vec(self.0)
+    }
 }
 
 impl<'a, N> fmt::Debug for Values<'a, N>
@@ -108,14 +112,19 @@ mod private {
     impl<N> Copy for Inner<'_, N> {}
 
     pub trait Value<'a>: Sized {
+        type Output;
+
         fn is_empty(inner: Inner<'a, Self>) -> bool;
         fn len(inner: Inner<'a, Self>) -> usize;
         fn iter(
             inner: Inner<'a, Self>,
         ) -> impl Iterator<Item = io::Result<Option<Self>>> + use<'a, Self>;
+        fn try_to_vec(inner: Inner<'a, Self>) -> io::Result<Vec<Option<Self::Output>>>;
     }
 
     impl<'a> Value<'a> for i32 {
+        type Output = Self;
+
         fn is_empty(inner: Inner<'a, Self>) -> bool {
             match inner {
                 Inner::Slice(src) => src.is_empty(),
@@ -189,9 +198,21 @@ mod private {
                 Inner::StringSlice(_) | Inner::Float(_) => unreachable!(),
             }
         }
+
+        fn try_to_vec(inner: Inner<'a, Self>) -> io::Result<Vec<Option<Self::Output>>> {
+            match inner {
+                Inner::Slice(src) => Ok(src.to_vec()),
+                Inner::String(_) | Inner::Int8(_) | Inner::Int16(_) | Inner::Int32(_) => {
+                    Self::iter(inner).collect()
+                }
+                Inner::StringSlice(_) | Inner::Float(_) => unreachable!(),
+            }
+        }
     }
 
     impl<'a> Value<'a> for f32 {
+        type Output = Self;
+
         fn is_empty(inner: Inner<'a, Self>) -> bool {
             match inner {
                 Inner::Slice(src) => src.is_empty(),
@@ -257,9 +278,21 @@ mod private {
                 }
             }
         }
+
+        fn try_to_vec(inner: Inner<'a, Self>) -> io::Result<Vec<Option<Self::Output>>> {
+            match inner {
+                Inner::Slice(src) => Ok(src.to_vec()),
+                Inner::String(_) | Inner::Float(_) => Self::iter(inner).collect(),
+                Inner::StringSlice(_) | Inner::Int8(_) | Inner::Int16(_) | Inner::Int32(_) => {
+                    unreachable!()
+                }
+            }
+        }
     }
 
     impl<'a> Value<'a> for char {
+        type Output = Self;
+
         fn is_empty(inner: Inner<'a, Self>) -> bool {
             match inner {
                 Inner::Slice(src) => src.is_empty(),
@@ -324,9 +357,23 @@ mod private {
                 | Inner::Float(_) => unreachable!(),
             }
         }
+
+        fn try_to_vec(inner: Inner<'a, Self>) -> io::Result<Vec<Option<Self::Output>>> {
+            match inner {
+                Inner::Slice(src) => Ok(src.to_vec()),
+                Inner::String(_) => Self::iter(inner).collect(),
+                Inner::StringSlice(_)
+                | Inner::Int8(_)
+                | Inner::Int16(_)
+                | Inner::Int32(_)
+                | Inner::Float(_) => unreachable!(),
+            }
+        }
     }
 
     impl<'a> Value<'a> for Cow<'a, str> {
+        type Output = String;
+
         fn is_empty(inner: Inner<'a, Self>) -> bool {
             match inner {
                 Inner::Slice(src) => src.is_empty(),
@@ -391,6 +438,21 @@ mod private {
                     Iter::StringSlice(src.iter().map(|s| Ok(s.as_deref().map(Cow::from))))
                 }
                 Inner::String(src) => Iter::String(string::string_iter(src)),
+                Inner::Int8(_) | Inner::Int16(_) | Inner::Int32(_) | Inner::Float(_) => {
+                    unreachable!()
+                }
+            }
+        }
+
+        fn try_to_vec(inner: Inner<'a, Self>) -> io::Result<Vec<Option<Self::Output>>> {
+            match inner {
+                Inner::Slice(src) => {
+                    Ok(src.iter().map(|s| s.as_deref().map(String::from)).collect())
+                }
+                Inner::StringSlice(src) => Ok(src.to_vec()),
+                Inner::String(src) => string::string_iter(src)
+                    .map(|result| result.map(|value| value.map(String::from)))
+                    .collect(),
                 Inner::Int8(_) | Inner::Int16(_) | Inner::Int32(_) | Inner::Float(_) => {
                     unreachable!()
                 }
