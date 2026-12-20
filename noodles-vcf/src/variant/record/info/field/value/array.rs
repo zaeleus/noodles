@@ -1,21 +1,20 @@
 //! Variant record info field array value.
 
-mod values;
-
 use std::{borrow::Cow, fmt, io};
 
-pub use self::values::Values;
+pub use crate::variant::record::value::array::Values;
 
 /// A variant record info field array value.
+#[derive(Clone, Copy)]
 pub enum Array<'a> {
     /// A 32-bit integer array.
-    Integer(Box<dyn Values<'a, i32> + 'a>),
+    Integer(Values<'a, i32>),
     /// A single-precision floating-point array..
-    Float(Box<dyn Values<'a, f32> + 'a>),
+    Float(Values<'a, f32>),
     /// A character array.
-    Character(Box<dyn Values<'a, char> + 'a>),
+    Character(Values<'a, char>),
     /// A string array.
-    String(Box<dyn Values<'a, Cow<'a, str>> + 'a>),
+    String(Values<'a, Cow<'a, str>>),
 }
 
 impl fmt::Debug for Array<'_> {

@@ -3,7 +3,10 @@ use std::io;
 use crate::{
     header::record::value::map::info::{Number, Type},
     io::reader::record_buf::value::percent_decode,
-    variant::record::info::field::{Value, value::Array},
+    variant::record::info::field::{
+        Value,
+        value::{Array, array::Values},
+    },
 };
 
 pub(super) fn parse_value(src: &str, number: Number, ty: Type) -> io::Result<Value<'_>> {
@@ -69,19 +72,19 @@ fn parse_string_value(src: &str) -> io::Result<Value<'_>> {
 }
 
 fn parse_integer_array_value(src: &str) -> io::Result<Value<'_>> {
-    Ok(Value::Array(Array::Integer(Box::new(src))))
+    Ok(Value::Array(Array::Integer(Values::string(src))))
 }
 
 fn parse_float_array_value(src: &str) -> io::Result<Value<'_>> {
-    Ok(Value::Array(Array::Float(Box::new(src))))
+    Ok(Value::Array(Array::Float(Values::string(src))))
 }
 
 fn parse_character_array_value(src: &str) -> io::Result<Value<'_>> {
-    Ok(Value::Array(Array::Character(Box::new(src))))
+    Ok(Value::Array(Array::Character(Values::string(src))))
 }
 
 fn parse_string_array_value(src: &str) -> io::Result<Value<'_>> {
-    Ok(Value::Array(Array::String(Box::new(src))))
+    Ok(Value::Array(Array::String(Values::string(src))))
 }
 
 #[cfg(test)]

@@ -1,9 +1,11 @@
-use std::{borrow::Cow, io, iter};
+use std::{borrow::Cow, io};
 
 use noodles_vcf::{
-    self as vcf,
     header::record::value::map::info::{Number, Type},
-    variant::record::info::field::{Value, value::Array},
+    variant::record::info::field::{
+        Value,
+        value::{Array, array::Values},
+    },
 };
 
 use crate::record::{
@@ -61,28 +63,9 @@ fn read_integer_value<'a>(src: &mut &'a [u8]) -> io::Result<Option<Value<'a>>> {
     }
 }
 
-struct Once<T>(T);
-
-impl<T> Once<T> {
-    fn new(value: T) -> Self {
-        Self(value)
-    }
-}
-
-impl<T> vcf::variant::record::info::field::value::array::Values<'_, T> for Once<T>
-where
-    T: Copy,
-{
-    fn len(&self) -> usize {
-        1
-    }
-
-    fn iter(&self) -> Box<dyn Iterator<Item = io::Result<Option<T>>> + '_> {
-        Box::new(iter::once(Ok(Some(self.0))))
-    }
-}
-
 fn read_integer_array_value<'a>(src: &mut &'a [u8]) -> io::Result<Option<Value<'a>>> {
+    let buf = *src;
+
     match read_typed_value(src)? {
         None
         | Some(TypedValue::Int8(None | Some(Int8::Missing)))
@@ -93,35 +76,47 @@ fn read_integer_array_value<'a>(src: &mut &'a [u8]) -> io::Result<Option<Value<'
             | TypedValue::Int16(Some(Int16::EndOfVector | Int16::Reserved(_)))
             | TypedValue::Int32(Some(Int32::EndOfVector | Int32::Reserved(_))),
         ) => Err(io::Error::from(io::ErrorKind::InvalidData)),
-        Some(TypedValue::Int8(Some(Int8::Value(n)))) => Ok(Some(Value::Array(Array::Integer(
-            Box::new(Once::new(i32::from(n))),
-        )))),
-        Some(TypedValue::Int16(Some(Int16::Value(n)))) => Ok(Some(Value::Array(Array::Integer(
-            Box::new(Once::new(i32::from(n))),
-        )))),
-        Some(TypedValue::Int32(Some(Int32::Value(n)))) => {
-            Ok(Some(Value::Array(Array::Integer(Box::new(Once::new(n))))))
+        Some(TypedValue::Int8(Some(Int8::Value(_)))) => {
+            let end = buf.len() - src.len();
+            let raw = &buf[end - size_of::<i8>()..end];
+            Ok(Some(Value::Array(Array::Integer(Values::int8(raw)))))
+        }
+        Some(TypedValue::Int16(Some(Int16::Value(_)))) => {
+            let end = buf.len() - src.len();
+            let raw = &buf[end - size_of::<i16>()..end];
+            Ok(Some(Value::Array(Array::Integer(Values::int16(raw)))))
+        }
+        Some(TypedValue::Int32(Some(Int32::Value(_)))) => {
+            let end = buf.len() - src.len();
+            let raw = &buf[end - size_of::<i32>()..end];
+            Ok(Some(Value::Array(Array::Integer(Values::int32(raw)))))
         }
         Some(TypedValue::Array(TypedArray::Int8(values))) => {
             if matches!(values.iter().next(), Some(Int8::EndOfVector)) {
                 return Err(io::Error::from(io::ErrorKind::InvalidData));
             }
 
-            Ok(Some(Value::Array(Array::Integer(Box::new(values)))))
+            Ok(Some(Value::Array(Array::Integer(Values::int8(
+                values.as_bytes(),
+            )))))
         }
         Some(TypedValue::Array(TypedArray::Int16(values))) => {
             if matches!(values.iter().next(), Some(Int16::EndOfVector)) {
                 return Err(io::Error::from(io::ErrorKind::InvalidData));
             }
 
-            Ok(Some(Value::Array(Array::Integer(Box::new(values)))))
+            Ok(Some(Value::Array(Array::Integer(Values::int16(
+                values.as_bytes(),
+            )))))
         }
         Some(TypedValue::Array(TypedArray::Int32(values))) => {
             if matches!(values.iter().next(), Some(Int32::EndOfVector)) {
                 return Err(io::Error::from(io::ErrorKind::InvalidData));
             }
 
-            Ok(Some(Value::Array(Array::Integer(Box::new(values)))))
+            Ok(Some(Value::Array(Array::Integer(Values::int32(
+                values.as_bytes(),
+            )))))
         }
         v => Err(type_mismatch_error(v, Type::Integer)),
     }
@@ -146,20 +141,26 @@ fn read_float_value<'a>(src: &mut &'a [u8]) -> io::Result<Option<Value<'a>>> {
 }
 
 fn read_float_array_value<'a>(src: &mut &'a [u8]) -> io::Result<Option<Value<'a>>> {
+    let buf = *src;
+
     match read_typed_value(src)? {
         None | Some(TypedValue::Float(None | Some(Float::Missing))) => Ok(None),
         Some(TypedValue::Float(Some(Float::EndOfVector | Float::Reserved(_)))) => {
             Err(io::Error::from(io::ErrorKind::InvalidData))
         }
-        Some(TypedValue::Float(Some(Float::Value(n)))) => {
-            Ok(Some(Value::Array(Array::Float(Box::new(Once::new(n))))))
+        Some(TypedValue::Float(Some(Float::Value(_)))) => {
+            let end = buf.len() - src.len();
+            let b = &buf[end - size_of::<f32>()..end];
+            Ok(Some(Value::Array(Array::Float(Values::float(b)))))
         }
         Some(TypedValue::Array(TypedArray::Float(values))) => {
             if matches!(values.iter().next(), Some(Float::EndOfVector)) {
                 return Err(io::Error::from(io::ErrorKind::InvalidData));
             }
 
-            Ok(Some(Value::Array(Array::Float(Box::new(values)))))
+            Ok(Some(Value::Array(Array::Float(Values::float(
+                values.as_bytes(),
+            )))))
         }
         v => Err(type_mismatch_error(v, Type::Float)),
     }
@@ -182,7 +183,9 @@ fn read_character_value<'a>(src: &mut &'a [u8]) -> io::Result<Option<Value<'a>>>
 fn read_character_array_value<'a>(src: &mut &'a [u8]) -> io::Result<Option<Value<'a>>> {
     match read_typed_value(src)? {
         None | Some(TypedValue::String(None)) => Ok(None),
-        Some(TypedValue::String(Some(s))) => Ok(Some(Value::Array(Array::Character(Box::new(s))))),
+        Some(TypedValue::String(Some(s))) => {
+            Ok(Some(Value::Array(Array::Character(Values::string(s)))))
+        }
         v => Err(type_mismatch_error(v, Type::Character)),
     }
 }
@@ -198,7 +201,9 @@ fn read_string_value<'a>(src: &mut &'a [u8]) -> io::Result<Option<Value<'a>>> {
 fn read_string_array_value<'a>(src: &mut &'a [u8]) -> io::Result<Option<Value<'a>>> {
     match read_typed_value(src)? {
         None | Some(TypedValue::String(None)) => Ok(None),
-        Some(TypedValue::String(Some(s))) => Ok(Some(Value::Array(Array::String(Box::new(s))))),
+        Some(TypedValue::String(Some(s))) => {
+            Ok(Some(Value::Array(Array::String(Values::string(s)))))
+        }
         v => Err(type_mismatch_error(v, Type::String)),
     }
 }

@@ -6,6 +6,7 @@ mod ids;
 pub mod info;
 mod reference_bases;
 pub mod samples;
+mod value;
 
 use std::io;
 

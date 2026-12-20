@@ -7,7 +7,7 @@ use std::{borrow::Cow, io};
 pub use self::array::Array;
 
 /// A variant record info field value.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum Value<'a> {
     /// A 32-bit integer.
     Integer(i32),

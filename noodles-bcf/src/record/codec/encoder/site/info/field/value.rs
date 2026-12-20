@@ -118,10 +118,7 @@ where
     value::write_value(writer, Some(Value::String(Some(s))))
 }
 
-fn write_integer_array_value<W>(
-    writer: &mut W,
-    values: Box<dyn Values<'_, i32> + '_>,
-) -> io::Result<()>
+fn write_integer_array_value<W>(writer: &mut W, values: Values<'_, i32>) -> io::Result<()>
 where
     W: Write,
 {
@@ -216,14 +213,11 @@ where
     Ok(())
 }
 
-fn write_float_array_value<W>(
-    writer: &mut W,
-    values: Box<dyn Values<'_, f32> + '_>,
-) -> io::Result<()>
+fn write_float_array_value<W>(writer: &mut W, values: Values<'_, f32>) -> io::Result<()>
 where
     W: Write,
 {
-    if values.len() == 0 {
+    if values.is_empty() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "info field float array cannot be empty",
@@ -247,14 +241,11 @@ where
     value::write_value(writer, Some(Value::Array(Array::Float(Box::new(vs)))))
 }
 
-fn write_character_array_value<W>(
-    writer: &mut W,
-    values: Box<dyn Values<'_, char> + '_>,
-) -> io::Result<()>
+fn write_character_array_value<W>(writer: &mut W, values: Values<'_, char>) -> io::Result<()>
 where
     W: Write,
 {
-    if values.len() == 0 {
+    if values.is_empty() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "info field character array cannot be empty",
@@ -286,14 +277,11 @@ where
     value::write_value(writer, Some(Value::String(Some(&s))))
 }
 
-fn write_string_array_value<W>(
-    writer: &mut W,
-    values: Box<dyn Values<'_, Cow<'_, str>> + '_>,
-) -> io::Result<()>
+fn write_string_array_value<W>(writer: &mut W, values: Values<'_, Cow<'_, str>>) -> io::Result<()>
 where
     W: Write,
 {
-    if values.len() == 0 {
+    if values.is_empty() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "info field string array cannot be empty",

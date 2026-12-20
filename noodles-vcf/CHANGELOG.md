@@ -4,6 +4,9 @@
 
 ### Changed
 
+  * vcf/variant/record/info/field/value/array: Replace `Values` trait with
+    concrete implementation.
+
   * vcf/variant/record/samples/series/value/genotype: Replace `Genotype` trait
     with concrete implementation.
 
