@@ -8,7 +8,7 @@ use std::{borrow::Cow, io};
 pub use self::{array::Array, genotype::Genotype};
 
 /// A variant record samples value.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum Value<'a> {
     /// A 32-bit integer.
     Integer(i32),

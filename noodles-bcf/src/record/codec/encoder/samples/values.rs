@@ -181,7 +181,7 @@ where
     for value in values {
         match value {
             Some(Value::Array(Array::Integer(vs))) => {
-                if vs.len() == 0 {
+                if vs.is_empty() {
                     return Err(io::Error::new(
                         io::ErrorKind::InvalidInput,
                         "samples field integer array cannot be empty",
@@ -422,7 +422,7 @@ where
     for value in values {
         match value {
             Some(Value::Array(Array::Float(vs))) => {
-                if vs.len() == 0 {
+                if vs.is_empty() {
                     return Err(io::Error::new(
                         io::ErrorKind::InvalidInput,
                         "samples field float array cannot be empty",
@@ -562,7 +562,7 @@ where
 
         match value {
             Some(Value::Array(Array::Character(cs))) => {
-                if cs.len() == 0 {
+                if cs.is_empty() {
                     return Err(io::Error::new(
                         io::ErrorKind::InvalidInput,
                         "samples field character array cannot be empty",
@@ -679,7 +679,7 @@ where
 
         match value {
             Some(Value::Array(Array::String(vs))) => {
-                if vs.len() == 0 {
+                if vs.is_empty() {
                     return Err(io::Error::new(
                         io::ErrorKind::InvalidInput,
                         "samples field string array cannot be empty",

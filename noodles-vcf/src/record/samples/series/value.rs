@@ -9,7 +9,7 @@ use crate::{
         keys::key,
         series::{
             Value,
-            value::{Array, Genotype},
+            value::{Array, Genotype, array::Values},
         },
     },
 };
@@ -97,19 +97,19 @@ fn parse_genotype_value(src: &str) -> Value<'_> {
 }
 
 fn parse_integer_array_value(src: &str) -> Value<'_> {
-    Value::Array(Array::Integer(Box::new(src)))
+    Value::Array(Array::Integer(Values::string(src)))
 }
 
 fn parse_float_array_value(src: &str) -> Value<'_> {
-    Value::Array(Array::Float(Box::new(src)))
+    Value::Array(Array::Float(Values::string(src)))
 }
 
 fn parse_character_array_value(src: &str) -> Value<'_> {
-    Value::Array(Array::Character(Box::new(src)))
+    Value::Array(Array::Character(Values::string(src)))
 }
 
 fn parse_string_array_value(src: &str) -> Value<'_> {
-    Value::Array(Array::String(Box::new(src)))
+    Value::Array(Array::String(Values::string(src)))
 }
 
 #[cfg(test)]

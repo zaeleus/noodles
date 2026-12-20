@@ -10,7 +10,7 @@ use noodles_vcf::{
         keys::key,
         series::{
             Value,
-            value::{Array, Genotype},
+            value::{Array, Genotype, array::Values as ArrayValues},
         },
     },
 };
@@ -206,7 +206,9 @@ fn get_i8_array_value(src: &[u8], len: usize, i: usize) -> Option<Option<io::Res
             io::ErrorKind::InvalidData,
             "empty value",
         )))),
-        _ => Some(Some(Ok(Value::Array(Array::Integer(Box::new(values)))))),
+        _ => Some(Some(Ok(Value::Array(Array::Integer(ArrayValues::int8(
+            src,
+        )))))),
     }
 }
 
@@ -237,7 +239,9 @@ fn get_i16_array_value(src: &[u8], len: usize, i: usize) -> Option<Option<io::Re
             io::ErrorKind::InvalidData,
             "empty value",
         )))),
-        _ => Some(Some(Ok(Value::Array(Array::Integer(Box::new(values)))))),
+        _ => Some(Some(Ok(Value::Array(Array::Integer(ArrayValues::int16(
+            src,
+        )))))),
     }
 }
 
@@ -268,7 +272,9 @@ fn get_i32_array_value(src: &[u8], len: usize, i: usize) -> Option<Option<io::Re
             io::ErrorKind::InvalidData,
             "empty value",
         )))),
-        _ => Some(Some(Ok(Value::Array(Array::Integer(Box::new(values)))))),
+        _ => Some(Some(Ok(Value::Array(Array::Integer(ArrayValues::int32(
+            src,
+        )))))),
     }
 }
 
@@ -299,7 +305,9 @@ fn get_f32_array_value(src: &[u8], len: usize, i: usize) -> Option<Option<io::Re
             io::ErrorKind::InvalidData,
             "empty value",
         )))),
-        _ => Some(Some(Ok(Value::Array(Array::Float(Box::new(values)))))),
+        _ => Some(Some(Ok(Value::Array(Array::Float(ArrayValues::float(
+            src,
+        )))))),
     }
 }
 
@@ -353,7 +361,9 @@ fn get_char_array_value(src: &[u8], len: usize, i: usize) -> Option<Option<io::R
 
     match get_nonempty_string(src, len, i)? {
         Ok(MISSING) => Some(None),
-        Ok(s) => Some(Some(Ok(Value::Array(Array::Character(Box::new(s)))))),
+        Ok(s) => Some(Some(Ok(Value::Array(Array::Character(
+            ArrayValues::string(s),
+        ))))),
         Err(e) => Some(Some(Err(e))),
     }
 }
@@ -377,7 +387,9 @@ fn get_string_array_value(
 
     match get_nonempty_string(src, len, i)? {
         Ok(MISSING) => Some(None),
-        Ok(s) => Some(Some(Ok(Value::Array(Array::String(Box::new(s)))))),
+        Ok(s) => Some(Some(Ok(Value::Array(Array::String(ArrayValues::string(
+            s,
+        )))))),
         Err(e) => Some(Some(Err(e))),
     }
 }
