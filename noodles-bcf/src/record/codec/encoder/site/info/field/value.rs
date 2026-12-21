@@ -238,7 +238,7 @@ where
         })
         .collect::<io::Result<_>>()?;
 
-    value::write_value(writer, Some(Value::Array(Array::Float(Box::new(vs)))))
+    value::write_value(writer, Some(Value::Array(Array::Float(vs))))
 }
 
 fn write_character_array_value<W>(writer: &mut W, values: Values<'_, char>) -> io::Result<()>

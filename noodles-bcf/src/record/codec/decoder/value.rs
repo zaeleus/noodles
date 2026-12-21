@@ -41,7 +41,7 @@ fn read_i8s_value<'a>(src: &mut &'a [u8], len: usize) -> Result<Option<Value<'a>
     use super::raw_value::read_i8s;
 
     let values = read_i8s(src, len).map_err(DecodeError::InvalidRawValue)?;
-    Ok(Some(Value::Array(Array::Int8(Box::new(values)))))
+    Ok(Some(Value::Array(Array::Int8(values))))
 }
 
 fn read_i16_value<'a>(src: &mut &'a [u8]) -> Result<Option<Value<'a>>, DecodeError> {
@@ -55,7 +55,7 @@ fn read_i16s_value<'a>(src: &mut &'a [u8], len: usize) -> Result<Option<Value<'a
     use super::raw_value::read_i16s;
 
     let values = read_i16s(src, len).map_err(DecodeError::InvalidRawValue)?;
-    Ok(Some(Value::Array(Array::Int16(Box::new(values)))))
+    Ok(Some(Value::Array(Array::Int16(values))))
 }
 
 fn read_i32_value<'a>(src: &mut &'a [u8]) -> Result<Option<Value<'a>>, DecodeError> {
@@ -69,7 +69,7 @@ fn read_i32s_value<'a>(src: &mut &'a [u8], len: usize) -> Result<Option<Value<'a
     use super::raw_value::read_i32s;
 
     let values = read_i32s(src, len).map_err(DecodeError::InvalidRawValue)?;
-    Ok(Some(Value::Array(Array::Int32(Box::new(values)))))
+    Ok(Some(Value::Array(Array::Int32(values))))
 }
 
 fn read_f32_value<'a>(src: &mut &'a [u8]) -> Result<Option<Value<'a>>, DecodeError> {
@@ -83,7 +83,7 @@ fn read_f32s_value<'a>(src: &mut &'a [u8], len: usize) -> Result<Option<Value<'a
     use super::raw_value::read_f32s;
 
     let values = read_f32s(src, len).map_err(DecodeError::InvalidRawValue)?;
-    Ok(Some(Value::Array(Array::Float(Box::new(values)))))
+    Ok(Some(Value::Array(Array::Float(values))))
 }
 
 fn read_string_value<'a>(src: &mut &'a [u8], len: usize) -> Result<Option<Value<'a>>, DecodeError> {
@@ -144,9 +144,7 @@ mod tests {
 
         let mut src = &[0x31, 0x05, 0x08, 0x0d][..];
         match read_value(&mut src) {
-            Ok(Some(Value::Array(Array::Int8(values)))) => {
-                assert_eq!(values.iter().collect::<Result<Vec<_>, _>>()?, [5, 8, 13]);
-            }
+            Ok(Some(Value::Array(Array::Int8(values)))) => assert_eq!(values, [5, 8, 13]),
             _ => panic!(),
         }
 
@@ -161,12 +159,7 @@ mod tests {
 
         let mut src = &[0x32, 0x79, 0x01, 0x62, 0x02, 0xdb, 0x03][..];
         match read_value(&mut src) {
-            Ok(Some(Value::Array(Array::Int16(values)))) => {
-                assert_eq!(
-                    values.iter().collect::<Result<Vec<_>, _>>()?,
-                    [377, 610, 987]
-                );
-            }
+            Ok(Some(Value::Array(Array::Int16(values)))) => assert_eq!(values, [377, 610, 987]),
             _ => panic!(),
         }
 
@@ -184,10 +177,7 @@ mod tests {
         ][..];
         match read_value(&mut src) {
             Ok(Some(Value::Array(Array::Int32(values)))) => {
-                assert_eq!(
-                    values.iter().collect::<Result<Vec<_>, _>>()?,
-                    [75025, 121393, 196418]
-                );
+                assert_eq!(values, [75025, 121393, 196418])
             }
             _ => panic!(),
         }
@@ -203,9 +193,7 @@ mod tests {
 
         let mut src = &[0x25, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x3f][..];
         match read_value(&mut src) {
-            Ok(Some(Value::Array(Array::Float(values)))) => {
-                assert_eq!(values.iter().collect::<Result<Vec<_>, _>>()?, [0.0, 0.5]);
-            }
+            Ok(Some(Value::Array(Array::Float(values)))) => assert_eq!(values, [0.0, 0.5]),
             _ => panic!(),
         }
 

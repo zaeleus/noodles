@@ -74,13 +74,12 @@ fn resolve_integer_array_value(value: Option<Value<'_>>) -> Result<Option<ValueB
         }
         Some(Value::Array(Array::Int8(values))) => {
             let vs: Vec<_> = values
-                .iter()
-                .map_while(|result| match result.map(Int8::from) {
-                    Ok(Int8::Value(n)) => Some(Ok(Some(i32::from(n)))),
-                    Ok(Int8::Missing) => Some(Ok(None)),
-                    Ok(Int8::EndOfVector) => None,
-                    Ok(Int8::Reserved(_)) => Some(Err(DecodeError::InvalidInteger)),
-                    Err(_) => Some(Err(DecodeError::UnexpectedEof)),
+                .into_iter()
+                .map_while(|n| match Int8::from(n) {
+                    Int8::Value(n) => Some(Ok(Some(i32::from(n)))),
+                    Int8::Missing => Some(Ok(None)),
+                    Int8::EndOfVector => None,
+                    Int8::Reserved(_) => Some(Err(DecodeError::InvalidInteger)),
                 })
                 .collect::<Result<_, _>>()?;
 
@@ -95,13 +94,12 @@ fn resolve_integer_array_value(value: Option<Value<'_>>) -> Result<Option<ValueB
         }
         Some(Value::Array(Array::Int16(values))) => {
             let vs: Vec<_> = values
-                .iter()
-                .map_while(|result| match result.map(Int16::from) {
-                    Ok(Int16::Value(n)) => Some(Ok(Some(i32::from(n)))),
-                    Ok(Int16::Missing) => Some(Ok(None)),
-                    Ok(Int16::EndOfVector) => None,
-                    Ok(Int16::Reserved(_)) => Some(Err(DecodeError::InvalidInteger)),
-                    Err(_) => Some(Err(DecodeError::UnexpectedEof)),
+                .into_iter()
+                .map_while(|n| match Int16::from(n) {
+                    Int16::Value(n) => Some(Ok(Some(i32::from(n)))),
+                    Int16::Missing => Some(Ok(None)),
+                    Int16::EndOfVector => None,
+                    Int16::Reserved(_) => Some(Err(DecodeError::InvalidInteger)),
                 })
                 .collect::<Result<_, _>>()?;
 
@@ -114,13 +112,12 @@ fn resolve_integer_array_value(value: Option<Value<'_>>) -> Result<Option<ValueB
         Some(Value::Int32(Some(Int32::Value(n)))) => Ok(Some(ValueBuf::from(vec![Some(n)]))),
         Some(Value::Array(Array::Int32(values))) => {
             let vs: Vec<_> = values
-                .iter()
-                .map_while(|result| match result.map(Int32::from) {
-                    Ok(Int32::Value(n)) => Some(Ok(Some(n))),
-                    Ok(Int32::Missing) => Some(Ok(None)),
-                    Ok(Int32::EndOfVector) => None,
-                    Ok(Int32::Reserved(_)) => Some(Err(DecodeError::InvalidInteger)),
-                    Err(_) => Some(Err(DecodeError::UnexpectedEof)),
+                .into_iter()
+                .map_while(|n| match Int32::from(n) {
+                    Int32::Value(n) => Some(Ok(Some(n))),
+                    Int32::Missing => Some(Ok(None)),
+                    Int32::EndOfVector => None,
+                    Int32::Reserved(_) => Some(Err(DecodeError::InvalidInteger)),
                 })
                 .collect::<Result<_, _>>()?;
 
@@ -161,13 +158,12 @@ fn resolve_float_array_value(value: Option<Value<'_>>) -> Result<Option<ValueBuf
         Some(Value::Float(Some(Float::Value(n)))) => Ok(Some(ValueBuf::from(vec![Some(n)]))),
         Some(Value::Array(Array::Float(values))) => {
             let vs: Vec<_> = values
-                .iter()
-                .map_while(|result| match result.map(Float::from) {
-                    Ok(Float::Value(n)) => Some(Ok(Some(n))),
-                    Ok(Float::Missing) => Some(Ok(None)),
-                    Ok(Float::EndOfVector) => None,
-                    Ok(Float::Reserved(_)) => Some(Err(DecodeError::InvalidFloat)),
-                    Err(_) => Some(Err(DecodeError::UnexpectedEof)),
+                .into_iter()
+                .map_while(|n| match Float::from(n) {
+                    Float::Value(n) => Some(Ok(Some(n))),
+                    Float::Missing => Some(Ok(None)),
+                    Float::EndOfVector => None,
+                    Float::Reserved(_) => Some(Err(DecodeError::InvalidFloat)),
                 })
                 .collect::<Result<_, _>>()?;
 
@@ -261,7 +257,6 @@ fn type_mismatch_error(value: Option<Value>, expected: Type) -> DecodeError {
 #[derive(Debug, Eq, PartialEq)]
 pub enum DecodeError {
     InvalidNumberForType(Number, Type),
-    UnexpectedEof,
     InvalidValue(value::DecodeError),
     TypeMismatch {
         actual: Option<Type>,
@@ -288,7 +283,6 @@ impl fmt::Display for DecodeError {
             Self::InvalidNumberForType(number, ty) => {
                 write!(f, "invalid number {number:?} for type {ty:?}")
             }
-            Self::UnexpectedEof => write!(f, "unexpected EOF"),
             Self::InvalidValue(_) => write!(f, "invalid value"),
             Self::TypeMismatch { actual, expected } => {
                 write!(f, "type mismatch: expected {expected:?}, got {actual:?}")

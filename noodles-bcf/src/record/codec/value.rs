@@ -14,7 +14,7 @@ pub enum Value<'a> {
     Int32(Option<Int32>),
     Float(Option<Float>),
     String(Option<&'a str>),
-    Array(Array<'a>),
+    Array(Array),
 }
 
 impl Value<'_> {
