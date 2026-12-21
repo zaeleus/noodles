@@ -26,11 +26,10 @@ where
         }
     }
 
-    pub async fn write_record(
-        &mut self,
-        header: &vcf::Header,
-        record: &dyn vcf::variant::Record,
-    ) -> io::Result<()> {
+    pub async fn write_record<R>(&mut self, header: &vcf::Header, record: &R) -> io::Result<()>
+    where
+        R: vcf::variant::Record,
+    {
         match self {
             Self::Bcf(writer) => writer.write_variant_record(header, record).await,
             Self::BcfRaw(writer) => writer.write_variant_record(header, record).await,

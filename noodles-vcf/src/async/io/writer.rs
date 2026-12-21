@@ -162,11 +162,10 @@ where
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn write_variant_record(
-        &mut self,
-        header: &Header,
-        record: &dyn crate::variant::Record,
-    ) -> io::Result<()> {
+    pub async fn write_variant_record<R>(&mut self, header: &Header, record: &R) -> io::Result<()>
+    where
+        R: crate::variant::Record,
+    {
         self.buf.clear();
         let mut writer = crate::io::Writer::new(&mut self.buf);
         writer.write_variant_record(header, record)?;

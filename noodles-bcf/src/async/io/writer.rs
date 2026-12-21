@@ -148,11 +148,14 @@ where
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn write_variant_record(
+    pub async fn write_variant_record<R>(
         &mut self,
         header: &vcf::Header,
-        record: &dyn vcf::variant::Record,
-    ) -> io::Result<()> {
+        record: &R,
+    ) -> io::Result<()>
+    where
+        R: vcf::variant::Record,
+    {
         use crate::io::writer::write_record;
 
         self.buf.clear();
