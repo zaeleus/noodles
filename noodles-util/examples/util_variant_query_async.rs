@@ -32,9 +32,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     writer.write_header(&header).await?;
 
     while let Some(record) = query.try_next().await? {
-        writer
-            .write_variant_record(&header, record.as_ref())
-            .await?;
+        writer.write_variant_record(&header, &record).await?;
     }
 
     writer.get_mut().shutdown().await?;

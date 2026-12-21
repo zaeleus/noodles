@@ -31,9 +31,7 @@ async fn main() -> io::Result<()> {
     let mut records = reader.records();
 
     while let Some(record) = records.try_next().await? {
-        writer
-            .write_variant_record(&header, record.as_ref())
-            .await?;
+        writer.write_variant_record(&header, &record).await?;
     }
 
     writer.get_mut().shutdown().await?;

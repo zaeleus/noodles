@@ -80,7 +80,7 @@ where
     pub fn records<'a>(
         &'a mut self,
         header: &'a vcf::Header,
-    ) -> impl Iterator<Item = io::Result<Box<dyn vcf::variant::Record>>> + 'a {
+    ) -> impl Iterator<Item = io::Result<Record>> + 'a {
         self.0.records(header)
     }
 }
@@ -135,7 +135,7 @@ where
         header: &'h vcf::Header,
         index: &Index,
         region: &Region,
-    ) -> io::Result<impl Iterator<Item = io::Result<Box<dyn vcf::variant::Record>>> + 'r> {
+    ) -> io::Result<impl Iterator<Item = io::Result<Record>> + 'r> {
         self.0.query(header, index, region)
     }
 }

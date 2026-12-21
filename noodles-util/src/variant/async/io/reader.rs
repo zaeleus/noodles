@@ -87,9 +87,7 @@ where
     /// # Ok(())
     /// # }
     /// ```
-    pub fn records(
-        &mut self,
-    ) -> impl Stream<Item = io::Result<Box<dyn vcf::variant::Record>>> + '_ {
+    pub fn records(&mut self) -> impl Stream<Item = io::Result<Record>> + '_ {
         self.0.records()
     }
 }
@@ -151,7 +149,7 @@ where
         header: &'h vcf::Header,
         index: &Index,
         region: &Region,
-    ) -> io::Result<impl Stream<Item = io::Result<Box<dyn vcf::variant::Record>>> + 'r> {
+    ) -> io::Result<impl Stream<Item = io::Result<Record>> + 'r> {
         self.0.query(header, index, region)
     }
 }

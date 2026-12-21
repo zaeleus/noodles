@@ -3,7 +3,7 @@ use std::io::{self, BufReader, Read, Seek};
 use noodles_bcf as bcf;
 use noodles_bgzf as bgzf;
 use noodles_core::Region;
-use noodles_vcf::{self as vcf, variant::io::Read as _};
+use noodles_vcf as vcf;
 
 use crate::variant::{Index, Record};
 
@@ -78,14 +78,18 @@ where
 
     pub(super) fn records<'a>(
         &'a mut self,
-        header: &'a vcf::Header,
-    ) -> impl Iterator<Item = io::Result<Box<dyn vcf::variant::Record>>> + 'a {
-        match self {
-            Self::Bcf(reader) => reader.variant_records(header),
-            Self::BcfRaw(reader) => reader.variant_records(header),
-            Self::Vcf(reader) => reader.variant_records(header),
-            Self::VcfGz(reader) => reader.variant_records(header),
-        }
+        _header: &'a vcf::Header,
+    ) -> impl Iterator<Item = io::Result<Record>> + 'a {
+        let records: Box<dyn Iterator<Item = io::Result<_>>> = match self {
+            Self::Bcf(reader) => Box::new(reader.records().map(|result| result.map(Record::Bcf))),
+            Self::BcfRaw(reader) => {
+                Box::new(reader.records().map(|result| result.map(Record::Bcf)))
+            }
+            Self::Vcf(reader) => Box::new(reader.records().map(|result| result.map(Record::Vcf))),
+            Self::VcfGz(reader) => Box::new(reader.records().map(|result| result.map(Record::Vcf))),
+        };
+
+        records
     }
 }
 
@@ -98,21 +102,15 @@ where
         header: &'h vcf::Header,
         index: &Index,
         region: &Region,
-    ) -> io::Result<impl Iterator<Item = io::Result<Box<dyn vcf::variant::Record>>> + 'r> {
+    ) -> io::Result<impl Iterator<Item = io::Result<Record>> + 'r> {
         let records: Box<dyn Iterator<Item = io::Result<_>>> = match (self, index) {
             (Self::VcfGz(reader), Index::Vcf(idx)) => {
                 let query = reader.query(header, idx, region)?;
-
-                Box::new(query.records().map(|result| {
-                    result.map(|record| Box::new(record) as Box<dyn vcf::variant::Record>)
-                }))
+                Box::new(query.records().map(|result| result.map(Record::Vcf)))
             }
             (Self::Bcf(reader), Index::Bcf(idx)) => {
                 let query = reader.query(header, idx, region)?;
-
-                Box::new(query.records().map(|result| {
-                    result.map(|record| Box::new(record) as Box<dyn vcf::variant::Record>)
-                }))
+                Box::new(query.records().map(|result| result.map(Record::Bcf)))
             }
             _ => {
                 return Err(io::Error::new(

@@ -81,22 +81,14 @@ where
         }
     }
 
-    pub(super) fn records(
-        &mut self,
-    ) -> impl Stream<Item = io::Result<Box<dyn vcf::variant::Record>>> + '_ {
+    pub(super) fn records(&mut self) -> impl Stream<Item = io::Result<Record>> + '_ {
         let records: Pin<Box<dyn Stream<Item = io::Result<_>>>> = match self {
-            Self::Bcf(reader) => Box::pin(reader.records().map(|result| {
-                result.map(|record| Box::new(record) as Box<dyn vcf::variant::Record>)
-            })),
-            Self::BcfRaw(reader) => Box::pin(reader.records().map(|result| {
-                result.map(|record| Box::new(record) as Box<dyn vcf::variant::Record>)
-            })),
-            Self::Vcf(reader) => Box::pin(reader.records().map(|result| {
-                result.map(|record| Box::new(record) as Box<dyn vcf::variant::Record>)
-            })),
-            Self::VcfGz(reader) => Box::pin(reader.records().map(|result| {
-                result.map(|record| Box::new(record) as Box<dyn vcf::variant::Record>)
-            })),
+            Self::Bcf(reader) => Box::pin(reader.records().map(|result| result.map(Record::Bcf))),
+            Self::BcfRaw(reader) => {
+                Box::pin(reader.records().map(|result| result.map(Record::Bcf)))
+            }
+            Self::Vcf(reader) => Box::pin(reader.records().map(|result| result.map(Record::Vcf))),
+            Self::VcfGz(reader) => Box::pin(reader.records().map(|result| result.map(Record::Vcf))),
         };
 
         records
@@ -112,21 +104,15 @@ where
         header: &'h vcf::Header,
         index: &Index,
         region: &Region,
-    ) -> io::Result<impl Stream<Item = io::Result<Box<dyn vcf::variant::Record>>> + 'r> {
+    ) -> io::Result<impl Stream<Item = io::Result<Record>> + 'r> {
         let records: Pin<Box<dyn Stream<Item = io::Result<_>>>> = match (self, index) {
             (Self::VcfGz(reader), Index::Vcf(idx)) => {
                 let query = reader.query(header, idx, region)?;
-
-                Box::pin(query.records().map(|result| {
-                    result.map(|record| Box::new(record) as Box<dyn vcf::variant::Record>)
-                }))
+                Box::pin(query.records().map(|result| result.map(Record::Vcf)))
             }
             (Self::Bcf(reader), Index::Bcf(idx)) => {
                 let query = reader.query(header, idx, region)?;
-
-                Box::pin(query.records().map(|result| {
-                    result.map(|record| Box::new(record) as Box<dyn vcf::variant::Record>)
-                }))
+                Box::pin(query.records().map(|result| result.map(Record::Bcf)))
             }
             _ => {
                 return Err(io::Error::new(

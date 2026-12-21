@@ -31,7 +31,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     for result in query {
         let record = result?;
-        writer.write_variant_record(&header, record.as_ref())?;
+        writer.write_variant_record(&header, &record)?;
     }
 
     Ok(())
