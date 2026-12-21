@@ -4,6 +4,9 @@ use crate::{Header, variant::Record};
 
 /// A variant format reader.
 pub trait Read<R> {
+    /// A variant record.
+    type Record: Record;
+
     /// Reads a VCF header.
     fn read_variant_header(&mut self) -> io::Result<Header>;
 
@@ -11,5 +14,5 @@ pub trait Read<R> {
     fn variant_records<'r, 'h: 'r>(
         &'r mut self,
         header: &'h Header,
-    ) -> Box<dyn Iterator<Item = io::Result<Box<dyn Record>>> + 'r>;
+    ) -> impl Iterator<Item = io::Result<Self::Record>> + 'r;
 }

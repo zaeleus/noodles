@@ -323,6 +323,8 @@ impl<R> vcf::variant::io::Read<R> for Reader<R>
 where
     R: BufRead,
 {
+    type Record = Record;
+
     fn read_variant_header(&mut self) -> io::Result<vcf::Header> {
         self.read_header()
     }
@@ -330,12 +332,8 @@ where
     fn variant_records<'r, 'h: 'r>(
         &'r mut self,
         _: &'h vcf::Header,
-    ) -> Box<dyn Iterator<Item = io::Result<Box<dyn vcf::variant::Record>>> + 'r> {
-        Box::new(
-            self.records().map(|result| {
-                result.map(|record| Box::new(record) as Box<dyn vcf::variant::Record>)
-            }),
-        )
+    ) -> impl Iterator<Item = io::Result<Self::Record>> + 'r {
+        self.records()
     }
 }
 
