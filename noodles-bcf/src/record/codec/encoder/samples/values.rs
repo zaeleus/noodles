@@ -21,14 +21,11 @@ const DELIMITER: char = ',';
 const MISSING: char = '.';
 const NUL: u8 = 0x00;
 
-pub(super) fn write_values<W>(
-    writer: &mut W,
+pub(super) fn write_values(
+    writer: &mut Vec<u8>,
     format: &Map<Format>,
     values: &[Option<Value<'_>>],
-) -> io::Result<()>
-where
-    W: Write,
-{
+) -> io::Result<()> {
     use noodles_vcf::header::record::value::map::format::{self, Number};
 
     match format.ty() {
@@ -51,10 +48,7 @@ where
     }
 }
 
-fn write_integer_values<W>(writer: &mut W, values: &[Option<Value<'_>>]) -> io::Result<()>
-where
-    W: Write,
-{
+fn write_integer_values(writer: &mut Vec<u8>, values: &[Option<Value<'_>>]) -> io::Result<()> {
     let (mut min, mut max) = (i32::MAX, i32::MIN);
 
     for value in values {
@@ -97,10 +91,7 @@ where
     }
 }
 
-fn write_int8_values<W>(writer: &mut W, values: &[Option<Value<'_>>]) -> io::Result<()>
-where
-    W: Write,
-{
+fn write_int8_values(writer: &mut Vec<u8>, values: &[Option<Value<'_>>]) -> io::Result<()> {
     write_type(writer, Some(Type::Int8(1)))?;
 
     for value in values {
@@ -123,10 +114,7 @@ where
     Ok(())
 }
 
-fn write_int16_values<W>(writer: &mut W, values: &[Option<Value<'_>>]) -> io::Result<()>
-where
-    W: Write,
-{
+fn write_int16_values(writer: &mut Vec<u8>, values: &[Option<Value<'_>>]) -> io::Result<()> {
     write_type(writer, Some(Type::Int16(1)))?;
 
     for value in values {
@@ -149,10 +137,7 @@ where
     Ok(())
 }
 
-fn write_int32_values<W>(writer: &mut W, values: &[Option<Value<'_>>]) -> io::Result<()>
-where
-    W: Write,
-{
+fn write_int32_values(writer: &mut Vec<u8>, values: &[Option<Value<'_>>]) -> io::Result<()> {
     write_type(writer, Some(Type::Int32(1)))?;
 
     for value in values {
@@ -171,31 +156,38 @@ where
     Ok(())
 }
 
-fn write_integer_array_values<W>(writer: &mut W, values: &[Option<Value<'_>>]) -> io::Result<()>
-where
-    W: Write,
-{
-    let mut max_len: Option<usize> = None;
+fn write_integer_array_values(
+    writer: &mut Vec<u8>,
+    values: &[Option<Value<'_>>],
+) -> io::Result<()> {
+    // Parse each sample's array once; a missing sample is one missing value.
+    let mut buf: Vec<Option<i32>> = Vec::with_capacity(values.len());
+    let mut lens: Vec<usize> = Vec::with_capacity(values.len());
     let (mut min, mut max) = (i32::MAX, i32::MIN);
 
     for value in values {
         match value {
             Some(Value::Array(Array::Integer(vs))) => {
-                if vs.len() == 0 {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidInput,
-                        "samples field integer array cannot be empty",
-                    ));
-                }
-
-                max_len = Some(max_len.unwrap_or_default().max(vs.len()));
+                let start = buf.len();
 
                 for result in vs.iter() {
                     let v = result?;
                     let n = v.unwrap_or_default();
                     min = min.min(n);
                     max = max.max(n);
+                    buf.push(v);
                 }
+
+                let len = buf.len() - start;
+
+                if len == 0 {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        "samples field integer array cannot be empty",
+                    ));
+                }
+
+                lens.push(len);
             }
             Some(v) => {
                 return Err(io::Error::new(
@@ -204,31 +196,42 @@ where
                 ));
             }
             None => {
-                max_len = Some(max_len.unwrap_or_default().max(1));
+                buf.push(None);
+                lens.push(1);
             }
         }
     }
 
-    let max_len = max_len.ok_or_else(|| {
+    write_integer_array_buf(writer, &buf, &lens, min, max)
+}
+
+fn write_integer_array_buf(
+    writer: &mut Vec<u8>,
+    buf: &[Option<i32>],
+    lens: &[usize],
+    min: i32,
+    max: i32,
+) -> io::Result<()> {
+    let max_len = lens.iter().copied().max().ok_or_else(|| {
         io::Error::new(io::ErrorKind::InvalidInput, "missing integer array values")
     })?;
 
     if min >= i32::from(Int8::MIN_VALUE) {
         if max <= i32::from(Int8::MAX_VALUE) {
-            write_int8_array_values(writer, values, max_len)
+            write_int8_array_values(writer, buf, lens, max_len)
         } else if max <= i32::from(Int16::MAX_VALUE) {
-            write_int16_array_values(writer, values, max_len)
+            write_int16_array_values(writer, buf, lens, max_len)
         } else {
-            write_int32_array_values(writer, values, max_len)
+            write_int32_array_values(writer, buf, lens, max_len)
         }
     } else if min >= i32::from(Int16::MIN_VALUE) {
         if max <= i32::from(Int16::MAX_VALUE) {
-            write_int16_array_values(writer, values, max_len)
+            write_int16_array_values(writer, buf, lens, max_len)
         } else {
-            write_int32_array_values(writer, values, max_len)
+            write_int32_array_values(writer, buf, lens, max_len)
         }
     } else if min >= Int32::MIN_VALUE {
-        write_int32_array_values(writer, values, max_len)
+        write_int32_array_values(writer, buf, lens, max_len)
     } else {
         Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -237,156 +240,73 @@ where
     }
 }
 
-fn write_int8_array_values<W>(
-    writer: &mut W,
-    values: &[Option<Value<'_>>],
+fn write_int8_array_values(
+    writer: &mut Vec<u8>,
+    buf: &[Option<i32>],
+    lens: &[usize],
     max_len: usize,
-) -> io::Result<()>
-where
-    W: Write,
-{
+) -> io::Result<()> {
     write_type(writer, Some(Type::Int8(max_len)))?;
 
-    for value in values {
-        let len = match value {
-            Some(Value::Array(Array::Integer(vs))) => {
-                for result in vs.iter() {
-                    let v = result?;
-
-                    let n = match v {
-                        Some(n) => i8::try_from(n)
-                            .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?,
-                        None => i8::from(Int8::Missing),
-                    };
-
-                    write_i8(writer, n)?;
-                }
-
-                vs.len()
-            }
-            Some(v) => {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    format!("type mismatch: expected Array(Array::Integer), got {v:?}"),
-                ));
-            }
-            None => {
-                write_i8(writer, i8::from(Int8::Missing))?;
-                1
-            }
-        };
-
-        if len < max_len {
-            for _ in 0..(max_len - len) {
-                write_i8(writer, i8::from(Int8::EndOfVector))?;
-            }
-        }
-    }
+    // min/max chose the width, so every value fits it.
+    write_padded(
+        writer,
+        buf,
+        lens,
+        max_len,
+        |v| v.map_or(i8::from(Int8::Missing), |n| n as i8).to_le_bytes(),
+        i8::from(Int8::EndOfVector).to_le_bytes(),
+    );
 
     Ok(())
 }
 
-fn write_int16_array_values<W>(
-    writer: &mut W,
-    values: &[Option<Value<'_>>],
+fn write_int16_array_values(
+    writer: &mut Vec<u8>,
+    buf: &[Option<i32>],
+    lens: &[usize],
     max_len: usize,
-) -> io::Result<()>
-where
-    W: Write,
-{
+) -> io::Result<()> {
     write_type(writer, Some(Type::Int16(max_len)))?;
 
-    for value in values {
-        let len = match value {
-            Some(Value::Array(Array::Integer(vs))) => {
-                for result in vs.iter() {
-                    let v = result?;
-
-                    let n = match v {
-                        Some(n) => i16::try_from(n)
-                            .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?,
-                        None => i16::from(Int16::Missing),
-                    };
-
-                    write_i16_le(writer, n)?;
-                }
-
-                vs.len()
-            }
-            Some(v) => {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    format!("type mismatch: expected Array(Array::Integer), got {v:?}"),
-                ));
-            }
-            None => {
-                write_i16_le(writer, i16::from(Int16::Missing))?;
-                1
-            }
-        };
-
-        if len < max_len {
-            for _ in 0..(max_len - len) {
-                write_i16_le(writer, i16::from(Int16::EndOfVector))?;
-            }
-        }
-    }
+    // min/max chose the width, so every value fits it.
+    write_padded(
+        writer,
+        buf,
+        lens,
+        max_len,
+        |v| {
+            v.map_or(i16::from(Int16::Missing), |n| n as i16)
+                .to_le_bytes()
+        },
+        i16::from(Int16::EndOfVector).to_le_bytes(),
+    );
 
     Ok(())
 }
 
-fn write_int32_array_values<W>(
-    writer: &mut W,
-    values: &[Option<Value<'_>>],
+fn write_int32_array_values(
+    writer: &mut Vec<u8>,
+    buf: &[Option<i32>],
+    lens: &[usize],
     max_len: usize,
-) -> io::Result<()>
-where
-    W: Write,
-{
+) -> io::Result<()> {
     write_type(writer, Some(Type::Int32(max_len)))?;
 
-    for value in values {
-        let len = match value {
-            Some(Value::Array(Array::Integer(vs))) => {
-                for result in vs.iter() {
-                    let v = result?;
-
-                    let n = match v {
-                        Some(n) => n,
-                        None => i32::from(Int32::Missing),
-                    };
-
-                    write_i32_le(writer, n)?;
-                }
-
-                vs.len()
-            }
-            Some(v) => {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    format!("type mismatch: expected Array(Array::Integer), got {v:?}"),
-                ));
-            }
-            None => {
-                write_i32_le(writer, i32::from(Int32::Missing))?;
-                1
-            }
-        };
-
-        if len < max_len {
-            for _ in 0..(max_len - len) {
-                write_i32_le(writer, i32::from(Int32::EndOfVector))?;
-            }
-        }
-    }
+    // min/max chose the width, so every value fits it.
+    write_padded(
+        writer,
+        buf,
+        lens,
+        max_len,
+        |v| v.unwrap_or(i32::from(Int32::Missing)).to_le_bytes(),
+        i32::from(Int32::EndOfVector).to_le_bytes(),
+    );
 
     Ok(())
 }
 
-fn write_float_values<W>(writer: &mut W, values: &[Option<Value<'_>>]) -> io::Result<()>
-where
-    W: Write,
-{
+fn write_float_values(writer: &mut Vec<u8>, values: &[Option<Value<'_>>]) -> io::Result<()> {
     write_type(writer, Some(Type::Float(1)))?;
 
     for value in values {
@@ -413,10 +333,7 @@ where
     Ok(())
 }
 
-fn write_float_array_values<W>(writer: &mut W, values: &[Option<Value<'_>>]) -> io::Result<()>
-where
-    W: Write,
-{
+fn write_float_array_values(writer: &mut Vec<u8>, values: &[Option<Value<'_>>]) -> io::Result<()> {
     let mut max_len: Option<usize> = None;
 
     for value in values {
@@ -494,10 +411,7 @@ where
     Ok(())
 }
 
-fn write_character_values<W>(writer: &mut W, values: &[Option<Value<'_>>]) -> io::Result<()>
-where
-    W: Write,
-{
+fn write_character_values(writer: &mut Vec<u8>, values: &[Option<Value<'_>>]) -> io::Result<()> {
     // TODO: Use `char::MAX_LEN_UTF8` when MSRV >= 1.93.0.
     const MAX_LEN_UTF8: usize = 4;
 
@@ -549,10 +463,10 @@ where
     Ok(())
 }
 
-fn write_character_array_values<W>(writer: &mut W, values: &[Option<Value<'_>>]) -> io::Result<()>
-where
-    W: Write,
-{
+fn write_character_array_values(
+    writer: &mut Vec<u8>,
+    values: &[Option<Value<'_>>],
+) -> io::Result<()> {
     let mut buf = String::with_capacity(values.len());
     let mut lens = Vec::with_capacity(values.len());
     let mut max_len: Option<usize> = None;
@@ -614,10 +528,7 @@ where
     write_padded_string_values(writer, buf.as_bytes(), &lens, max_len)
 }
 
-fn write_string_values<W>(writer: &mut W, values: &[Option<Value<'_>>]) -> io::Result<()>
-where
-    W: Write,
-{
+fn write_string_values(writer: &mut Vec<u8>, values: &[Option<Value<'_>>]) -> io::Result<()> {
     let mut max_len: Option<usize> = None;
 
     for value in values {
@@ -666,10 +577,7 @@ where
     Ok(())
 }
 
-fn write_string_array_values<W>(writer: &mut W, values: &[Option<Value<'_>>]) -> io::Result<()>
-where
-    W: Write,
-{
+fn write_string_array_values(writer: &mut Vec<u8>, values: &[Option<Value<'_>>]) -> io::Result<()> {
     let mut buf = String::with_capacity(values.len());
     let mut lens = Vec::with_capacity(values.len());
     let mut max_len: Option<usize> = None;
@@ -728,15 +636,12 @@ where
     write_padded_string_values(writer, buf.as_bytes(), &lens, max_len)
 }
 
-fn write_padded_string_values<W>(
-    writer: &mut W,
+fn write_padded_string_values(
+    writer: &mut Vec<u8>,
     src: &[u8],
     lens: &[usize],
     max_len: usize,
-) -> io::Result<()>
-where
-    W: Write,
-{
+) -> io::Result<()> {
     write_type(writer, Some(Type::String(max_len)))?;
 
     let mut start = 0;
@@ -751,10 +656,7 @@ where
     Ok(())
 }
 
-fn write_nul_padding<W>(writer: &mut W, mut len: usize) -> io::Result<()>
-where
-    W: Write,
-{
+fn write_nul_padding(writer: &mut Vec<u8>, mut len: usize) -> io::Result<()> {
     const NULS: [u8; 64] = [NUL; 64];
 
     while len > 0 {
@@ -766,68 +668,125 @@ where
     Ok(())
 }
 
-pub(super) fn write_genotype_values<W>(
-    writer: &mut W,
-    values: &[Option<Value<'_>>],
-) -> io::Result<()>
-where
-    W: Write,
-{
-    const MISSING_ALLELE: i32 = 0;
-
-    let mut raw_values = Vec::with_capacity(values.len());
-    let mut max_len = 0;
-    let mut max = 0;
-
-    for value in values {
-        let raw_value = match value {
-            Some(Value::String(s)) => encode_genotype_str(s)?,
-            Some(Value::Genotype(genotype)) => encode_genotype(genotype.as_ref())?,
-            None => vec![MISSING_ALLELE],
-            _ => return Err(io::Error::from(io::ErrorKind::InvalidInput)),
-        };
-
-        max_len = max_len.max(raw_value.len());
-
-        if let Some(mx) = raw_value.iter().max() {
-            max = max.max(*mx);
-        }
-
-        raw_values.push(raw_value);
+/// Appends `lens.len()` vectors of `max_len` values, each `lens[i]` values of `src` padded with
+/// `eov`, sizing `dst` once and storing each value's `N` bytes in place.
+fn write_padded<T: Copy, const N: usize>(
+    dst: &mut Vec<u8>,
+    src: &[T],
+    lens: &[usize],
+    max_len: usize,
+    encode: impl Fn(T) -> [u8; N],
+    eov: [u8; N],
+) {
+    if max_len == 0 {
+        return; // every len is 0 too: nothing to write
     }
 
-    if max <= i32::from(Int8::MAX_VALUE) {
-        write_int8_genotype_values(writer, &raw_values, max_len)
-    } else if max <= i32::from(Int16::MAX_VALUE) {
-        write_int16_genotype_values(writer, &raw_values, max_len)
-    } else {
-        write_int32_genotype_values(writer, &raw_values, max_len)
+    let start = dst.len();
+    dst.resize(start + lens.len() * max_len * N, 0);
+
+    let (cells, _) = dst[start..].as_chunks_mut::<N>();
+    let mut values = src;
+
+    for (row, &len) in cells.chunks_exact_mut(max_len).zip(lens) {
+        let (head, rest) = values.split_at(len);
+
+        for (cell, &v) in row.iter_mut().zip(head) {
+            *cell = encode(v);
+        }
+
+        row[len..].fill(eov);
+        values = rest;
     }
 }
 
-fn encode_genotype_str(src: &str) -> io::Result<Vec<i32>> {
+pub(super) fn write_genotype_values(
+    writer: &mut Vec<u8>,
+    values: &[Option<Value<'_>>],
+) -> io::Result<()> {
+    const MISSING_ALLELE: i32 = 0;
+
+    // One flat buffer and per-sample lengths instead of a Vec<i32> per sample.
+    let mut raw_values = Vec::with_capacity(values.len() * 2);
+    let mut lens = Vec::with_capacity(values.len());
+    let mut max_len = 0;
+
+    for value in values {
+        let start = raw_values.len();
+
+        match value {
+            Some(Value::String(s)) => encode_genotype_str_into(s, &mut raw_values)?,
+            Some(Value::Genotype(genotype)) => {
+                encode_genotype_into(genotype.as_ref(), &mut raw_values)?
+            }
+            None => raw_values.push(MISSING_ALLELE),
+            _ => return Err(io::Error::from(io::ErrorKind::InvalidInput)),
+        }
+
+        let len = raw_values.len() - start;
+        max_len = max_len.max(len);
+        lens.push(len);
+    }
+
+    write_genotype_buf(writer, &raw_values, &lens, max_len)
+}
+
+fn write_genotype_buf(
+    writer: &mut Vec<u8>,
+    raw_values: &[i32],
+    lens: &[usize],
+    max_len: usize,
+) -> io::Result<()> {
+    let max = raw_values.iter().copied().fold(0, i32::max);
+
+    if max <= i32::from(Int8::MAX_VALUE) {
+        write_int8_genotype_values(writer, raw_values, lens, max_len)
+    } else if max <= i32::from(Int16::MAX_VALUE) {
+        write_int16_genotype_values(writer, raw_values, lens, max_len)
+    } else {
+        write_int32_genotype_values(writer, raw_values, lens, max_len)
+    }
+}
+
+fn encode_genotype_str_into(src: &str, dst: &mut Vec<i32>) -> io::Result<()> {
     use noodles_vcf::variant::record_buf::samples::sample::value::Genotype as GenotypeBuf;
 
     let genotype: GenotypeBuf = src
         .parse()
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
 
-    encode_genotype(&&genotype)
+    encode_genotype_into(&&genotype, dst)
 }
 
-fn encode_genotype(genotype: &dyn Genotype) -> io::Result<Vec<i32>> {
-    let values: Vec<_> = genotype
-        .iter()
-        .map(|result| result.and_then(|(position, phasing)| encode_allele(position, phasing)))
-        .collect::<io::Result<_>>()?;
+#[cfg(test)]
+fn encode_genotype_str(src: &str) -> io::Result<Vec<i32>> {
+    let mut dst = Vec::new();
+    encode_genotype_str_into(src, &mut dst)?;
+    Ok(dst)
+}
 
-    if values.is_empty() {
+#[cfg(test)]
+fn encode_genotype(genotype: &dyn Genotype) -> io::Result<Vec<i32>> {
+    let mut dst = Vec::new();
+    encode_genotype_into(genotype, &mut dst)?;
+    Ok(dst)
+}
+
+fn encode_genotype_into(genotype: &dyn Genotype, dst: &mut Vec<i32>) -> io::Result<()> {
+    let start = dst.len();
+
+    for result in genotype.iter() {
+        let (position, phasing) = result?;
+        dst.push(encode_allele(position, phasing)?);
+    }
+
+    if dst.len() == start {
         Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "empty genotype",
         ))
     } else {
-        Ok(values)
+        Ok(())
     }
 }
 
@@ -851,80 +810,62 @@ fn encode_allele(position: Option<usize>, phasing: Phasing) -> io::Result<i32> {
     Ok(n)
 }
 
-fn write_int8_genotype_values<W>(
-    writer: &mut W,
-    raw_values: &[Vec<i32>],
+fn write_int8_genotype_values(
+    writer: &mut Vec<u8>,
+    raw_values: &[i32],
+    lens: &[usize],
     max_len: usize,
-) -> io::Result<()>
-where
-    W: Write,
-{
+) -> io::Result<()> {
     write_type(writer, Some(Type::Int8(max_len)))?;
 
-    for raw_value in raw_values {
-        let len = raw_value.len();
-        let pad = max_len - len;
-
-        for &n in raw_value {
-            write_i8(writer, n as i8)?;
-        }
-
-        for _ in 0..pad {
-            write_i8(writer, i8::from(Int8::EndOfVector))?;
-        }
-    }
+    write_padded(
+        writer,
+        raw_values,
+        lens,
+        max_len,
+        |n| (n as i8).to_le_bytes(),
+        i8::from(Int8::EndOfVector).to_le_bytes(),
+    );
 
     Ok(())
 }
 
-fn write_int16_genotype_values<W>(
-    writer: &mut W,
-    raw_values: &[Vec<i32>],
+fn write_int16_genotype_values(
+    writer: &mut Vec<u8>,
+    raw_values: &[i32],
+    lens: &[usize],
     max_len: usize,
-) -> io::Result<()>
-where
-    W: Write,
-{
+) -> io::Result<()> {
     write_type(writer, Some(Type::Int16(max_len)))?;
 
-    for raw_value in raw_values {
-        let len = raw_value.len();
-        let pad = max_len - len;
-
-        for &n in raw_value {
-            write_i16_le(writer, n as i16)?;
-        }
-
-        for _ in 0..pad {
-            write_i16_le(writer, i16::from(Int16::EndOfVector))?;
-        }
-    }
+    write_padded(
+        writer,
+        raw_values,
+        lens,
+        max_len,
+        |n| (n as i16).to_le_bytes(),
+        i16::from(Int16::EndOfVector).to_le_bytes(),
+    );
 
     Ok(())
 }
 
-fn write_int32_genotype_values<W>(
-    writer: &mut W,
-    raw_values: &[Vec<i32>],
+fn write_int32_genotype_values(
+    writer: &mut Vec<u8>,
+    raw_values: &[i32],
+    lens: &[usize],
     max_len: usize,
-) -> io::Result<()>
-where
-    W: Write,
-{
+) -> io::Result<()> {
     write_type(writer, Some(Type::Int32(max_len)))?;
 
-    for raw_value in raw_values {
-        let len = raw_value.len();
-        let pad = max_len - len;
-
-        for &n in raw_value {
-            write_i32_le(writer, n)?;
-        }
-
-        for _ in 0..pad {
-            write_i32_le(writer, i32::from(Int32::EndOfVector))?;
-        }
-    }
+    write_padded(
+        writer,
+        raw_values,
+        lens,
+        max_len,
+        i32::to_le_bytes,
+        i32::from(Int32::EndOfVector).to_le_bytes(),
+    );
 
     Ok(())
 }
@@ -937,7 +878,6 @@ mod tests {
     };
 
     use super::*;
-
     #[test]
     fn test_write_values_with_integer_values() -> Result<(), Box<dyn std::error::Error>> {
         fn t(

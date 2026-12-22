@@ -1,7 +1,7 @@
 mod key;
 mod values;
 
-use std::io::{self, Write};
+use std::io;
 
 use noodles_vcf::{self as vcf, header::StringMaps, variant::record::Samples};
 
@@ -10,17 +10,18 @@ use self::{
     values::{write_genotype_values, write_values},
 };
 
-pub fn write_samples<W, S>(
-    writer: &mut W,
+pub fn write_samples<S>(
+    writer: &mut Vec<u8>,
     header: &vcf::Header,
     string_maps: &StringMaps,
     samples: S,
 ) -> io::Result<()>
 where
-    W: Write,
     S: Samples,
 {
     use noodles_vcf::variant::record::samples::keys::key;
+
+    let sample_count = header.sample_names().len();
 
     for result in samples.series() {
         let series = result?;
@@ -28,7 +29,12 @@ where
         let key = series.name(header)?;
         write_key(writer, string_maps.strings(), key)?;
 
-        let values: Vec<_> = series.iter(header).collect::<io::Result<_>>()?;
+        // Sized up front to the header's sample count, so pushing does not reallocate.
+        let mut values = Vec::with_capacity(sample_count);
+
+        for result in series.iter(header) {
+            values.push(result?);
+        }
 
         let format = header.formats().get(key).ok_or_else(|| {
             io::Error::new(io::ErrorKind::InvalidInput, "missing FORMAT header record")
