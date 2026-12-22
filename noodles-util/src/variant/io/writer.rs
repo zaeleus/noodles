@@ -62,11 +62,10 @@ where
     /// writer.write_record(&header, &record)?;
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
-    pub fn write_record(
-        &mut self,
-        header: &vcf::Header,
-        record: &dyn vcf::variant::Record,
-    ) -> io::Result<()> {
+    pub fn write_record<R>(&mut self, header: &vcf::Header, record: &R) -> io::Result<()>
+    where
+        R: vcf::variant::Record,
+    {
         self.0.write_record(header, record)
     }
 }

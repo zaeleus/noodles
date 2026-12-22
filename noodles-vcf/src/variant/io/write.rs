@@ -8,5 +8,7 @@ pub trait Write {
     fn write_variant_header(&mut self, header: &Header) -> io::Result<()>;
 
     /// Writes a variant record.
-    fn write_variant_record(&mut self, header: &Header, record: &dyn Record) -> io::Result<()>;
+    fn write_variant_record<R>(&mut self, header: &Header, record: &R) -> io::Result<()>
+    where
+        R: Record;
 }

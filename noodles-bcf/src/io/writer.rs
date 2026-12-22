@@ -185,11 +185,10 @@ where
         self.write_header(header)
     }
 
-    fn write_variant_record(
-        &mut self,
-        header: &vcf::Header,
-        record: &dyn vcf::variant::Record,
-    ) -> io::Result<()> {
+    fn write_variant_record<R>(&mut self, header: &vcf::Header, record: &R) -> io::Result<()>
+    where
+        R: vcf::variant::Record,
+    {
         write_record(&mut self.inner, header, &self.string_maps, record)
     }
 }

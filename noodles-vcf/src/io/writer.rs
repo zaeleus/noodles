@@ -161,11 +161,10 @@ where
         self.write_header(header)
     }
 
-    fn write_variant_record(
-        &mut self,
-        header: &Header,
-        record: &dyn crate::variant::Record,
-    ) -> io::Result<()> {
+    fn write_variant_record<R>(&mut self, header: &Header, record: &R) -> io::Result<()>
+    where
+        R: crate::variant::Record,
+    {
         write_record(&mut self.inner, header, record)
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))
     }
