@@ -7,5 +7,5 @@ pub trait Ids {
     fn len(&self) -> usize;
 
     /// Returns an iterator over IDs.
-    fn iter(&self) -> Box<dyn Iterator<Item = &str> + '_>;
+    fn iter(&self) -> impl Iterator<Item = &str> + '_;
 }

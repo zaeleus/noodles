@@ -34,10 +34,37 @@ impl vcf::variant::record::Ids for Ids<'_> {
         }
     }
 
-    fn iter(&self) -> Box<dyn Iterator<Item = &str> + '_> {
+    fn iter(&self) -> impl Iterator<Item = &str> + '_ {
+        enum Iter<V, B> {
+            Vcf(V),
+            Bcf(B),
+        }
+
+        impl<'a, V, B> Iterator for Iter<V, B>
+        where
+            V: Iterator<Item = &'a str>,
+            B: Iterator<Item = &'a str>,
+        {
+            type Item = &'a str;
+
+            fn next(&mut self) -> Option<Self::Item> {
+                match self {
+                    Self::Vcf(iter) => iter.next(),
+                    Self::Bcf(iter) => iter.next(),
+                }
+            }
+
+            fn size_hint(&self) -> (usize, Option<usize>) {
+                match self {
+                    Self::Vcf(iter) => iter.size_hint(),
+                    Self::Bcf(iter) => iter.size_hint(),
+                }
+            }
+        }
+
         match &self.0 {
-            Inner::Vcf(ids) => ids.iter(),
-            Inner::Bcf(ids) => ids.iter(),
+            Inner::Vcf(ids) => Iter::Vcf(ids.iter()),
+            Inner::Bcf(ids) => Iter::Bcf(ids.iter()),
         }
     }
 }

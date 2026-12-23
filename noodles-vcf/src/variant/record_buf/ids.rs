@@ -41,8 +41,8 @@ impl crate::variant::record::Ids for Ids {
         self.0.len()
     }
 
-    fn iter(&self) -> Box<dyn Iterator<Item = &str> + '_> {
-        Box::new(self.0.iter().map(|id| id.as_ref()))
+    fn iter(&self) -> impl Iterator<Item = &str> + '_ {
+        self.0.iter().map(|id| id.as_ref())
     }
 }
 
@@ -55,7 +55,7 @@ impl crate::variant::record::Ids for &Ids {
         self.0.len()
     }
 
-    fn iter(&self) -> Box<dyn Iterator<Item = &str> + '_> {
-        Box::new(self.0.iter().map(|id| id.as_ref()))
+    fn iter(&self) -> impl Iterator<Item = &str> + '_ {
+        self.0.iter().map(|id| id.as_ref())
     }
 }

@@ -1,4 +1,4 @@
-use std::{iter, str};
+use std::str;
 
 use noodles_vcf as vcf;
 
@@ -27,18 +27,20 @@ impl vcf::variant::record::Ids for Ids<'_> {
         self.iter().count()
     }
 
-    fn iter(&self) -> Box<dyn Iterator<Item = &str> + '_> {
+    fn iter(&self) -> impl Iterator<Item = &str> + '_ {
         const DELIMITER: u8 = b';';
 
-        if self.is_empty() {
-            Box::new(iter::empty())
+        let iter = if self.is_empty() {
+            None
         } else {
-            Box::new(
+            Some(
                 self.0
                     .split(|&b| b == DELIMITER)
                     .map(|buf| str::from_utf8(buf).unwrap()), // TODO
             )
-        }
+        };
+
+        iter.into_iter().flatten()
     }
 }
 

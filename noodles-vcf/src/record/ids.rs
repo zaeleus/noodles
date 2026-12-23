@@ -1,4 +1,4 @@
-use std::{fmt, iter};
+use std::fmt;
 
 use memchr::memchr_iter;
 
@@ -37,12 +37,14 @@ impl crate::variant::record::Ids for Ids<'_> {
         count(self.0)
     }
 
-    fn iter(&self) -> Box<dyn Iterator<Item = &str> + '_> {
-        if self.is_empty() {
-            return Box::new(iter::empty());
-        }
+    fn iter(&self) -> impl Iterator<Item = &str> + '_ {
+        let iter = if self.is_empty() {
+            None
+        } else {
+            Some(self.0.split(DELIMITER))
+        };
 
-        Box::new(self.0.split(DELIMITER))
+        iter.into_iter().flatten()
     }
 }
 
