@@ -30,6 +30,11 @@ pub trait Record {
     where
         Self: 'a;
 
+    /// The alternate bases type.
+    type AlternateBases<'a>: AlternateBases
+    where
+        Self: 'a;
+
     /// Returns the reference sequence name.
     fn reference_sequence_name<'a, 'h: 'a>(&'a self, header: &'h Header) -> io::Result<&'a str>;
 
@@ -45,7 +50,7 @@ pub trait Record {
     fn reference_bases(&self) -> Self::ReferenceBases<'_>;
 
     /// Returns the alternate bases.
-    fn alternate_bases(&self) -> Box<dyn AlternateBases + '_>;
+    fn alternate_bases(&self) -> Self::AlternateBases<'_>;
 
     /// Returns the quality scores.
     fn quality_score(&self) -> Option<io::Result<f32>>;

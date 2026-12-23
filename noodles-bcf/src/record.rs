@@ -256,6 +256,7 @@ impl fmt::Debug for Record {
 impl vcf::variant::Record for Record {
     type Ids<'a> = Ids<'a>;
     type ReferenceBases<'a> = ReferenceBases<'a>;
+    type AlternateBases<'a> = AlternateBases<'a>;
 
     fn reference_sequence_name<'a, 'h: 'a>(
         &'a self,
@@ -276,8 +277,8 @@ impl vcf::variant::Record for Record {
         self.reference_bases()
     }
 
-    fn alternate_bases(&self) -> Box<dyn vcf::variant::record::AlternateBases + '_> {
-        Box::new(self.alternate_bases())
+    fn alternate_bases(&self) -> Self::AlternateBases<'_> {
+        self.alternate_bases()
     }
 
     fn quality_score(&self) -> Option<io::Result<f32>> {

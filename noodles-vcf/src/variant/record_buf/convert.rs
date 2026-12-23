@@ -5,7 +5,7 @@ use crate::{
     Header,
     variant::{
         Record,
-        record::{Ids, ReferenceBases},
+        record::{AlternateBases, Ids, ReferenceBases},
     },
 };
 
