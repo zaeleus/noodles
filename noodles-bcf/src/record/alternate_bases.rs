@@ -30,21 +30,21 @@ impl vcf::variant::record::AlternateBases for AlternateBases<'_> {
         self.len
     }
 
-    fn iter(&self) -> Box<dyn Iterator<Item = io::Result<Option<&str>>> + '_> {
+    fn iter(&self) -> impl Iterator<Item = io::Result<Option<&str>>> + '_ {
         use super::{Value, value::read_value};
 
         const MISSING: &str = ".";
 
         let mut src = self.src;
 
-        Box::new((0..self.len()).map(move |_| match read_value(&mut src)? {
+        (0..self.len()).map(move |_| match read_value(&mut src)? {
             Some(Value::String(None | Some(MISSING))) => Ok(None),
             Some(Value::String(Some(value))) => Ok(Some(value)),
             _ => Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "invalid alt value",
             )),
-        }))
+        })
     }
 }
 

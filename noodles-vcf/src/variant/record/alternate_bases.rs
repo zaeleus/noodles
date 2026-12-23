@@ -9,5 +9,5 @@ pub trait AlternateBases {
     fn len(&self) -> usize;
 
     /// Returns an iterator over alternate bases.
-    fn iter(&self) -> Box<dyn Iterator<Item = io::Result<Option<&str>>> + '_>;
+    fn iter(&self) -> impl Iterator<Item = io::Result<Option<&str>>> + '_;
 }

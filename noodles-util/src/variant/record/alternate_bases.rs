@@ -36,10 +36,37 @@ impl vcf::variant::record::AlternateBases for AlternateBases<'_> {
         }
     }
 
-    fn iter(&self) -> Box<dyn Iterator<Item = io::Result<Option<&str>>> + '_> {
+    fn iter(&self) -> impl Iterator<Item = io::Result<Option<&str>>> + '_ {
+        enum Iter<V, B> {
+            Vcf(V),
+            Bcf(B),
+        }
+
+        impl<'a, V, B> Iterator for Iter<V, B>
+        where
+            V: Iterator<Item = io::Result<Option<&'a str>>>,
+            B: Iterator<Item = io::Result<Option<&'a str>>>,
+        {
+            type Item = io::Result<Option<&'a str>>;
+
+            fn next(&mut self) -> Option<Self::Item> {
+                match self {
+                    Self::Vcf(iter) => iter.next(),
+                    Self::Bcf(iter) => iter.next(),
+                }
+            }
+
+            fn size_hint(&self) -> (usize, Option<usize>) {
+                match self {
+                    Self::Vcf(iter) => iter.size_hint(),
+                    Self::Bcf(iter) => iter.size_hint(),
+                }
+            }
+        }
+
         match &self.0 {
-            Inner::Vcf(bases) => bases.iter(),
-            Inner::Bcf(bases) => bases.iter(),
+            Inner::Vcf(bases) => Iter::Vcf(bases.iter()),
+            Inner::Bcf(bases) => Iter::Bcf(bases.iter()),
         }
     }
 }

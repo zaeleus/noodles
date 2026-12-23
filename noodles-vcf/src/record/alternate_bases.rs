@@ -1,4 +1,4 @@
-use std::{fmt, io, iter};
+use std::{fmt, io};
 
 use memchr::memchr_iter;
 
@@ -42,11 +42,11 @@ impl crate::variant::record::AlternateBases for AlternateBases<'_> {
         }
     }
 
-    fn iter(&self) -> Box<dyn Iterator<Item = io::Result<Option<&str>>> + '_> {
-        if self.is_empty() {
-            Box::new(iter::empty())
+    fn iter(&self) -> impl Iterator<Item = io::Result<Option<&str>>> + '_ {
+        let iter = if self.is_empty() {
+            None
         } else {
-            Box::new(
+            Some(
                 self.0
                     .split(DELIMITER)
                     .map(|s| match s {
@@ -55,7 +55,9 @@ impl crate::variant::record::AlternateBases for AlternateBases<'_> {
                     })
                     .map(Ok),
             )
-        }
+        };
+
+        iter.into_iter().flatten()
     }
 }
 
