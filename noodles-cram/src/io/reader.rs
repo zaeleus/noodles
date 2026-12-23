@@ -405,3 +405,44 @@ where
         )
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use noodles_sam::alignment::{RecordBuf, io::Write as _, record::Flags};
+
+    use super::*;
+    use crate::io::Writer;
+
+    #[test]
+    fn test_read_unmapped_records_without_bases() -> io::Result<()> {
+        let header = sam::Header::default();
+        let expected = vec![
+            RecordBuf::builder()
+                .set_name("r1")
+                .set_flags(Flags::UNMAPPED)
+                .build(),
+            RecordBuf::builder()
+                .set_name("r2")
+                .set_flags(Flags::UNMAPPED)
+                .build(),
+        ];
+
+        let mut dst = Vec::new();
+        let mut writer = Writer::new(&mut dst);
+        writer.write_header(&header)?;
+
+        for record in &expected {
+            writer.write_alignment_record(&header, record)?;
+        }
+
+        writer.try_finish(&header)?;
+
+        let mut reader = Reader::new(&dst[..]);
+        let actual_header = reader.read_header()?;
+        let actual: Vec<_> = reader.records(&actual_header).collect::<io::Result<_>>()?;
+
+        assert_eq!(actual, expected);
+
+        Ok(())
+    }
+}
