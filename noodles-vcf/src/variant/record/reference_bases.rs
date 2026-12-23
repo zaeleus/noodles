@@ -9,7 +9,7 @@ pub trait ReferenceBases {
     fn len(&self) -> usize;
 
     /// Returns an iterator over reference bases.
-    fn iter(&self) -> Box<dyn Iterator<Item = io::Result<u8>> + '_>;
+    fn iter(&self) -> impl Iterator<Item = io::Result<u8>> + '_;
 }
 
 impl ReferenceBases for &str {
@@ -21,7 +21,7 @@ impl ReferenceBases for &str {
         str::len(self)
     }
 
-    fn iter(&self) -> Box<dyn Iterator<Item = io::Result<u8>> + '_> {
-        Box::new(self.as_bytes().iter().copied().map(Ok))
+    fn iter(&self) -> impl Iterator<Item = io::Result<u8>> + '_ {
+        self.as_bytes().iter().copied().map(Ok)
     }
 }

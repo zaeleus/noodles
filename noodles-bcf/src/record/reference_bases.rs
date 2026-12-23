@@ -27,7 +27,7 @@ impl vcf::variant::record::ReferenceBases for ReferenceBases<'_> {
         self.0.len()
     }
 
-    fn iter(&self) -> Box<dyn Iterator<Item = io::Result<u8>> + '_> {
-        Box::new(self.0.iter().copied().map(Ok))
+    fn iter(&self) -> impl Iterator<Item = io::Result<u8>> + '_ {
+        self.0.iter().copied().map(Ok)
     }
 }

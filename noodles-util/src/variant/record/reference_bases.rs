@@ -36,10 +36,12 @@ impl vcf::variant::record::ReferenceBases for ReferenceBases<'_> {
         }
     }
 
-    fn iter(&self) -> Box<dyn Iterator<Item = io::Result<u8>> + '_> {
-        match &self.0 {
-            Inner::Vcf(bases) => bases.iter(),
-            Inner::Bcf(bases) => bases.iter(),
-        }
+    fn iter(&self) -> impl Iterator<Item = io::Result<u8>> + '_ {
+        let buf = match &self.0 {
+            Inner::Vcf(bases) => bases.as_bytes(),
+            Inner::Bcf(bases) => bases.as_ref(),
+        };
+
+        buf.iter().copied().map(Ok)
     }
 }
