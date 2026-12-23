@@ -77,6 +77,10 @@ impl Byte {
         external_data_readers: &mut ExternalDataReaders<'de>,
         len: usize,
     ) -> io::Result<Cow<'de, [u8]>> {
+        if len == 0 {
+            return Ok(Cow::from(&[]));
+        }
+
         match self {
             Self::External(i) => {
                 let src = external_data_readers.get_index_mut(*i);
@@ -194,6 +198,13 @@ mod tests {
             &Encoding::new(compression_header::encoding::codec::Byte::External {
                 block_content_id: 1,
             }),
+            0,
+            b"",
+        )?;
+        t(
+            &Encoding::new(compression_header::encoding::codec::Byte::External {
+                block_content_id: 1,
+            }),
             4,
             b"ndls",
         )?;
@@ -219,6 +230,10 @@ mod tests {
 
         // missing data series
         let codec = Byte::resolve(None, DataSeries::BamFlags, &external_data_readers);
+        assert_eq!(
+            codec.decode_take(&mut core_data_reader, &mut external_data_readers, 0)?,
+            &[][..]
+        );
         assert!(matches!(
             codec.decode_take(&mut core_data_reader, &mut external_data_readers, 4),
             Err(e) if e.kind() == io::ErrorKind::InvalidData
@@ -232,6 +247,10 @@ mod tests {
             Some(&encoding),
             DataSeries::BamFlags,
             &external_data_readers,
+        );
+        assert_eq!(
+            codec.decode_take(&mut core_data_reader, &mut external_data_readers, 0)?,
+            &[][..]
         );
         assert!(matches!(
             codec.decode_take(&mut core_data_reader, &mut external_data_readers, 4),
