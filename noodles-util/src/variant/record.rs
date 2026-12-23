@@ -1,8 +1,14 @@
+//! Variant record.
+
+mod ids;
+
 use std::io;
 
 use noodles_bcf as bcf;
 use noodles_core::Position;
 use noodles_vcf as vcf;
+
+pub use self::ids::Ids;
 
 /// A variant record.
 #[derive(Clone, Debug)]
@@ -14,6 +20,8 @@ pub enum Record {
 }
 
 impl vcf::variant::Record for Record {
+    type Ids<'a> = Ids<'a>;
+
     fn reference_sequence_name<'a, 'h: 'a>(
         &'a self,
         header: &'h vcf::Header,
@@ -31,10 +39,10 @@ impl vcf::variant::Record for Record {
         }
     }
 
-    fn ids(&self) -> Box<dyn vcf::variant::record::Ids + '_> {
+    fn ids(&self) -> Self::Ids<'_> {
         match self {
-            Record::Vcf(record) => vcf::variant::Record::ids(record),
-            Record::Bcf(record) => vcf::variant::Record::ids(record),
+            Record::Vcf(record) => Ids::vcf(record.ids()),
+            Record::Bcf(record) => Ids::bcf(record.ids()),
         }
     }
 

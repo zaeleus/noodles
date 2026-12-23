@@ -20,6 +20,11 @@ use crate::{Header, header::FileFormat};
 
 /// A variant record.
 pub trait Record {
+    /// The IDs type.
+    type Ids<'a>: Ids
+    where
+        Self: 'a;
+
     /// Returns the reference sequence name.
     fn reference_sequence_name<'a, 'h: 'a>(&'a self, header: &'h Header) -> io::Result<&'a str>;
 
@@ -29,7 +34,7 @@ pub trait Record {
     fn variant_start(&self) -> Option<io::Result<Position>>;
 
     /// Returns the IDs.
-    fn ids(&self) -> Box<dyn Ids + '_>;
+    fn ids(&self) -> Self::Ids<'_>;
 
     /// Returns the reference bases.
     fn reference_bases(&self) -> Box<dyn ReferenceBases + '_>;

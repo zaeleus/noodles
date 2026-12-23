@@ -111,6 +111,8 @@ impl TryFrom<&[u8]> for Record {
 }
 
 impl crate::variant::Record for Record {
+    type Ids<'a> = Ids<'a>;
+
     fn reference_sequence_name<'a, 'h: 'a>(&'a self, _: &'h Header) -> io::Result<&'a str> {
         Ok(self.reference_sequence_name())
     }
@@ -119,8 +121,8 @@ impl crate::variant::Record for Record {
         self.variant_start()
     }
 
-    fn ids(&self) -> Box<dyn crate::variant::record::Ids + '_> {
-        Box::new(self.ids())
+    fn ids(&self) -> Self::Ids<'_> {
+        self.ids()
     }
 
     fn reference_bases(&self) -> Box<dyn crate::variant::record::ReferenceBases + '_> {

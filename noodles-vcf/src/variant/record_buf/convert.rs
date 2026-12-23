@@ -1,7 +1,10 @@
 use std::io;
 
 use super::RecordBuf;
-use crate::{Header, variant::Record};
+use crate::{
+    Header,
+    variant::{Record, record::Ids},
+};
 
 impl RecordBuf {
     /// Converts a variant record to a buffer.

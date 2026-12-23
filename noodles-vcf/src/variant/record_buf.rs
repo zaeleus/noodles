@@ -484,6 +484,8 @@ impl Default for RecordBuf {
 }
 
 impl super::Record for RecordBuf {
+    type Ids<'a> = &'a Ids;
+
     fn reference_sequence_name<'a, 'h: 'a>(&'a self, _: &'h Header) -> io::Result<&'a str> {
         Ok(self.reference_sequence_name())
     }
@@ -492,8 +494,8 @@ impl super::Record for RecordBuf {
         self.variant_start().map(Ok)
     }
 
-    fn ids(&self) -> Box<dyn super::record::Ids + '_> {
-        Box::new(self.ids())
+    fn ids(&self) -> Self::Ids<'_> {
+        self.ids()
     }
 
     fn reference_bases(&self) -> Box<dyn super::record::ReferenceBases + '_> {
