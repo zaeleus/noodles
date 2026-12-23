@@ -25,17 +25,3 @@ impl ReferenceBases for &str {
         Box::new(self.as_bytes().iter().copied().map(Ok))
     }
 }
-
-impl ReferenceBases for Box<dyn ReferenceBases + '_> {
-    fn is_empty(&self) -> bool {
-        (**self).is_empty()
-    }
-
-    fn len(&self) -> usize {
-        (**self).len()
-    }
-
-    fn iter(&self) -> Box<dyn Iterator<Item = io::Result<u8>> + '_> {
-        (**self).iter()
-    }
-}

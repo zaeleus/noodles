@@ -3,7 +3,10 @@ use std::io;
 use super::RecordBuf;
 use crate::{
     Header,
-    variant::{Record, record::Ids},
+    variant::{
+        Record,
+        record::{Ids, ReferenceBases},
+    },
 };
 
 impl RecordBuf {

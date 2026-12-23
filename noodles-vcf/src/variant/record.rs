@@ -25,6 +25,11 @@ pub trait Record {
     where
         Self: 'a;
 
+    /// The reference bases type.
+    type ReferenceBases<'a>: ReferenceBases
+    where
+        Self: 'a;
+
     /// Returns the reference sequence name.
     fn reference_sequence_name<'a, 'h: 'a>(&'a self, header: &'h Header) -> io::Result<&'a str>;
 
@@ -37,7 +42,7 @@ pub trait Record {
     fn ids(&self) -> Self::Ids<'_>;
 
     /// Returns the reference bases.
-    fn reference_bases(&self) -> Box<dyn ReferenceBases + '_>;
+    fn reference_bases(&self) -> Self::ReferenceBases<'_>;
 
     /// Returns the alternate bases.
     fn alternate_bases(&self) -> Box<dyn AlternateBases + '_>;
@@ -87,14 +92,14 @@ pub trait Record {
             }
 
             let reference_bases = self.reference_bases();
-            let len = reference_bases_len(reference_bases.as_ref())?;
+            let len = reference_bases_len(&reference_bases)?;
             let start = self.variant_start().transpose()?.unwrap_or(Position::MIN);
             return resolve_end(start, len);
         }
 
         let start = self.variant_start().transpose()?.unwrap_or(Position::MIN);
         let reference_bases = self.reference_bases();
-        let len = reference_bases_len(reference_bases.as_ref())?;
+        let len = reference_bases_len(&reference_bases)?;
         let mut end = resolve_end(start, len)?;
 
         if let Some(Some(len)) =
