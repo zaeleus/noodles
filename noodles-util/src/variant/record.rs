@@ -1,6 +1,7 @@
 //! Variant record.
 
 mod alternate_bases;
+mod filters;
 mod ids;
 mod reference_bases;
 
@@ -10,7 +11,9 @@ use noodles_bcf as bcf;
 use noodles_core::Position;
 use noodles_vcf as vcf;
 
-pub use self::{alternate_bases::AlternateBases, ids::Ids, reference_bases::ReferenceBases};
+pub use self::{
+    alternate_bases::AlternateBases, filters::Filters, ids::Ids, reference_bases::ReferenceBases,
+};
 
 /// A variant record.
 #[derive(Clone, Debug)]
@@ -25,6 +28,7 @@ impl vcf::variant::Record for Record {
     type Ids<'a> = Ids<'a>;
     type ReferenceBases<'a> = ReferenceBases<'a>;
     type AlternateBases<'a> = AlternateBases<'a>;
+    type Filters<'a> = Filters<'a>;
 
     fn reference_sequence_name<'a, 'h: 'a>(
         &'a self,
@@ -71,10 +75,10 @@ impl vcf::variant::Record for Record {
         }
     }
 
-    fn filters(&self) -> Box<dyn vcf::variant::record::Filters + '_> {
+    fn filters(&self) -> Self::Filters<'_> {
         match self {
-            Record::Vcf(record) => vcf::variant::Record::filters(record),
-            Record::Bcf(record) => vcf::variant::Record::filters(record),
+            Self::Vcf(record) => Filters::vcf(record.filters()),
+            Self::Bcf(record) => Filters::bcf(record.filters()),
         }
     }
 

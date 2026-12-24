@@ -257,6 +257,7 @@ impl vcf::variant::Record for Record {
     type Ids<'a> = Ids<'a>;
     type ReferenceBases<'a> = ReferenceBases<'a>;
     type AlternateBases<'a> = AlternateBases<'a>;
+    type Filters<'a> = Filters<'a>;
 
     fn reference_sequence_name<'a, 'h: 'a>(
         &'a self,
@@ -285,8 +286,8 @@ impl vcf::variant::Record for Record {
         self.quality_score().transpose()
     }
 
-    fn filters(&self) -> Box<dyn vcf::variant::record::Filters + '_> {
-        Box::new(self.filters())
+    fn filters(&self) -> Self::Filters<'_> {
+        self.filters()
     }
 
     fn info(&self) -> Box<dyn vcf::variant::record::Info + '_> {

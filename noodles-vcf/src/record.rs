@@ -114,6 +114,7 @@ impl crate::variant::Record for Record {
     type Ids<'a> = Ids<'a>;
     type ReferenceBases<'a> = &'a str;
     type AlternateBases<'a> = AlternateBases<'a>;
+    type Filters<'a> = Filters<'a>;
 
     fn reference_sequence_name<'a, 'h: 'a>(&'a self, _: &'h Header) -> io::Result<&'a str> {
         Ok(self.reference_sequence_name())
@@ -139,8 +140,8 @@ impl crate::variant::Record for Record {
         self.quality_score()
     }
 
-    fn filters(&self) -> Box<dyn crate::variant::record::Filters + '_> {
-        Box::new(self.filters())
+    fn filters(&self) -> Self::Filters<'_> {
+        self.filters()
     }
 
     fn info(&self) -> Box<dyn crate::variant::record::Info + '_> {

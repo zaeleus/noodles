@@ -487,6 +487,7 @@ impl super::Record for RecordBuf {
     type Ids<'a> = &'a Ids;
     type ReferenceBases<'a> = &'a str;
     type AlternateBases<'a> = &'a AlternateBases;
+    type Filters<'a> = &'a Filters;
 
     fn reference_sequence_name<'a, 'h: 'a>(&'a self, _: &'h Header) -> io::Result<&'a str> {
         Ok(self.reference_sequence_name())
@@ -512,8 +513,8 @@ impl super::Record for RecordBuf {
         self.quality_score().map(Ok)
     }
 
-    fn filters(&self) -> Box<dyn super::record::Filters + '_> {
-        Box::new(self.filters())
+    fn filters(&self) -> Self::Filters<'_> {
+        self.filters()
     }
 
     fn info(&self) -> Box<dyn super::record::Info + '_> {
