@@ -77,11 +77,8 @@ impl crate::variant::record::Filters for Filters {
         self.0.len()
     }
 
-    fn iter<'a, 'h: 'a>(
-        &'a self,
-        _: &'h Header,
-    ) -> Box<dyn Iterator<Item = io::Result<&'a str>> + 'a> {
-        Box::new(self.0.iter().map(|filter| Ok(filter.as_ref())))
+    fn iter<'a, 'h: 'a>(&'a self, _: &'h Header) -> impl Iterator<Item = io::Result<&'a str>> + 'a {
+        self.0.iter().map(|filter| Ok(filter.as_ref()))
     }
 }
 
@@ -94,10 +91,7 @@ impl crate::variant::record::Filters for &Filters {
         self.0.len()
     }
 
-    fn iter<'a, 'h: 'a>(
-        &'a self,
-        _: &'h Header,
-    ) -> Box<dyn Iterator<Item = io::Result<&'a str>> + 'a> {
-        Box::new(self.0.iter().map(|filter| Ok(filter.as_ref())))
+    fn iter<'a, 'h: 'a>(&'a self, _: &'h Header) -> impl Iterator<Item = io::Result<&'a str>> + 'a {
+        self.0.iter().map(|filter| Ok(filter.as_ref()))
     }
 }

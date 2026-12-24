@@ -39,10 +39,37 @@ impl vcf::variant::record::Filters for Filters<'_> {
     fn iter<'a, 'h: 'a>(
         &'a self,
         header: &'h noodles_vcf::Header,
-    ) -> Box<dyn Iterator<Item = io::Result<&'a str>> + 'a> {
+    ) -> impl Iterator<Item = io::Result<&'a str>> + 'a {
+        enum Iter<V, B> {
+            Vcf(V),
+            Bcf(B),
+        }
+
+        impl<'a, V, B> Iterator for Iter<V, B>
+        where
+            V: Iterator<Item = io::Result<&'a str>>,
+            B: Iterator<Item = io::Result<&'a str>>,
+        {
+            type Item = io::Result<&'a str>;
+
+            fn next(&mut self) -> Option<Self::Item> {
+                match self {
+                    Self::Vcf(iter) => iter.next(),
+                    Self::Bcf(iter) => iter.next(),
+                }
+            }
+
+            fn size_hint(&self) -> (usize, Option<usize>) {
+                match self {
+                    Self::Vcf(iter) => iter.size_hint(),
+                    Self::Bcf(iter) => iter.size_hint(),
+                }
+            }
+        }
+
         match &self.0 {
-            Inner::Vcf(filters) => filters.iter(header),
-            Inner::Bcf(filters) => filters.iter(header),
+            Inner::Vcf(filters) => Iter::Vcf(filters.iter(header)),
+            Inner::Bcf(filters) => Iter::Bcf(filters.iter(header)),
         }
     }
 }

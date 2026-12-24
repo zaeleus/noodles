@@ -14,7 +14,7 @@ pub trait Filters {
     fn iter<'a, 'h: 'a>(
         &'a self,
         header: &'h Header,
-    ) -> Box<dyn Iterator<Item = io::Result<&'a str>> + 'a>;
+    ) -> impl Iterator<Item = io::Result<&'a str>> + 'a;
 
     /// Returns whether this is a `PASS` filter.
     fn is_pass(&self, header: &Header) -> io::Result<bool> {

@@ -1,4 +1,4 @@
-use std::{io, iter, mem};
+use std::{io, iter};
 
 use noodles_vcf as vcf;
 
@@ -13,7 +13,7 @@ impl<'r> Filters<'r> {
         Self(src)
     }
 
-    fn indices(&self) -> Box<dyn Iterator<Item = io::Result<usize>> + '_> {
+    fn indices(&self) -> impl Iterator<Item = io::Result<usize>> + '_ {
         fn invalid_value_error() -> io::Error {
             io::Error::new(io::ErrorKind::InvalidData, "invalid value")
         }
@@ -21,24 +21,45 @@ impl<'r> Filters<'r> {
         let mut src = self.as_ref();
 
         // SAFETY: The type is guaranteed to be an integer type.
-        let iter: Box<dyn Iterator<Item = io::Result<usize>>> = match read_type(&mut src).unwrap() {
-            None => Box::new(iter::empty()),
-            Some(Type::Int8(_)) => Box::new(
-                src.iter()
-                    .map(|&n| usize::try_from(n as i8).map_err(|_| invalid_value_error())),
-            ),
-            Some(Type::Int16(_)) => Box::new(src.chunks(mem::size_of::<i16>()).map(|chunk| {
-                let buf = chunk.try_into().map_err(|_| invalid_value_error())?;
-                usize::try_from(i16::from_le_bytes(buf)).map_err(|_| invalid_value_error())
-            })),
-            Some(Type::Int32(_)) => Box::new(src.chunks(mem::size_of::<i32>()).map(|chunk| {
-                let buf = chunk.try_into().map_err(|_| invalid_value_error())?;
-                usize::try_from(i32::from_le_bytes(buf)).map_err(|_| invalid_value_error())
-            })),
-            _ => unreachable!(),
-        };
+        let ty = read_type(&mut src).unwrap();
 
-        iter
+        iter::from_fn(move || {
+            if src.is_empty() {
+                return None;
+            }
+
+            let n = match ty {
+                None => return None,
+                Some(Type::Int8(_)) => {
+                    let ([b0], rest) = src.split_first_chunk()?;
+                    src = rest;
+                    i32::from(*b0 as i8)
+                }
+                Some(Type::Int16(_)) => {
+                    let Some((buf, rest)) = src.split_first_chunk::<2>() else {
+                        src = &[];
+                        return Some(Err(invalid_value_error()));
+                    };
+
+                    src = rest;
+
+                    i32::from(i16::from_le_bytes(*buf))
+                }
+                Some(Type::Int32(_)) => {
+                    let Some((buf, rest)) = src.split_first_chunk::<4>() else {
+                        src = &[];
+                        return Some(Err(invalid_value_error()));
+                    };
+
+                    src = rest;
+
+                    i32::from_le_bytes(*buf)
+                }
+                _ => unreachable!(),
+            };
+
+            Some(usize::try_from(n).map_err(|_| invalid_value_error()))
+        })
     }
 }
 
@@ -69,8 +90,8 @@ impl vcf::variant::record::Filters for Filters<'_> {
     fn iter<'a, 'h: 'a>(
         &'a self,
         header: &'h vcf::Header,
-    ) -> Box<dyn Iterator<Item = io::Result<&'a str>> + 'a> {
-        Box::new(self.indices().map(|result| {
+    ) -> impl Iterator<Item = io::Result<&'a str>> + 'a {
+        self.indices().map(|result| {
             result.and_then(|i| {
                 header.string_maps().strings().get_index(i).ok_or_else(|| {
                     io::Error::new(
@@ -79,7 +100,7 @@ impl vcf::variant::record::Filters for Filters<'_> {
                     )
                 })
             })
-        }))
+        })
     }
 }
 

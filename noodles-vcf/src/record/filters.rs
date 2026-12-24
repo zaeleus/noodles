@@ -31,10 +31,7 @@ impl crate::variant::record::Filters for Filters<'_> {
         count(self.0)
     }
 
-    fn iter<'a, 'h: 'a>(
-        &'a self,
-        _: &'h Header,
-    ) -> Box<dyn Iterator<Item = io::Result<&'a str>> + 'a> {
+    fn iter<'a, 'h: 'a>(&'a self, _: &'h Header) -> impl Iterator<Item = io::Result<&'a str>> + 'a {
         iter(self.0)
     }
 }
@@ -54,12 +51,14 @@ fn count(s: &str) -> usize {
     }
 }
 
-fn iter(s: &str) -> Box<dyn Iterator<Item = io::Result<&str>> + '_> {
-    if s.is_empty() {
-        Box::new(std::iter::empty())
+fn iter(s: &str) -> impl Iterator<Item = io::Result<&str>> {
+    let iter = if s.is_empty() {
+        None
     } else {
-        Box::new(s.split(DELIMITER).map(Ok))
-    }
+        Some(s.split(DELIMITER).map(Ok))
+    };
+
+    iter.into_iter().flatten()
 }
 
 #[cfg(test)]
