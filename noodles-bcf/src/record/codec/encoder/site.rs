@@ -11,7 +11,10 @@ use std::io::{self, Write};
 use noodles_vcf::{
     self as vcf,
     header::StringMaps,
-    variant::{Record, record::AlternateBases},
+    variant::{
+        Record,
+        record::{AlternateBases, Info},
+    },
 };
 
 use self::{
@@ -45,7 +48,7 @@ where
     let quality_score = record.quality_score().transpose()?;
     write_quality_score(writer, quality_score)?;
 
-    write_info_field_count(writer, record.info().as_ref().len())?;
+    write_info_field_count(writer, record.info().len())?;
     write_allele_count(writer, record.alternate_bases().len())?;
 
     let samples = record.samples()?;

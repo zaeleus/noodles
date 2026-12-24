@@ -3,6 +3,7 @@
 mod alternate_bases;
 mod filters;
 mod ids;
+mod info;
 mod reference_bases;
 
 use std::io;
@@ -12,7 +13,8 @@ use noodles_core::Position;
 use noodles_vcf as vcf;
 
 pub use self::{
-    alternate_bases::AlternateBases, filters::Filters, ids::Ids, reference_bases::ReferenceBases,
+    alternate_bases::AlternateBases, filters::Filters, ids::Ids, info::Info,
+    reference_bases::ReferenceBases,
 };
 
 /// A variant record.
@@ -29,6 +31,7 @@ impl vcf::variant::Record for Record {
     type ReferenceBases<'a> = ReferenceBases<'a>;
     type AlternateBases<'a> = AlternateBases<'a>;
     type Filters<'a> = Filters<'a>;
+    type Info<'a> = Info<'a>;
 
     fn reference_sequence_name<'a, 'h: 'a>(
         &'a self,
@@ -82,10 +85,10 @@ impl vcf::variant::Record for Record {
         }
     }
 
-    fn info(&self) -> Box<dyn vcf::variant::record::Info + '_> {
+    fn info(&self) -> Self::Info<'_> {
         match self {
-            Record::Vcf(record) => vcf::variant::Record::info(record),
-            Record::Bcf(record) => vcf::variant::Record::info(record),
+            Self::Vcf(record) => Info::vcf(record.info()),
+            Self::Bcf(record) => Info::bcf(record.info()),
         }
     }
 

@@ -40,6 +40,11 @@ pub trait Record {
     where
         Self: 'a;
 
+    /// The info fields type.
+    type Info<'a>: Info
+    where
+        Self: 'a;
+
     /// Returns the reference sequence name.
     fn reference_sequence_name<'a, 'h: 'a>(&'a self, header: &'h Header) -> io::Result<&'a str>;
 
@@ -64,7 +69,7 @@ pub trait Record {
     fn filters(&self) -> Self::Filters<'_>;
 
     /// Return the info fields.
-    fn info(&self) -> Box<dyn Info + '_>;
+    fn info(&self) -> Self::Info<'_>;
 
     /// Returns the samples.
     fn samples(&self) -> io::Result<Box<dyn Samples + '_>>;

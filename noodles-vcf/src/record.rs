@@ -115,6 +115,7 @@ impl crate::variant::Record for Record {
     type ReferenceBases<'a> = &'a str;
     type AlternateBases<'a> = AlternateBases<'a>;
     type Filters<'a> = Filters<'a>;
+    type Info<'a> = Info<'a>;
 
     fn reference_sequence_name<'a, 'h: 'a>(&'a self, _: &'h Header) -> io::Result<&'a str> {
         Ok(self.reference_sequence_name())
@@ -144,8 +145,8 @@ impl crate::variant::Record for Record {
         self.filters()
     }
 
-    fn info(&self) -> Box<dyn crate::variant::record::Info + '_> {
-        Box::new(self.info())
+    fn info(&self) -> Self::Info<'_> {
+        self.info()
     }
 
     fn samples(&self) -> io::Result<Box<dyn crate::variant::record::Samples + '_>> {
