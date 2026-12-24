@@ -68,11 +68,11 @@ impl vcf::variant::record::Info for Info<'_> {
     fn iter<'a, 'h: 'a>(
         &'a self,
         header: &'h vcf::Header,
-    ) -> Box<dyn Iterator<Item = io::Result<(&'a str, Option<Value<'a>>)>> + 'a> {
+    ) -> impl Iterator<Item = io::Result<(&'a str, Option<Value<'a>>)>> + 'a {
         let mut src = self.as_ref();
 
-        Box::new((0..self.len()).map(move |_| {
+        (0..self.len()).map(move |_| {
             read_field(&mut src, header).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
-        }))
+        })
     }
 }

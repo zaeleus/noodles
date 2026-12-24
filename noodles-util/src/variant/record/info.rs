@@ -50,10 +50,37 @@ impl vcf::variant::record::Info for Info<'_> {
     fn iter<'a, 'h: 'a>(
         &'a self,
         header: &'h noodles_vcf::Header,
-    ) -> Box<dyn Iterator<Item = io::Result<(&'a str, Option<Value<'a>>)>> + 'a> {
+    ) -> impl Iterator<Item = io::Result<(&'a str, Option<Value<'a>>)>> + 'a {
+        enum Iter<V, B> {
+            Vcf(V),
+            Bcf(B),
+        }
+
+        impl<'a, V, B> Iterator for Iter<V, B>
+        where
+            V: Iterator<Item = io::Result<(&'a str, Option<Value<'a>>)>>,
+            B: Iterator<Item = io::Result<(&'a str, Option<Value<'a>>)>>,
+        {
+            type Item = io::Result<(&'a str, Option<Value<'a>>)>;
+
+            fn next(&mut self) -> Option<Self::Item> {
+                match self {
+                    Self::Vcf(iter) => iter.next(),
+                    Self::Bcf(iter) => iter.next(),
+                }
+            }
+
+            fn size_hint(&self) -> (usize, Option<usize>) {
+                match self {
+                    Self::Vcf(iter) => iter.size_hint(),
+                    Self::Bcf(iter) => iter.size_hint(),
+                }
+            }
+        }
+
         match &self.0 {
-            Inner::Vcf(info) => vcf::variant::record::Info::iter(info, header),
-            Inner::Bcf(info) => vcf::variant::record::Info::iter(info, header),
+            Inner::Vcf(info) => Iter::Vcf(vcf::variant::record::Info::iter(info, header)),
+            Inner::Bcf(info) => Iter::Bcf(vcf::variant::record::Info::iter(info, header)),
         }
     }
 }

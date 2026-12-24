@@ -89,8 +89,8 @@ impl crate::variant::record::Info for Info<'_> {
     fn iter<'a, 'h: 'a>(
         &'a self,
         header: &'h Header,
-    ) -> Box<dyn Iterator<Item = io::Result<(&'a str, Option<Value<'a>>)>> + 'a> {
-        Box::new(self.iter(header))
+    ) -> impl Iterator<Item = io::Result<(&'a str, Option<Value<'a>>)>> + 'a {
+        self.iter(header)
     }
 }
 

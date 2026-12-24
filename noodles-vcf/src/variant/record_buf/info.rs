@@ -275,19 +275,15 @@ impl crate::variant::record::Info for Info {
     fn iter<'a, 'h: 'a>(
         &'a self,
         _: &'h Header,
-    ) -> Box<
-        dyn Iterator<
-                Item = io::Result<(
-                    &'a str,
-                    Option<crate::variant::record::info::field::Value<'a>>,
-                )>,
-            > + 'a,
-    > {
-        Box::new(
-            self.0
-                .iter()
-                .map(|(key, value)| Ok((key.as_ref(), value.as_ref().map(|v| v.into())))),
-        )
+    ) -> impl Iterator<
+        Item = io::Result<(
+            &'a str,
+            Option<crate::variant::record::info::field::Value<'a>>,
+        )>,
+    > + 'a {
+        self.0
+            .iter()
+            .map(|(key, value)| Ok((key.as_ref(), value.as_ref().map(|v| v.into()))))
     }
 }
 
@@ -311,19 +307,15 @@ impl crate::variant::record::Info for &Info {
     fn iter<'a, 'h: 'a>(
         &'a self,
         _: &'h Header,
-    ) -> Box<
-        dyn Iterator<
-                Item = io::Result<(
-                    &'a str,
-                    Option<crate::variant::record::info::field::Value<'a>>,
-                )>,
-            > + 'a,
-    > {
-        Box::new(
-            self.0
-                .iter()
-                .map(|(key, value)| Ok((key.as_ref(), value.as_ref().map(|v| v.into())))),
-        )
+    ) -> impl Iterator<
+        Item = io::Result<(
+            &'a str,
+            Option<crate::variant::record::info::field::Value<'a>>,
+        )>,
+    > + 'a {
+        self.0
+            .iter()
+            .map(|(key, value)| Ok((key.as_ref(), value.as_ref().map(|v| v.into()))))
     }
 }
 
