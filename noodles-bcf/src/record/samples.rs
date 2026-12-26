@@ -126,11 +126,9 @@ impl vcf::variant::record::Samples for Samples<'_> {
     fn column_names<'a, 'h: 'a>(
         &'a self,
         header: &'h vcf::Header,
-    ) -> Box<dyn Iterator<Item = io::Result<&'a str>> + 'a> {
-        Box::new(
-            self.series()
-                .map(|result| result.and_then(|series| series.name(header))),
-        )
+    ) -> impl Iterator<Item = io::Result<&'a str>> + 'a {
+        self.series()
+            .map(|result| result.and_then(|series| series.name(header)))
     }
 
     fn select<'a, 'h: 'a>(
@@ -141,11 +139,11 @@ impl vcf::variant::record::Samples for Samples<'_> {
         self.select(header, column_name)
     }
 
-    fn series(&self) -> Box<dyn Iterator<Item = io::Result<Self::Series<'_>>> + '_> {
-        Box::new(self.series())
+    fn series(&self) -> impl Iterator<Item = io::Result<Self::Series<'_>>> + '_ {
+        self.series()
     }
 
-    fn iter(&self) -> Box<dyn Iterator<Item = Self::Sample<'_>> + '_> {
-        Box::new(self.iter())
+    fn iter(&self) -> impl Iterator<Item = Self::Sample<'_>> + '_ {
+        self.iter()
     }
 }

@@ -107,8 +107,8 @@ impl<'r> crate::variant::record::Samples for Samples<'r> {
     fn column_names<'a, 'h: 'a>(
         &'a self,
         _: &'h Header,
-    ) -> Box<dyn Iterator<Item = io::Result<&'a str>> + 'a> {
-        Box::new(self.keys().iter().map(Ok))
+    ) -> impl Iterator<Item = io::Result<&'a str>> + 'a {
+        self.keys().iter().map(Ok)
     }
 
     fn select<'a, 'h: 'a>(
@@ -119,12 +119,12 @@ impl<'r> crate::variant::record::Samples for Samples<'r> {
         self.select(column_name).map(Ok)
     }
 
-    fn series(&self) -> Box<dyn Iterator<Item = io::Result<Self::Series<'_>>> + '_> {
-        Box::new(self.series().map(Ok))
+    fn series(&self) -> impl Iterator<Item = io::Result<Self::Series<'_>>> + '_ {
+        self.series().map(Ok)
     }
 
-    fn iter(&self) -> Box<dyn Iterator<Item = Self::Sample<'_>> + '_> {
-        Box::new(self.iter())
+    fn iter(&self) -> impl Iterator<Item = Self::Sample<'_>> + '_ {
+        self.iter()
     }
 }
 

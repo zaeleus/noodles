@@ -56,7 +56,7 @@ pub trait Samples {
     fn column_names<'a, 'h: 'a>(
         &'a self,
         header: &'h Header,
-    ) -> Box<dyn Iterator<Item = io::Result<&'a str>> + 'a>;
+    ) -> impl Iterator<Item = io::Result<&'a str>> + 'a;
 
     /// Returns the series with the given column name.
     fn select<'a, 'h: 'a>(
@@ -66,8 +66,8 @@ pub trait Samples {
     ) -> Option<io::Result<Self::Series<'a>>>;
 
     /// Returns an iterator over series.
-    fn series(&self) -> Box<dyn Iterator<Item = io::Result<Self::Series<'_>>> + '_>;
+    fn series(&self) -> impl Iterator<Item = io::Result<Self::Series<'_>>> + '_;
 
     /// Returns an iterator over samples.
-    fn iter(&self) -> Box<dyn Iterator<Item = Self::Sample<'_>> + '_>;
+    fn iter(&self) -> impl Iterator<Item = Self::Sample<'_>> + '_;
 }

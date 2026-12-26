@@ -56,10 +56,10 @@ impl vcf::variant::record::Samples for Samples<'_> {
     fn column_names<'a, 'h: 'a>(
         &'a self,
         header: &'h vcf::Header,
-    ) -> Box<dyn Iterator<Item = io::Result<&'a str>> + 'a> {
+    ) -> impl Iterator<Item = io::Result<&'a str>> + 'a {
         match &self.0 {
-            Inner::Vcf(samples) => samples.column_names(header),
-            Inner::Bcf(samples) => samples.column_names(header),
+            Inner::Vcf(samples) => Iter::Vcf(samples.column_names(header)),
+            Inner::Bcf(samples) => Iter::Bcf(samples.column_names(header)),
         }
     }
 
@@ -76,17 +76,46 @@ impl vcf::variant::record::Samples for Samples<'_> {
         }
     }
 
-    fn series(&self) -> Box<dyn Iterator<Item = io::Result<Self::Series<'_>>> + '_> {
+    fn series(&self) -> impl Iterator<Item = io::Result<Self::Series<'_>>> + '_ {
         match &self.0 {
-            Inner::Vcf(samples) => Box::new(samples.series().map(Series::vcf).map(Ok)),
-            Inner::Bcf(samples) => Box::new(samples.series().map(|result| result.map(Series::bcf))),
+            Inner::Vcf(samples) => Iter::Vcf(samples.series().map(Series::vcf).map(Ok)),
+            Inner::Bcf(samples) => {
+                Iter::Bcf(samples.series().map(|result| result.map(Series::bcf)))
+            }
         }
     }
 
-    fn iter(&self) -> Box<dyn Iterator<Item = Self::Sample<'_>> + '_> {
+    fn iter(&self) -> impl Iterator<Item = Self::Sample<'_>> + '_ {
         match &self.0 {
-            Inner::Vcf(samples) => Box::new(samples.iter().map(Sample::vcf)),
-            Inner::Bcf(samples) => Box::new(samples.iter().map(Sample::bcf)),
+            Inner::Vcf(samples) => Iter::Vcf(samples.iter().map(Sample::vcf)),
+            Inner::Bcf(samples) => Iter::Bcf(samples.iter().map(Sample::bcf)),
+        }
+    }
+}
+
+enum Iter<V, B> {
+    Vcf(V),
+    Bcf(B),
+}
+
+impl<T, V, B> Iterator for Iter<V, B>
+where
+    V: Iterator<Item = T>,
+    B: Iterator<Item = T>,
+{
+    type Item = T;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        match self {
+            Self::Vcf(iter) => iter.next(),
+            Self::Bcf(iter) => iter.next(),
+        }
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        match self {
+            Self::Vcf(iter) => iter.size_hint(),
+            Self::Bcf(iter) => iter.size_hint(),
         }
     }
 }

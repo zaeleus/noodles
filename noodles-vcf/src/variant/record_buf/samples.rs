@@ -224,8 +224,8 @@ impl crate::variant::record::Samples for Samples {
     fn column_names<'a, 'h: 'a>(
         &'a self,
         _: &'h Header,
-    ) -> Box<dyn Iterator<Item = io::Result<&'a str>> + 'a> {
-        Box::new(self.keys.as_ref().iter().map(|key| Ok(key.as_str())))
+    ) -> impl Iterator<Item = io::Result<&'a str>> + 'a {
+        self.keys.as_ref().iter().map(|key| Ok(key.as_str()))
     }
 
     fn select<'a, 'h: 'a>(
@@ -236,12 +236,12 @@ impl crate::variant::record::Samples for Samples {
         self.select(column_name).map(Ok)
     }
 
-    fn series(&self) -> Box<dyn Iterator<Item = io::Result<Self::Series<'_>>> + '_> {
-        Box::new(self.series().map(Ok))
+    fn series(&self) -> impl Iterator<Item = io::Result<Self::Series<'_>>> + '_ {
+        self.series().map(Ok)
     }
 
-    fn iter(&self) -> Box<dyn Iterator<Item = Self::Sample<'_>> + '_> {
-        Box::new(self.values())
+    fn iter(&self) -> impl Iterator<Item = Self::Sample<'_>> + '_ {
+        self.values()
     }
 }
 
@@ -267,8 +267,8 @@ impl crate::variant::record::Samples for &Samples {
     fn column_names<'a, 'h: 'a>(
         &'a self,
         _: &'h Header,
-    ) -> Box<dyn Iterator<Item = io::Result<&'a str>> + 'a> {
-        Box::new(self.keys.as_ref().iter().map(|key| Ok(key.as_str())))
+    ) -> impl Iterator<Item = io::Result<&'a str>> + 'a {
+        self.keys.as_ref().iter().map(|key| Ok(key.as_str()))
     }
 
     fn select<'a, 'h: 'a>(
@@ -279,11 +279,11 @@ impl crate::variant::record::Samples for &Samples {
         Samples::select(self, column_name).map(Ok)
     }
 
-    fn series(&self) -> Box<dyn Iterator<Item = io::Result<Self::Series<'_>>> + '_> {
-        Box::new(Samples::series(self).map(Ok))
+    fn series(&self) -> impl Iterator<Item = io::Result<Self::Series<'_>>> + '_ {
+        Samples::series(self).map(Ok)
     }
 
-    fn iter(&self) -> Box<dyn Iterator<Item = Self::Sample<'_>> + '_> {
+    fn iter(&self) -> impl Iterator<Item = Self::Sample<'_>> + '_ {
         Box::new(Samples::values(self))
     }
 }
