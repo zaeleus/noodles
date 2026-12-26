@@ -37,15 +37,13 @@ impl crate::variant::record::samples::Series for Series<'_> {
     fn iter<'a, 'h: 'a>(
         &'a self,
         header: &'h Header,
-    ) -> Box<dyn Iterator<Item = io::Result<Option<Value<'a>>>> + 'a> {
-        Box::new(
-            self.samples
-                .iter()
-                .map(|sample| match sample.get_index(header, self.i) {
-                    Some(value) => value.transpose(),
-                    None => Ok(None),
-                }),
-        )
+    ) -> impl Iterator<Item = io::Result<Option<Value<'a>>>> + 'a {
+        self.samples
+            .iter()
+            .map(|sample| match sample.get_index(header, self.i) {
+                Some(value) => value.transpose(),
+                None => Ok(None),
+            })
     }
 }
 

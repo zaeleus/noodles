@@ -127,12 +127,12 @@ impl vcf::variant::record::samples::Series for Series<'_> {
     fn iter<'a, 'h: 'a>(
         &'a self,
         header: &'h vcf::Header,
-    ) -> Box<dyn Iterator<Item = io::Result<Option<Value<'a>>>> + 'a> {
-        Box::new((0..self.len()).map(|i| {
+    ) -> impl Iterator<Item = io::Result<Option<Value<'a>>>> + 'a {
+        (0..self.len()).map(|i| {
             self.get(header, i)
                 .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidData))?
                 .transpose()
-        }))
+        })
     }
 }
 

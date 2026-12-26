@@ -23,5 +23,5 @@ pub trait Series {
     fn iter<'a, 'h: 'a>(
         &'a self,
         header: &'h Header,
-    ) -> Box<dyn Iterator<Item = io::Result<Option<Value<'a>>>> + 'a>;
+    ) -> impl Iterator<Item = io::Result<Option<Value<'a>>>> + 'a;
 }
