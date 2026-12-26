@@ -85,9 +85,14 @@ impl<'r> Samples<'r> {
     }
 }
 
-impl crate::variant::record::Samples for Samples<'_> {
+impl<'r> crate::variant::record::Samples for Samples<'r> {
     type Series<'a>
         = Series<'a>
+    where
+        Self: 'a;
+
+    type Sample<'a>
+        = Sample<'r>
     where
         Self: 'a;
 
@@ -118,13 +123,8 @@ impl crate::variant::record::Samples for Samples<'_> {
         Box::new(self.series().map(Ok))
     }
 
-    fn iter(
-        &self,
-    ) -> Box<dyn Iterator<Item = Box<dyn crate::variant::record::samples::Sample + '_>> + '_> {
-        Box::new(
-            self.iter()
-                .map(|sample| Box::new(sample) as Box<dyn crate::variant::record::samples::Sample>),
-        )
+    fn iter(&self) -> Box<dyn Iterator<Item = Self::Sample<'_>> + '_> {
+        Box::new(self.iter())
     }
 }
 

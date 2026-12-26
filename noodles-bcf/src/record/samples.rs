@@ -110,6 +110,11 @@ impl vcf::variant::record::Samples for Samples<'_> {
     where
         Self: 'a;
 
+    type Sample<'a>
+        = Sample<'a>
+    where
+        Self: 'a;
+
     fn is_empty(&self) -> bool {
         self.len() == 0
     }
@@ -140,12 +145,7 @@ impl vcf::variant::record::Samples for Samples<'_> {
         Box::new(self.series())
     }
 
-    fn iter(
-        &self,
-    ) -> Box<dyn Iterator<Item = Box<dyn vcf::variant::record::samples::Sample + '_>> + '_> {
-        Box::new(
-            self.iter()
-                .map(|sample| Box::new(sample) as Box<dyn vcf::variant::record::samples::Sample>),
-        )
+    fn iter(&self) -> Box<dyn Iterator<Item = Self::Sample<'_>> + '_> {
+        Box::new(self.iter())
     }
 }

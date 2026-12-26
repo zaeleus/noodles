@@ -41,6 +41,11 @@ pub trait Samples {
     where
         Self: 'a;
 
+    /// The sample type.
+    type Sample<'a>: Sample
+    where
+        Self: 'a;
+
     /// Returns whether there are any samples.
     fn is_empty(&self) -> bool;
 
@@ -64,5 +69,5 @@ pub trait Samples {
     fn series(&self) -> Box<dyn Iterator<Item = io::Result<Self::Series<'_>>> + '_>;
 
     /// Returns an iterator over samples.
-    fn iter(&self) -> Box<dyn Iterator<Item = Box<dyn Sample + '_>> + '_>;
+    fn iter(&self) -> Box<dyn Iterator<Item = Self::Sample<'_>> + '_>;
 }

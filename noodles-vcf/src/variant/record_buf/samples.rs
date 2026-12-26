@@ -211,6 +211,7 @@ impl Samples {
 
 impl crate::variant::record::Samples for Samples {
     type Series<'a> = Series<'a>;
+    type Sample<'a> = Sample<'a>;
 
     fn is_empty(&self) -> bool {
         self.values.is_empty()
@@ -239,19 +240,19 @@ impl crate::variant::record::Samples for Samples {
         Box::new(self.series().map(Ok))
     }
 
-    fn iter(
-        &self,
-    ) -> Box<dyn Iterator<Item = Box<dyn crate::variant::record::samples::Sample + '_>> + '_> {
-        Box::new(
-            self.values()
-                .map(|sample| Box::new(sample) as Box<dyn crate::variant::record::samples::Sample>),
-        )
+    fn iter(&self) -> Box<dyn Iterator<Item = Self::Sample<'_>> + '_> {
+        Box::new(self.values())
     }
 }
 
 impl crate::variant::record::Samples for &Samples {
     type Series<'a>
         = Series<'a>
+    where
+        Self: 'a;
+
+    type Sample<'a>
+        = Sample<'a>
     where
         Self: 'a;
 
@@ -282,13 +283,8 @@ impl crate::variant::record::Samples for &Samples {
         Box::new(Samples::series(self).map(Ok))
     }
 
-    fn iter(
-        &self,
-    ) -> Box<dyn Iterator<Item = Box<dyn crate::variant::record::samples::Sample + '_>> + '_> {
-        Box::new(
-            self.values()
-                .map(|sample| Box::new(sample) as Box<dyn crate::variant::record::samples::Sample>),
-        )
+    fn iter(&self) -> Box<dyn Iterator<Item = Self::Sample<'_>> + '_> {
+        Box::new(Samples::values(self))
     }
 }
 

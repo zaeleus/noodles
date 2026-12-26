@@ -1,5 +1,6 @@
 //! Variant record samples.
 
+mod sample;
 mod series;
 
 use std::io;
@@ -7,7 +8,7 @@ use std::io;
 use noodles_bcf as bcf;
 use noodles_vcf as vcf;
 
-pub use self::series::Series;
+pub use self::{sample::Sample, series::Series};
 
 /// Variant record samples.
 pub struct Samples<'a>(Inner<'a>);
@@ -30,6 +31,11 @@ impl<'a> Samples<'a> {
 impl vcf::variant::record::Samples for Samples<'_> {
     type Series<'a>
         = Series<'a>
+    where
+        Self: 'a;
+
+    type Sample<'a>
+        = Sample<'a>
     where
         Self: 'a;
 
@@ -77,12 +83,10 @@ impl vcf::variant::record::Samples for Samples<'_> {
         }
     }
 
-    fn iter(
-        &self,
-    ) -> Box<dyn Iterator<Item = Box<dyn vcf::variant::record::samples::Sample + '_>> + '_> {
+    fn iter(&self) -> Box<dyn Iterator<Item = Self::Sample<'_>> + '_> {
         match &self.0 {
-            Inner::Vcf(samples) => vcf::variant::record::Samples::iter(samples),
-            Inner::Bcf(samples) => vcf::variant::record::Samples::iter(samples),
+            Inner::Vcf(samples) => Box::new(samples.iter().map(Sample::vcf)),
+            Inner::Bcf(samples) => Box::new(samples.iter().map(Sample::bcf)),
         }
     }
 }

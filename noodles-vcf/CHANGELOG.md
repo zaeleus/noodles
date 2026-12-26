@@ -4,6 +4,15 @@
 
 ### Changed
 
+  * vcf/variant/record: Replace `Box<dyn Trait>` field return types with
+    generic associated types (GATs).
+
+    `Record` now defines associated `Ids<'a>`, `ReferenceBases<'a>`,
+    `AlternateBases<'a>`, `Filters<'a>`, `Info<'a>`, and `Samples<'a>` types
+    for `Record::ids`, `Record::reference_bases`, `Record::alternate_bases`,
+    `Record::filters`, `Record::info`, and `Record::samples`, respectively.
+    Record is no longer dyn-compatible.
+
   * vcf/variant/record/info/field/value/array: Replace `Values` trait with
     concrete implementation.
 
