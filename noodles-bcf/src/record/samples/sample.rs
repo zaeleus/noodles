@@ -49,10 +49,10 @@ impl vcf::variant::record::samples::Sample for Sample<'_> {
     fn iter<'a, 'h: 'a>(
         &'a self,
         header: &'h vcf::Header,
-    ) -> Box<dyn Iterator<Item = io::Result<(&'a str, Option<Value<'a>>)>> + 'a> {
+    ) -> impl Iterator<Item = io::Result<(&'a str, Option<Value<'a>>)>> + 'a {
         let series = self.samples.series();
 
-        Box::new(series.map(|result| {
+        series.map(|result| {
             result.and_then(|series| {
                 let name = series.name(header)?;
 
@@ -63,6 +63,6 @@ impl vcf::variant::record::samples::Sample for Sample<'_> {
 
                 Ok((name, value))
             })
-        }))
+        })
     }
 }

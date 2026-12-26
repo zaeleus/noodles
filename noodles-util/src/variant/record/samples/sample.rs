@@ -3,6 +3,8 @@ use std::io;
 use noodles_bcf as bcf;
 use noodles_vcf::{self as vcf, variant::record::samples::series::Value};
 
+use super::Iter;
+
 /// A variant record samples sample.
 pub struct Sample<'a>(Inner<'a>);
 
@@ -49,10 +51,12 @@ impl vcf::variant::record::samples::Sample for Sample<'_> {
     fn iter<'a, 'h: 'a>(
         &'a self,
         header: &'h vcf::Header,
-    ) -> Box<dyn Iterator<Item = io::Result<(&'a str, Option<Value<'a>>)>> + 'a> {
+    ) -> impl Iterator<Item = io::Result<(&'a str, Option<Value<'a>>)>> + 'a {
         match &self.0 {
-            Inner::Vcf(sample) => vcf::variant::record::samples::Sample::iter(sample, header),
-            Inner::Bcf(sample) => sample.iter(header),
+            Inner::Vcf(sample) => {
+                Iter::Vcf(vcf::variant::record::samples::Sample::iter(sample, header))
+            }
+            Inner::Bcf(sample) => Iter::Bcf(sample.iter(header)),
         }
     }
 }

@@ -68,20 +68,16 @@ impl crate::variant::record::samples::Sample for Sample<'_> {
     fn iter<'a, 'h: 'a>(
         &'a self,
         _: &'h Header,
-    ) -> Box<
-        dyn Iterator<
-                Item = io::Result<(
-                    &'a str,
-                    Option<crate::variant::record::samples::series::Value<'a>>,
-                )>,
-            > + 'a,
-    > {
-        Box::new(
-            self.keys
-                .as_ref()
-                .iter()
-                .zip(self.values)
-                .map(|(key, value)| Ok((key.as_ref(), value.as_ref().map(|v| v.into())))),
-        )
+    ) -> impl Iterator<
+        Item = io::Result<(
+            &'a str,
+            Option<crate::variant::record::samples::series::Value<'a>>,
+        )>,
+    > + 'a {
+        self.keys
+            .as_ref()
+            .iter()
+            .zip(self.values)
+            .map(|(key, value)| Ok((key.as_ref(), value.as_ref().map(|v| v.into()))))
     }
 }

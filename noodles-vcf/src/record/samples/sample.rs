@@ -44,43 +44,43 @@ impl<'s> Sample<'s> {
     pub fn iter<'h: 's>(
         &self,
         header: &'h Header,
-    ) -> Box<dyn Iterator<Item = io::Result<(&str, Option<Value<'s>>)>> + '_> {
+    ) -> impl Iterator<Item = io::Result<(&str, Option<Value<'s>>)>> + '_ {
         const DELIMITER: char = ':';
         const MISSING: &str = ".";
 
-        if self.src.is_empty() {
-            Box::new(iter::once(Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "empty field",
-            ))))
-        } else if self.src == MISSING {
-            Box::new(iter::empty())
+        let mut is_empty = self.src.is_empty();
+        let mut keys = self.keys.iter();
+
+        let mut values = if !is_empty && self.src != MISSING {
+            Some(self.src.split(DELIMITER))
         } else {
-            let mut keys = self.keys.iter();
-            let mut values = self.src.split(DELIMITER);
-            let mut has_unexpected_value = false;
+            None
+        };
 
-            Box::new(iter::from_fn(move || {
-                if has_unexpected_value {
-                    return None;
+        iter::from_fn(move || {
+            if is_empty {
+                is_empty = false;
+
+                return Some(Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "empty field",
+                )));
+            }
+
+            let s = values.as_mut()?.next()?;
+
+            match keys.next() {
+                Some(key) => Some(parse_value(s, header, key).map(|value| (key, value))),
+                None => {
+                    values = None;
+
+                    Some(Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "unexpected value",
+                    )))
                 }
-
-                match (keys.next(), values.next()) {
-                    (Some(key), Some(s)) => {
-                        Some(parse_value(s, header, key).map(|value| (key, value)))
-                    }
-                    (None, Some(_)) => {
-                        has_unexpected_value = true;
-
-                        Some(Err(io::Error::new(
-                            io::ErrorKind::InvalidData,
-                            "unexpected value",
-                        )))
-                    }
-                    _ => None,
-                }
-            }))
-        }
+            }
+        })
     }
 }
 
@@ -121,8 +121,8 @@ impl crate::variant::record::samples::Sample for Sample<'_> {
     fn iter<'a, 'h: 'a>(
         &'a self,
         header: &'h Header,
-    ) -> Box<dyn Iterator<Item = io::Result<(&'a str, Option<Value<'a>>)>> + 'a> {
-        Box::new(self.iter(header))
+    ) -> impl Iterator<Item = io::Result<(&'a str, Option<Value<'a>>)>> + 'a {
+        self.iter(header)
     }
 }
 
