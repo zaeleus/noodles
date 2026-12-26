@@ -5,6 +5,7 @@ mod filters;
 mod ids;
 mod info;
 mod reference_bases;
+mod samples;
 
 use std::io;
 
@@ -14,7 +15,7 @@ use noodles_vcf as vcf;
 
 pub use self::{
     alternate_bases::AlternateBases, filters::Filters, ids::Ids, info::Info,
-    reference_bases::ReferenceBases,
+    reference_bases::ReferenceBases, samples::Samples,
 };
 
 /// A variant record.
@@ -32,6 +33,7 @@ impl vcf::variant::Record for Record {
     type AlternateBases<'a> = AlternateBases<'a>;
     type Filters<'a> = Filters<'a>;
     type Info<'a> = Info<'a>;
+    type Samples<'a> = Samples<'a>;
 
     fn reference_sequence_name<'a, 'h: 'a>(
         &'a self,
@@ -92,10 +94,10 @@ impl vcf::variant::Record for Record {
         }
     }
 
-    fn samples(&self) -> io::Result<Box<dyn vcf::variant::record::Samples + '_>> {
+    fn samples(&self) -> io::Result<Self::Samples<'_>> {
         match self {
-            Record::Vcf(record) => vcf::variant::Record::samples(record),
-            Record::Bcf(record) => vcf::variant::Record::samples(record),
+            Self::Vcf(record) => Ok(Samples::vcf(record.samples())),
+            Self::Bcf(record) => record.samples().map(Samples::bcf),
         }
     }
 }

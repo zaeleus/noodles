@@ -1,6 +1,10 @@
 use std::io::{self, Write};
 
-use noodles_vcf::{self as vcf, header::StringMaps, variant::Record};
+use noodles_vcf::{
+    self as vcf,
+    header::StringMaps,
+    variant::{Record, record::Samples},
+};
 
 use super::num::write_u32_le;
 

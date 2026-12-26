@@ -19,7 +19,10 @@ use self::{
     reference_bases::write_reference_bases, reference_sequence_name::write_reference_sequence_name,
     samples::write_samples,
 };
-use crate::{Header, variant::Record};
+use crate::{
+    Header,
+    variant::{Record, record::Samples},
+};
 
 const MISSING: &[u8] = b".";
 

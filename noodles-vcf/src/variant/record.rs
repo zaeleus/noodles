@@ -45,6 +45,11 @@ pub trait Record {
     where
         Self: 'a;
 
+    /// The samples type.
+    type Samples<'a>: Samples
+    where
+        Self: 'a;
+
     /// Returns the reference sequence name.
     fn reference_sequence_name<'a, 'h: 'a>(&'a self, header: &'h Header) -> io::Result<&'a str>;
 
@@ -72,7 +77,7 @@ pub trait Record {
     fn info(&self) -> Self::Info<'_>;
 
     /// Returns the samples.
-    fn samples(&self) -> io::Result<Box<dyn Samples + '_>>;
+    fn samples(&self) -> io::Result<Self::Samples<'_>>;
 
     /// Returns the variant span.
     fn variant_span(&self, header: &Header) -> io::Result<usize> {

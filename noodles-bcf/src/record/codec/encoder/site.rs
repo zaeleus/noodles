@@ -13,7 +13,7 @@ use noodles_vcf::{
     header::StringMaps,
     variant::{
         Record,
-        record::{AlternateBases, Info},
+        record::{AlternateBases, Info, Samples},
     },
 };
 

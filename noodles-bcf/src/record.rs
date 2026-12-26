@@ -259,6 +259,7 @@ impl vcf::variant::Record for Record {
     type AlternateBases<'a> = AlternateBases<'a>;
     type Filters<'a> = Filters<'a>;
     type Info<'a> = Info<'a>;
+    type Samples<'a> = Samples<'a>;
 
     fn reference_sequence_name<'a, 'h: 'a>(
         &'a self,
@@ -295,8 +296,7 @@ impl vcf::variant::Record for Record {
         self.info()
     }
 
-    fn samples(&self) -> io::Result<Box<dyn vcf::variant::record::Samples + '_>> {
+    fn samples(&self) -> io::Result<Self::Samples<'_>> {
         self.samples()
-            .map(|samples| Box::new(samples) as Box<dyn vcf::variant::record::Samples>)
     }
 }
