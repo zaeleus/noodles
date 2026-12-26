@@ -265,7 +265,7 @@ fn samples_max_len<S>(header: &Header, samples: &S) -> Option<io::Result<Option<
 where
     S: Samples,
 {
-    use self::samples::{keys::key, series::Value};
+    use self::samples::{Series, keys::key, series::Value};
 
     let series = match samples.select(header, key::LENGTH)? {
         Ok(series) => series,

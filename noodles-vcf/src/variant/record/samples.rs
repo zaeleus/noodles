@@ -36,6 +36,11 @@ use crate::Header;
 /// A sample contains the values of a row (e.g., sample1 = ["0|0", 21, 1]); and a column, the
 /// values of a series (e.g., GT = ["0|0", "1|0", "1/1"]).
 pub trait Samples {
+    /// The series type.
+    type Series<'a>: Series
+    where
+        Self: 'a;
+
     /// Returns whether there are any samples.
     fn is_empty(&self) -> bool;
 
@@ -53,10 +58,10 @@ pub trait Samples {
         &'a self,
         header: &'h Header,
         column_name: &str,
-    ) -> Option<io::Result<Box<dyn Series + 'a>>>;
+    ) -> Option<io::Result<Self::Series<'a>>>;
 
     /// Returns an iterator over series.
-    fn series(&self) -> Box<dyn Iterator<Item = io::Result<Box<dyn Series + '_>>> + '_>;
+    fn series(&self) -> Box<dyn Iterator<Item = io::Result<Self::Series<'_>>> + '_>;
 
     /// Returns an iterator over samples.
     fn iter(&self) -> Box<dyn Iterator<Item = Box<dyn Sample + '_>> + '_>;

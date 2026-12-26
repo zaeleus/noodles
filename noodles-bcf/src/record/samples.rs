@@ -105,6 +105,11 @@ impl AsRef<[u8]> for Samples<'_> {
 }
 
 impl vcf::variant::record::Samples for Samples<'_> {
+    type Series<'a>
+        = Series<'a>
+    where
+        Self: 'a;
+
     fn is_empty(&self) -> bool {
         self.len() == 0
     }
@@ -127,20 +132,12 @@ impl vcf::variant::record::Samples for Samples<'_> {
         &'a self,
         header: &'h vcf::Header,
         column_name: &str,
-    ) -> Option<io::Result<Box<dyn vcf::variant::record::samples::Series + 'a>>> {
-        self.select(header, column_name).map(|result| {
-            result.map(|series| Box::new(series) as Box<dyn vcf::variant::record::samples::Series>)
-        })
+    ) -> Option<io::Result<Self::Series<'a>>> {
+        self.select(header, column_name)
     }
 
-    fn series(
-        &self,
-    ) -> Box<
-        dyn Iterator<Item = io::Result<Box<dyn vcf::variant::record::samples::Series + '_>>> + '_,
-    > {
-        Box::new(self.series().map(|result| {
-            result.map(|series| Box::new(series) as Box<dyn vcf::variant::record::samples::Series>)
-        }))
+    fn series(&self) -> Box<dyn Iterator<Item = io::Result<Self::Series<'_>>> + '_> {
+        Box::new(self.series())
     }
 
     fn iter(

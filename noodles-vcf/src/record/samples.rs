@@ -86,6 +86,11 @@ impl<'r> Samples<'r> {
 }
 
 impl crate::variant::record::Samples for Samples<'_> {
+    type Series<'a>
+        = Series<'a>
+    where
+        Self: 'a;
+
     fn is_empty(&self) -> bool {
         self.is_empty()
     }
@@ -105,22 +110,12 @@ impl crate::variant::record::Samples for Samples<'_> {
         &'a self,
         _: &'h Header,
         column_name: &str,
-    ) -> Option<io::Result<Box<dyn crate::variant::record::samples::Series + 'a>>> {
-        self.select(column_name)
-            .map(|series| Box::new(series) as Box<dyn crate::variant::record::samples::Series>)
-            .map(Ok)
+    ) -> Option<io::Result<Self::Series<'a>>> {
+        self.select(column_name).map(Ok)
     }
 
-    fn series(
-        &self,
-    ) -> Box<
-        dyn Iterator<Item = io::Result<Box<dyn crate::variant::record::samples::Series + '_>>> + '_,
-    > {
-        Box::new(
-            self.series()
-                .map(|series| Box::new(series) as Box<dyn crate::variant::record::samples::Series>)
-                .map(Ok),
-        )
+    fn series(&self) -> Box<dyn Iterator<Item = io::Result<Self::Series<'_>>> + '_> {
+        Box::new(self.series().map(Ok))
     }
 
     fn iter(

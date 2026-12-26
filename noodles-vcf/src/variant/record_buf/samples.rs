@@ -210,6 +210,8 @@ impl Samples {
 }
 
 impl crate::variant::record::Samples for Samples {
+    type Series<'a> = Series<'a>;
+
     fn is_empty(&self) -> bool {
         self.values.is_empty()
     }
@@ -229,22 +231,12 @@ impl crate::variant::record::Samples for Samples {
         &'a self,
         _: &'h Header,
         column_name: &str,
-    ) -> Option<io::Result<Box<dyn crate::variant::record::samples::Series + 'a>>> {
-        self.select(column_name)
-            .map(|series| Box::new(series) as Box<dyn crate::variant::record::samples::Series>)
-            .map(Ok)
+    ) -> Option<io::Result<Self::Series<'a>>> {
+        self.select(column_name).map(Ok)
     }
 
-    fn series(
-        &self,
-    ) -> Box<
-        dyn Iterator<Item = io::Result<Box<dyn crate::variant::record::samples::Series + '_>>> + '_,
-    > {
-        Box::new(
-            self.series()
-                .map(|series| Box::new(series) as Box<dyn crate::variant::record::samples::Series>)
-                .map(Ok),
-        )
+    fn series(&self) -> Box<dyn Iterator<Item = io::Result<Self::Series<'_>>> + '_> {
+        Box::new(self.series().map(Ok))
     }
 
     fn iter(
@@ -258,6 +250,11 @@ impl crate::variant::record::Samples for Samples {
 }
 
 impl crate::variant::record::Samples for &Samples {
+    type Series<'a>
+        = Series<'a>
+    where
+        Self: 'a;
+
     fn is_empty(&self) -> bool {
         self.values.is_empty()
     }
@@ -277,22 +274,12 @@ impl crate::variant::record::Samples for &Samples {
         &'a self,
         _: &'h Header,
         column_name: &str,
-    ) -> Option<io::Result<Box<dyn crate::variant::record::samples::Series + 'a>>> {
-        Samples::select(self, column_name)
-            .map(|series| Box::new(series) as Box<dyn crate::variant::record::samples::Series>)
-            .map(Ok)
+    ) -> Option<io::Result<Self::Series<'a>>> {
+        Samples::select(self, column_name).map(Ok)
     }
 
-    fn series(
-        &self,
-    ) -> Box<
-        dyn Iterator<Item = io::Result<Box<dyn crate::variant::record::samples::Series + '_>>> + '_,
-    > {
-        Box::new(
-            Samples::series(self)
-                .map(|series| Box::new(series) as Box<dyn crate::variant::record::samples::Series>)
-                .map(Ok),
-        )
+    fn series(&self) -> Box<dyn Iterator<Item = io::Result<Self::Series<'_>>> + '_> {
+        Box::new(Samples::series(self).map(Ok))
     }
 
     fn iter(

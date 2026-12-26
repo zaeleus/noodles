@@ -1,0 +1,52 @@
+use std::io;
+
+use noodles_bcf as bcf;
+use noodles_vcf::{self as vcf, variant::record::samples::series::Value};
+
+/// A variant record samples series.
+pub struct Series<'a>(Inner<'a>);
+
+enum Inner<'a> {
+    Vcf(vcf::record::samples::Series<'a>),
+    Bcf(bcf::record::samples::Series<'a>),
+}
+
+impl<'a> Series<'a> {
+    pub(super) fn vcf(series: vcf::record::samples::Series<'a>) -> Self {
+        Self(Inner::Vcf(series))
+    }
+
+    pub(super) fn bcf(series: bcf::record::samples::Series<'a>) -> Self {
+        Self(Inner::Bcf(series))
+    }
+}
+
+impl vcf::variant::record::samples::Series for Series<'_> {
+    fn name<'a, 'h: 'a>(&'a self, header: &'h vcf::Header) -> io::Result<&'a str> {
+        match &self.0 {
+            Inner::Vcf(series) => series.name(header),
+            Inner::Bcf(series) => series.name(header),
+        }
+    }
+
+    fn get<'a, 'h: 'a>(
+        &'a self,
+        header: &'h vcf::Header,
+        i: usize,
+    ) -> Option<Option<io::Result<Value<'a>>>> {
+        match &self.0 {
+            Inner::Vcf(series) => series.get(header, i),
+            Inner::Bcf(series) => series.get(header, i),
+        }
+    }
+
+    fn iter<'a, 'h: 'a>(
+        &'a self,
+        header: &'h vcf::Header,
+    ) -> Box<dyn Iterator<Item = io::Result<Option<Value<'a>>>> + 'a> {
+        match &self.0 {
+            Inner::Vcf(series) => series.iter(header),
+            Inner::Bcf(series) => series.iter(header),
+        }
+    }
+}

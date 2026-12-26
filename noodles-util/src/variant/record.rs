@@ -5,7 +5,7 @@ mod filters;
 mod ids;
 mod info;
 mod reference_bases;
-mod samples;
+pub mod samples;
 
 use std::io;
 

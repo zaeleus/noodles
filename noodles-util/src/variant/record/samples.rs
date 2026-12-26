@@ -1,7 +1,13 @@
+//! Variant record samples.
+
+mod series;
+
 use std::io;
 
 use noodles_bcf as bcf;
 use noodles_vcf as vcf;
+
+pub use self::series::Series;
 
 /// Variant record samples.
 pub struct Samples<'a>(Inner<'a>);
@@ -22,6 +28,11 @@ impl<'a> Samples<'a> {
 }
 
 impl vcf::variant::record::Samples for Samples<'_> {
+    type Series<'a>
+        = Series<'a>
+    where
+        Self: 'a;
+
     fn is_empty(&self) -> bool {
         match &self.0 {
             Inner::Vcf(samples) => samples.is_empty(),
@@ -50,25 +61,19 @@ impl vcf::variant::record::Samples for Samples<'_> {
         &'a self,
         header: &'h vcf::Header,
         column_name: &str,
-    ) -> Option<io::Result<Box<dyn vcf::variant::record::samples::Series + 'a>>> {
+    ) -> Option<io::Result<Self::Series<'a>>> {
         match &self.0 {
-            Inner::Vcf(samples) => {
-                vcf::variant::record::Samples::select(samples, header, column_name)
-            }
-            Inner::Bcf(samples) => {
-                vcf::variant::record::Samples::select(samples, header, column_name)
-            }
+            Inner::Vcf(samples) => samples.select(column_name).map(Series::vcf).map(Ok),
+            Inner::Bcf(samples) => samples
+                .select(header, column_name)
+                .map(|result| result.map(Series::bcf)),
         }
     }
 
-    fn series(
-        &self,
-    ) -> Box<
-        dyn Iterator<Item = io::Result<Box<dyn vcf::variant::record::samples::Series + '_>>> + '_,
-    > {
+    fn series(&self) -> Box<dyn Iterator<Item = io::Result<Self::Series<'_>>> + '_> {
         match &self.0 {
-            Inner::Vcf(samples) => vcf::variant::record::Samples::series(samples),
-            Inner::Bcf(samples) => vcf::variant::record::Samples::series(samples),
+            Inner::Vcf(samples) => Box::new(samples.series().map(Series::vcf).map(Ok)),
+            Inner::Bcf(samples) => Box::new(samples.series().map(|result| result.map(Series::bcf))),
         }
     }
 

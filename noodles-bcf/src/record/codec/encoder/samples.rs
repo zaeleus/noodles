@@ -3,7 +3,11 @@ mod values;
 
 use std::io::{self, Write};
 
-use noodles_vcf::{self as vcf, header::StringMaps, variant::record::Samples};
+use noodles_vcf::{
+    self as vcf,
+    header::StringMaps,
+    variant::record::{Samples, samples::Series},
+};
 
 use self::{
     key::write_key,
