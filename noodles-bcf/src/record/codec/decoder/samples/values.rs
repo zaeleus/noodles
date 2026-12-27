@@ -439,31 +439,51 @@ enum GenotypeValues<'a> {
     Int32(&'a [i32]),
 }
 
-impl GenotypeValues<'_> {
-    fn iter(&self) -> Box<dyn Iterator<Item = Result<i32, DecodeError>> + '_> {
-        match self {
-            Self::Int8(values) => Box::new(values.iter().map_while(|n| match Int8::from(*n) {
-                Int8::Value(n) => Some(Ok(i32::from(n))),
-                Int8::EndOfVector => None,
-                Int8::Missing | Int8::Reserved(_) => {
-                    Some(Err(DecodeError::InvalidGenotypeSampleValue))
+impl Iterator for GenotypeValues<'_> {
+    type Item = Result<i32, DecodeError>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let result = match self {
+            Self::Int8(src) => {
+                let n = src.split_off_first()?;
+
+                match Int8::from(*n) {
+                    Int8::Value(n) => Some(Ok(i32::from(n))),
+                    Int8::EndOfVector => None,
+                    Int8::Missing | Int8::Reserved(_) => {
+                        Some(Err(DecodeError::InvalidGenotypeSampleValue))
+                    }
                 }
-            })),
-            Self::Int16(values) => Box::new(values.iter().map_while(|n| match Int16::from(*n) {
-                Int16::Value(n) => Some(Ok(i32::from(n))),
-                Int16::EndOfVector => None,
-                Int16::Missing | Int16::Reserved(_) => {
-                    Some(Err(DecodeError::InvalidGenotypeSampleValue))
+            }
+            Self::Int16(src) => {
+                let n = src.split_off_first()?;
+
+                match Int16::from(*n) {
+                    Int16::Value(n) => Some(Ok(i32::from(n))),
+                    Int16::EndOfVector => None,
+                    Int16::Missing | Int16::Reserved(_) => {
+                        Some(Err(DecodeError::InvalidGenotypeSampleValue))
+                    }
                 }
-            })),
-            Self::Int32(values) => Box::new(values.iter().map_while(|n| match Int32::from(*n) {
-                Int32::Value(n) => Some(Ok(n)),
-                Int32::EndOfVector => None,
-                Int32::Missing | Int32::Reserved(_) => {
-                    Some(Err(DecodeError::InvalidGenotypeSampleValue))
+            }
+            Self::Int32(src) => {
+                let n = src.split_off_first()?;
+
+                match Int32::from(*n) {
+                    Int32::Value(n) => Some(Ok(n)),
+                    Int32::EndOfVector => None,
+                    Int32::Missing | Int32::Reserved(_) => {
+                        Some(Err(DecodeError::InvalidGenotypeSampleValue))
+                    }
                 }
-            })),
+            }
+        };
+
+        if !matches!(result, Some(Ok(_))) {
+            *self = Self::Int8(&[]);
         }
+
+        result
     }
 }
 
@@ -584,7 +604,7 @@ fn parse_genotype_values(
 
     let mut alleles = Vec::new();
 
-    for result in values.iter() {
+    for result in values {
         let value = result?;
 
         let j = (value >> 1) - 1;
