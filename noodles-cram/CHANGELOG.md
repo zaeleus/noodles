@@ -6,6 +6,13 @@
 
   * cram: Update to lzma-rust2 0.27.0.
 
+### Fixed
+
+  * cram/io/reader/container/slice/reader/codec/byte: Skip decoding empty data
+    ([#544]).
+
+[#544]: https://github.com/zaeleus/noodles/issues/544
+
 ## 0.105.0 - 2026-12-17
 
 ### Changed

@@ -77,6 +77,10 @@ impl Byte {
         external_data_readers: &mut ExternalDataReaders<'de>,
         len: usize,
     ) -> io::Result<Cow<'de, [u8]>> {
+        if len == 0 {
+            return Ok(Cow::from(&[]));
+        }
+
         match self {
             Self::External(i) => {
                 let src = external_data_readers.get_index_mut(*i);
@@ -196,6 +200,13 @@ mod tests {
             }),
             4,
             b"ndls",
+        )?;
+        t(
+            &Encoding::new(compression_header::encoding::codec::Byte::External {
+                block_content_id: 2,
+            }),
+            0,
+            &[],
         )?;
         t(
             &Encoding::new(compression_header::encoding::codec::Byte::Huffman {
