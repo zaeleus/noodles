@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+  * cram: Update to lzma-rust2 0.27.0.
+
 ## 0.105.0 - 2026-12-17
 
 ### Changed
