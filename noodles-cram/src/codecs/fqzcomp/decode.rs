@@ -140,7 +140,7 @@ fn fqz_update_context(param: &mut Parameter, q: u8, record: &mut Record) -> u16 
     record.q_ctx = (record.q_ctx << u32::from(param.q_shift))
         .wrapping_add(u32::from(qualities_table[usize::from(q)]));
 
-    ctx = ctx.wrapping_add(((record.q_ctx & ((1 << param.q_bits) - 1)) << param.q_loc) as u16);
+    ctx = ctx.wrapping_add(((record.q_ctx & param.q_mask) << param.q_loc) as u16);
 
     let p = cmp::min(record.pos, 1023);
     ctx = ctx.wrapping_add(param.positions_table()[p]);
