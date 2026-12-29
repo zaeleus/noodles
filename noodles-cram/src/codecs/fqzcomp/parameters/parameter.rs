@@ -22,7 +22,7 @@ pub struct Parameter {
     pub s_loc: u8,
     pub p_loc: u8,
     pub d_loc: u8,
-    quality_map: Option<Vec<u8>>,
+    quality_map: Vec<u8>,
     qualities_table: Vec<u8>,
     positions_table: Option<Vec<u8>>,
     deltas_table: Option<Vec<u8>>,
@@ -37,8 +37,8 @@ impl Parameter {
         self.symbol_count
     }
 
-    pub fn quality_map(&self) -> Option<&[u8]> {
-        self.quality_map.as_deref()
+    pub fn quality_map(&self) -> &[u8] {
+        &self.quality_map
     }
 
     pub fn qualities_table(&self) -> &[u8] {
@@ -64,15 +64,15 @@ pub fn fqz_decode_single_param(src: &mut &[u8]) -> io::Result<Parameter> {
     let (p_loc, d_loc) = read_u4x2(src)?;
 
     let quality_map = if flags.has_quality_map() {
-        read_quality_map(src, max_symbol).map(Some)?
+        read_quality_map(src, max_symbol)?
     } else {
-        None
+        build_identity_map()
     };
 
     let qualities_table = if flags.has_qualities_table() {
         read_qualities_table(src)?
     } else {
-        build_default_qualities_table()
+        build_identity_map()
     };
 
     let positions_table = if flags.has_positions_table() {
@@ -129,16 +129,16 @@ fn read_qualities_table(src: &mut &[u8]) -> io::Result<Vec<u8>> {
     read_array(src, QUALITIES_TABLE_SIZE)
 }
 
-fn build_default_qualities_table() -> Vec<u8> {
-    (0..=u8::MAX).collect()
-}
-
 fn read_positions_table(src: &mut &[u8]) -> io::Result<Vec<u8>> {
     read_array(src, POSITIONS_TABLE_SIZE)
 }
 
 fn read_deltas_table(src: &mut &[u8]) -> io::Result<Vec<u8>> {
     read_array(src, DELTAS_TABLE_SIZE)
+}
+
+fn build_identity_map() -> Vec<u8> {
+    (0..=u8::MAX).collect()
 }
 
 fn max_to_count(n: u8) -> NonZero<usize> {

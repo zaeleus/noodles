@@ -55,7 +55,7 @@ pub fn decode(mut src: &[u8]) -> io::Result<Vec<u8>> {
         let q = models.qual.decode(ctx, &mut src, &mut decoder)?;
 
         let j = usize::from(q);
-        dst[i] = param.quality_map().map(|map| map[j]).unwrap_or(q);
+        dst[i] = param.quality_map()[j];
 
         ctx = fqz_update_context(param, q, &mut record);
 
