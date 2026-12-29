@@ -189,14 +189,7 @@ fn reverse_qualities(qual: &mut [u8], qual_len: usize, rev_len: &[(bool, usize)]
         let (rev, len) = rev_len[rec];
 
         if rev {
-            let mut j = 0;
-            let mut k = len - 1;
-
-            while j < k {
-                qual.swap(i + j, i + k);
-                j += 1;
-                k -= 1;
-            }
+            qual[i..i + len].reverse();
         }
 
         i += len;
