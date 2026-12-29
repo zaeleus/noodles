@@ -15,13 +15,41 @@ use crate::{
     },
 };
 
+const MISSING: &str = ".";
+
 pub(crate) fn parse_value<'a>(
     src: &'a str,
     header: &Header,
     key: &str,
 ) -> io::Result<Option<Value<'a>>> {
-    const MISSING: &str = ".";
+    let (number, ty) = if src.is_empty() || src == MISSING {
+        Default::default()
+    } else {
+        resolve_definition(header, key)
+    };
 
+    parse_value_as(src, key, number, ty)
+}
+
+fn resolve_definition(header: &Header, key: &str) -> (Number, Type) {
+    if key == key::GENOTYPE {
+        return Default::default();
+    }
+
+    header
+        .formats()
+        .get(key)
+        .map(|format| (format.number(), format.ty()))
+        .or_else(|| definition(header.file_format(), key).map(|(n, t, _)| (n, t)))
+        .unwrap_or_default()
+}
+
+fn parse_value_as<'a>(
+    src: &'a str,
+    key: &str,
+    number: Number,
+    ty: Type,
+) -> io::Result<Option<Value<'a>>> {
     if src.is_empty() {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "empty value"));
     } else if src == MISSING {
@@ -29,8 +57,6 @@ pub(crate) fn parse_value<'a>(
     } else if key == key::GENOTYPE {
         return Ok(Some(parse_genotype_value(src)));
     }
-
-    let (number, ty) = resolve_definition(header, key);
 
     let value = match (number, ty) {
         (Number::Count(0), _) => {
@@ -50,19 +76,6 @@ pub(crate) fn parse_value<'a>(
     };
 
     Ok(Some(value))
-}
-
-fn resolve_definition(header: &Header, key: &str) -> (Number, Type) {
-    if key == key::GENOTYPE {
-        return Default::default();
-    }
-
-    header
-        .formats()
-        .get(key)
-        .map(|format| (format.number(), format.ty()))
-        .or_else(|| definition(header.file_format(), key).map(|(n, t, _)| (n, t)))
-        .unwrap_or_default()
 }
 
 fn parse_integer_value(src: &str) -> io::Result<Value<'_>> {
