@@ -145,16 +145,14 @@ fn fqz_update_context(param: &mut Parameter, q: u8, record: &mut Record) -> u16 
     let p = cmp::min(record.pos, 1023);
     ctx = ctx.wrapping_add(param.positions_table()[p]);
 
-    if let Some(table) = param.deltas_table() {
-        let d = cmp::min(record.delta, 255) as usize;
-        ctx = ctx.wrapping_add(table[d]);
+    let d = cmp::min(record.delta, 255) as usize;
+    ctx = ctx.wrapping_add(param.deltas_table()[d]);
 
-        if record.prev_q != q {
-            record.delta += 1;
-        }
-
-        record.prev_q = q;
+    if record.prev_q != q {
+        record.delta += 1;
     }
+
+    record.prev_q = q;
 
     if param.flags().has_selector() {
         ctx = ctx.wrapping_add(u16::from(record.selector).wrapping_shl(u32::from(param.s_loc)));
