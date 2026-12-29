@@ -26,7 +26,7 @@ pub struct Parameter {
     pub d_loc: u8,
     quality_map: [u8; QUALITY_MAP_SIZE],
     qualities_table: [u8; QUALITIES_TABLE_SIZE],
-    positions_table: Option<Vec<u16>>,
+    positions_table: [u16; POSITIONS_TABLE_SIZE],
     deltas_table: Option<Vec<u8>>,
 }
 
@@ -47,8 +47,8 @@ impl Parameter {
         &self.qualities_table
     }
 
-    pub fn positions_table(&self) -> Option<&[u16]> {
-        self.positions_table.as_deref()
+    pub fn positions_table(&self) -> &[u16; POSITIONS_TABLE_SIZE] {
+        &self.positions_table
     }
 
     pub fn deltas_table(&self) -> Option<&[u8]> {
@@ -78,9 +78,9 @@ pub fn fqz_decode_single_param(src: &mut &[u8]) -> io::Result<Parameter> {
     };
 
     let positions_table = if flags.has_positions_table() {
-        read_positions_table(src, p_loc).map(Some)?
+        read_positions_table(src, p_loc)?
     } else {
-        None
+        [0; POSITIONS_TABLE_SIZE]
     };
 
     let deltas_table = if flags.has_deltas_table() {
@@ -132,10 +132,10 @@ fn read_qualities_table(src: &mut &[u8]) -> io::Result<[u8; QUALITIES_TABLE_SIZE
     Ok(table.try_into().unwrap())
 }
 
-fn read_positions_table(src: &mut &[u8], p_loc: u8) -> io::Result<Vec<u16>> {
+fn read_positions_table(src: &mut &[u8], p_loc: u8) -> io::Result<[u16; POSITIONS_TABLE_SIZE]> {
     let buf = read_array(src, POSITIONS_TABLE_SIZE)?;
     let shift = u32::from(p_loc);
-    let mut table = vec![0; POSITIONS_TABLE_SIZE];
+    let mut table = [0; POSITIONS_TABLE_SIZE];
 
     for (d, &s) in table.iter_mut().zip(&buf) {
         *d = u16::from(s).wrapping_shl(shift);

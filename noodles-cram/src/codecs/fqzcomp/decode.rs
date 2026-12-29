@@ -142,10 +142,8 @@ fn fqz_update_context(param: &mut Parameter, q: u8, record: &mut Record) -> u16 
 
     ctx = ctx.wrapping_add(((record.q_ctx & ((1 << param.q_bits) - 1)) << param.q_loc) as u16);
 
-    if let Some(table) = param.positions_table() {
-        let p = cmp::min(record.pos, 1023);
-        ctx = ctx.wrapping_add(table[p]);
-    }
+    let p = cmp::min(record.pos, 1023);
+    ctx = ctx.wrapping_add(param.positions_table()[p]);
 
     if let Some(table) = param.deltas_table() {
         let d = cmp::min(record.delta, 255) as usize;
