@@ -3,6 +3,9 @@ use std::{io, iter};
 use super::{Keys, series::value::parse_value};
 use crate::{Header, variant::record::samples::series::Value};
 
+const DELIMITER: char = ':';
+const MISSING: &str = ".";
+
 /// A VCF record samples sample.
 #[derive(Debug, Eq, PartialEq)]
 pub struct Sample<'s> {
@@ -21,9 +24,6 @@ impl<'s> Sample<'s> {
         header: &'h Header,
         i: usize,
     ) -> Option<Option<io::Result<Value<'s>>>> {
-        const DELIMITER: char = ':';
-        const MISSING: &str = ".";
-
         if self.src.is_empty() {
             return Some(Some(Err(io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -52,6 +52,16 @@ impl<'s> Sample<'s> {
         }
     }
 
+    pub(super) fn get_raw_index(&self, i: usize) -> io::Result<Option<&'s str>> {
+        if self.src.is_empty() {
+            Err(io::Error::new(io::ErrorKind::InvalidData, "empty sample"))
+        } else if self.src == MISSING {
+            Ok(None)
+        } else {
+            Ok(self.src.split(DELIMITER).nth(i))
+        }
+    }
+
     /// Returns an iterator over values.
     pub fn values<'h: 's>(
         &self,
@@ -66,9 +76,6 @@ impl<'s> Sample<'s> {
         &self,
         header: &'h Header,
     ) -> impl Iterator<Item = io::Result<(&str, Option<Value<'s>>)>> + '_ {
-        const DELIMITER: char = ':';
-        const MISSING: &str = ".";
-
         let mut is_empty = self.src.is_empty();
         let mut keys = self.keys.iter();
 

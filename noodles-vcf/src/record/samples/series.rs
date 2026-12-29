@@ -38,10 +38,12 @@ impl crate::variant::record::samples::Series for Series<'_> {
         &'a self,
         header: &'h Header,
     ) -> impl Iterator<Item = io::Result<Option<Value<'a>>>> + 'a {
+        let (number, ty) = value::resolve_definition(header, self.name);
+
         self.samples
             .iter()
-            .map(|sample| match sample.get_index(header, self.i) {
-                Some(value) => value.transpose(),
+            .map(move |sample| match sample.get_raw_index(self.i)? {
+                Some(s) => value::parse_value_as(s, self.name, number, ty),
                 None => Ok(None),
             })
     }

@@ -31,7 +31,7 @@ pub(crate) fn parse_value<'a>(
     parse_value_as(src, key, number, ty)
 }
 
-fn resolve_definition(header: &Header, key: &str) -> (Number, Type) {
+pub(crate) fn resolve_definition(header: &Header, key: &str) -> (Number, Type) {
     if key == key::GENOTYPE {
         return Default::default();
     }
@@ -44,7 +44,7 @@ fn resolve_definition(header: &Header, key: &str) -> (Number, Type) {
         .unwrap_or_default()
 }
 
-fn parse_value_as<'a>(
+pub(crate) fn parse_value_as<'a>(
     src: &'a str,
     key: &str,
     number: Number,
