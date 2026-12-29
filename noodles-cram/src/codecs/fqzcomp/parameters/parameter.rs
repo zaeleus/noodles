@@ -8,9 +8,12 @@ use super::read_array;
 use crate::io::reader::num::{read_u8, read_u16_le};
 
 // § 6.2 "FQZComp Data Stream" (2023-03-15).
+const QUALITY_MAP_SIZE: usize = 256;
 const QUALITIES_TABLE_SIZE: usize = 256;
 const POSITIONS_TABLE_SIZE: usize = 1024;
 const DELTAS_TABLE_SIZE: usize = 256;
+
+const IDENTITY_MAP: [u8; 256] = build_identity_map();
 
 pub struct Parameter {
     pub context: u16,
@@ -22,7 +25,7 @@ pub struct Parameter {
     pub s_loc: u8,
     pub p_loc: u8,
     pub d_loc: u8,
-    quality_map: Vec<u8>,
+    quality_map: [u8; QUALITY_MAP_SIZE],
     qualities_table: Vec<u8>,
     positions_table: Option<Vec<u8>>,
     deltas_table: Option<Vec<u8>>,
@@ -37,7 +40,7 @@ impl Parameter {
         self.symbol_count
     }
 
-    pub fn quality_map(&self) -> &[u8] {
+    pub fn quality_map(&self) -> &[u8; QUALITY_MAP_SIZE] {
         &self.quality_map
     }
 
@@ -66,13 +69,13 @@ pub fn fqz_decode_single_param(src: &mut &[u8]) -> io::Result<Parameter> {
     let quality_map = if flags.has_quality_map() {
         read_quality_map(src, max_symbol)?
     } else {
-        build_identity_map()
+        IDENTITY_MAP
     };
 
     let qualities_table = if flags.has_qualities_table() {
         read_qualities_table(src)?
     } else {
-        build_identity_map()
+        IDENTITY_MAP.to_vec()
     };
 
     let positions_table = if flags.has_positions_table() {
@@ -113,16 +116,16 @@ fn read_max_symbol(src: &mut &[u8]) -> io::Result<u8> {
     read_u8(src)
 }
 
-fn read_quality_map(src: &mut &[u8], max_symbol: u8) -> io::Result<Vec<u8>> {
+fn read_quality_map(src: &mut &[u8], max_symbol: u8) -> io::Result<[u8; QUALITY_MAP_SIZE]> {
     let len = usize::from(max_symbol);
 
-    let (buf, rest) = src
-        .split_at_checked(len)
+    let buf = src
+        .split_off(..len)
         .ok_or_else(|| io::Error::from(io::ErrorKind::UnexpectedEof))?;
 
-    *src = rest;
-
-    Ok(buf.to_vec())
+    let mut map = [0; QUALITY_MAP_SIZE];
+    map[..len].copy_from_slice(buf);
+    Ok(map)
 }
 
 fn read_qualities_table(src: &mut &[u8]) -> io::Result<Vec<u8>> {
@@ -137,8 +140,16 @@ fn read_deltas_table(src: &mut &[u8]) -> io::Result<Vec<u8>> {
     read_array(src, DELTAS_TABLE_SIZE)
 }
 
-fn build_identity_map() -> Vec<u8> {
-    (0..=u8::MAX).collect()
+const fn build_identity_map() -> [u8; QUALITY_MAP_SIZE] {
+    let mut map = [0; QUALITY_MAP_SIZE];
+    let mut i = 0;
+
+    while i < map.len() {
+        map[i] = i as u8;
+        i += 1;
+    }
+
+    map
 }
 
 fn max_to_count(n: u8) -> NonZero<usize> {
