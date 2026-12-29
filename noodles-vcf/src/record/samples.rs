@@ -7,7 +7,7 @@ pub mod series;
 use std::io;
 
 pub use self::{keys::Keys, sample::Sample, series::Series};
-use crate::Header;
+use crate::{Header, variant::record::samples::Layout};
 
 const DELIMITER: char = '\t';
 
@@ -125,6 +125,10 @@ impl<'r> crate::variant::record::Samples for Samples<'r> {
 
     fn iter(&self) -> impl Iterator<Item = Self::Sample<'_>> + '_ {
         self.iter()
+    }
+
+    fn layout(&self) -> Layout {
+        Layout::RowMajor
     }
 }
 

@@ -8,7 +8,7 @@ use std::io;
 
 use self::sample::Value;
 pub use self::{keys::Keys, sample::Sample, series::Series};
-use crate::Header;
+use crate::{Header, variant::record::samples::Layout};
 
 /// A variant record samples buffer.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -243,6 +243,10 @@ impl crate::variant::record::Samples for Samples {
     fn iter(&self) -> impl Iterator<Item = Self::Sample<'_>> + '_ {
         self.values()
     }
+
+    fn layout(&self) -> Layout {
+        Layout::RowMajor
+    }
 }
 
 impl crate::variant::record::Samples for &Samples {
@@ -285,6 +289,10 @@ impl crate::variant::record::Samples for &Samples {
 
     fn iter(&self) -> impl Iterator<Item = Self::Sample<'_>> + '_ {
         Box::new(Samples::values(self))
+    }
+
+    fn layout(&self) -> Layout {
+        Layout::RowMajor
     }
 }
 

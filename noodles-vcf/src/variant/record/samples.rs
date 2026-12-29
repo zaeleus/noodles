@@ -9,6 +9,13 @@ use std::io;
 pub use self::{sample::Sample, series::Series};
 use crate::Header;
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[doc(hidden)]
+pub enum Layout {
+    ColumnMajor,
+    RowMajor,
+}
+
 #[allow(clippy::tabs_in_doc_comments)]
 /// Variant record samples.
 ///
@@ -70,4 +77,9 @@ pub trait Samples {
 
     /// Returns an iterator over samples.
     fn iter(&self) -> impl Iterator<Item = Self::Sample<'_>> + '_;
+
+    #[doc(hidden)]
+    fn layout(&self) -> Layout {
+        Layout::ColumnMajor
+    }
 }

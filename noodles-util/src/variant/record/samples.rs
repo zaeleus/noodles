@@ -6,7 +6,7 @@ mod series;
 use std::io;
 
 use noodles_bcf as bcf;
-use noodles_vcf as vcf;
+use noodles_vcf::{self as vcf, variant::record::samples::Layout};
 
 pub use self::{sample::Sample, series::Series};
 
@@ -89,6 +89,13 @@ impl vcf::variant::record::Samples for Samples<'_> {
         match &self.0 {
             Inner::Vcf(samples) => Iter::Vcf(samples.iter().map(Sample::vcf)),
             Inner::Bcf(samples) => Iter::Bcf(samples.iter().map(Sample::bcf)),
+        }
+    }
+
+    fn layout(&self) -> Layout {
+        match &self.0 {
+            Inner::Vcf(samples) => samples.layout(),
+            Inner::Bcf(samples) => samples.layout(),
         }
     }
 }
