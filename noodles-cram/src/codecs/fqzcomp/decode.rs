@@ -147,7 +147,7 @@ fn fqz_update_context(param: &mut Parameter, q: u8, record: &mut Record) -> u16 
 
     if let Some(table) = param.deltas_table() {
         let d = cmp::min(record.delta, 255) as usize;
-        ctx = ctx.wrapping_add(u16::from(table[d]).wrapping_shl(u32::from(param.d_loc)));
+        ctx = ctx.wrapping_add(table[d]);
 
         if record.prev_q != q {
             record.delta += 1;
