@@ -4,6 +4,7 @@ use std::io;
 
 use crate::{
     Header,
+    header::record::value::map::format::{Number, Type, definition::definition},
     io::reader::record_buf::value::percent_decode,
     variant::record::samples::{
         keys::key,
@@ -19,8 +20,6 @@ pub(crate) fn parse_value<'a>(
     header: &Header,
     key: &str,
 ) -> io::Result<Option<Value<'a>>> {
-    use crate::header::record::value::map::format::{Number, Type, definition::definition};
-
     const MISSING: &str = ".";
 
     if src.is_empty() {
@@ -31,12 +30,7 @@ pub(crate) fn parse_value<'a>(
         return Ok(Some(parse_genotype_value(src)));
     }
 
-    let (number, ty) = header
-        .formats()
-        .get(key)
-        .map(|format| (format.number(), format.ty()))
-        .or_else(|| definition(header.file_format(), key).map(|(n, t, _)| (n, t)))
-        .unwrap_or_default();
+    let (number, ty) = resolve_definition(header, key);
 
     let value = match (number, ty) {
         (Number::Count(0), _) => {
@@ -56,6 +50,19 @@ pub(crate) fn parse_value<'a>(
     };
 
     Ok(Some(value))
+}
+
+fn resolve_definition(header: &Header, key: &str) -> (Number, Type) {
+    if key == key::GENOTYPE {
+        return Default::default();
+    }
+
+    header
+        .formats()
+        .get(key)
+        .map(|format| (format.number(), format.ty()))
+        .or_else(|| definition(header.file_format(), key).map(|(n, t, _)| (n, t)))
+        .unwrap_or_default()
 }
 
 fn parse_integer_value(src: &str) -> io::Result<Value<'_>> {
