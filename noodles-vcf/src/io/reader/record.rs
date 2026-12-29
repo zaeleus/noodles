@@ -3,7 +3,7 @@ use std::{
     mem,
 };
 
-use memchr::memchr2;
+use memchr::{memchr, memchr_iter, memchr2};
 
 use crate::{
     Record,
@@ -133,16 +133,60 @@ fn read_sample_fields<R>(reader: &mut R, dst: &mut Vec<u8>) -> io::Result<usize>
 where
     R: BufRead,
 {
+    let start = dst.len();
     let mut len = 0;
+    let mut is_eol = false;
 
     loop {
-        let (n, terminator) = read_last_required_field(reader, dst)?;
-        len += n;
+        let src = reader.fill_buf()?;
 
-        match terminator {
-            Terminator::Separator => dst.push(SEPARATOR),
-            _ => break,
+        if src.is_empty() {
+            break;
         }
+
+        let (buf, n) = match memchr(LINE_FEED, src) {
+            Some(i) => {
+                is_eol = true;
+                (&src[..i], i + 1)
+            }
+            None => (src, src.len()),
+        };
+
+        dst.extend(buf);
+        len += n;
+        reader.consume(n);
+
+        if is_eol {
+            break;
+        }
+    }
+
+    if len == 0 {
+        return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
+    }
+
+    if is_eol && dst[start..].ends_with(&[CARRIAGE_RETURN]) {
+        dst.pop();
+    }
+
+    let fields = &dst[start..];
+
+    if fields.is_empty() || fields[0] == SEPARATOR {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "missing field"));
+    }
+
+    if fields[fields.len() - 1] == SEPARATOR {
+        let kind = if is_eol {
+            io::ErrorKind::InvalidData
+        } else {
+            io::ErrorKind::UnexpectedEof
+        };
+
+        return Err(io::Error::new(kind, "missing field"));
+    }
+
+    if memchr_iter(SEPARATOR, fields).any(|i| fields[i + 1] == SEPARATOR) {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "missing field"));
     }
 
     Ok(len)
@@ -292,6 +336,21 @@ mod tests {
 
         assert!(matches!(
             read_record(&mut &b".\t1\t.\tN\t.\t.\t.\t.\tGT\t\t\n"[..], &mut record),
+            Err(e) if e.kind() == io::ErrorKind::InvalidData
+        ));
+
+        assert!(matches!(
+            read_record(&mut &b".\t1\t.\tN\t.\t.\t.\t.\tGT\t.\t"[..], &mut record),
+            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof
+        ));
+
+        assert!(matches!(
+            read_record(&mut &b".\t1\t.\tN\t.\t.\t.\t.\tGT\t.\t\n"[..], &mut record),
+            Err(e) if e.kind() == io::ErrorKind::InvalidData
+        ));
+
+        assert!(matches!(
+            read_record(&mut &b".\t1\t.\tN\t.\t.\t.\t.\tGT\t.\t\t.\n"[..], &mut record),
             Err(e) if e.kind() == io::ErrorKind::InvalidData
         ));
 
