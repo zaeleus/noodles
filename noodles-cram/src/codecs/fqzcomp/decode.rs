@@ -134,23 +134,22 @@ fn fqz_new_record(
 }
 
 fn fqz_update_context(param: &mut Parameter, q: u8, record: &mut Record) -> u16 {
-    let mut ctx = u32::from(param.context);
+    let mut ctx = param.context;
 
     let qualities_table = param.qualities_table();
     record.q_ctx = (record.q_ctx << u32::from(param.q_shift))
-        .overflowing_add(u32::from(qualities_table[usize::from(q)]))
-        .0;
+        .wrapping_add(u32::from(qualities_table[usize::from(q)]));
 
-    ctx += (record.q_ctx & ((1 << param.q_bits) - 1)) << param.q_loc;
+    ctx = ctx.wrapping_add(((record.q_ctx & ((1 << param.q_bits) - 1)) << param.q_loc) as u16);
 
     if let Some(table) = param.positions_table() {
         let p = cmp::min(record.pos, 1023);
-        ctx += u32::from(table[p]) << param.p_loc;
+        ctx = ctx.wrapping_add(table[p]);
     }
 
     if let Some(table) = param.deltas_table() {
         let d = cmp::min(record.delta, 255) as usize;
-        ctx += u32::from(table[d]) << param.d_loc;
+        ctx = ctx.wrapping_add(u16::from(table[d]).wrapping_shl(u32::from(param.d_loc)));
 
         if record.prev_q != q {
             record.delta += 1;
@@ -160,10 +159,10 @@ fn fqz_update_context(param: &mut Parameter, q: u8, record: &mut Record) -> u16 
     }
 
     if param.flags().has_selector() {
-        ctx += u32::from(record.selector) << param.s_loc;
+        ctx = ctx.wrapping_add(u16::from(record.selector).wrapping_shl(u32::from(param.s_loc)));
     }
 
-    (ctx & 0xffff) as u16
+    ctx
 }
 
 fn read_length(
