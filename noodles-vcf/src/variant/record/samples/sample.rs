@@ -1,7 +1,10 @@
 use std::io;
 
 use super::series::Value;
-use crate::Header;
+use crate::{
+    Header,
+    header::record::value::map::format::{Number, Type},
+};
 
 /// Variant record samples sample.
 pub trait Sample {
@@ -24,4 +27,14 @@ pub trait Sample {
         &'a self,
         header: &'h Header,
     ) -> impl Iterator<Item = io::Result<(&'a str, Option<Value<'a>>)>> + 'a;
+
+    #[doc(hidden)]
+    fn values_with_definitions<'a, 'h: 'a>(
+        &'a self,
+        header: &'h Header,
+        _definitions: &'a [(Number, Type)],
+    ) -> impl Iterator<Item = io::Result<Option<Value<'a>>>> + 'a {
+        self.iter(header)
+            .map(|result| result.map(|(_, value)| value))
+    }
 }

@@ -1,7 +1,11 @@
 use std::io;
 
 use noodles_bcf as bcf;
-use noodles_vcf::{self as vcf, variant::record::samples::series::Value};
+use noodles_vcf::{
+    self as vcf,
+    header::record::value::map::format::{Number, Type},
+    variant::record::samples::series::Value,
+};
 
 use super::Iter;
 
@@ -57,6 +61,23 @@ impl vcf::variant::record::samples::Sample for Sample<'_> {
                 Iter::Vcf(vcf::variant::record::samples::Sample::iter(sample, header))
             }
             Inner::Bcf(sample) => Iter::Bcf(sample.iter(header)),
+        }
+    }
+
+    fn values_with_definitions<'a, 'h: 'a>(
+        &'a self,
+        header: &'h vcf::Header,
+        definitions: &'a [(Number, Type)],
+    ) -> impl Iterator<Item = io::Result<Option<Value<'a>>>> + 'a {
+        match &self.0 {
+            Inner::Vcf(sample) => Iter::Vcf(
+                vcf::variant::record::samples::Sample::values_with_definitions(
+                    sample,
+                    header,
+                    definitions,
+                ),
+            ),
+            Inner::Bcf(sample) => Iter::Bcf(sample.values_with_definitions(header, definitions)),
         }
     }
 }

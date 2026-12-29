@@ -1,7 +1,12 @@
 use std::{io, iter};
 
 use super::{Keys, series::value::parse_value};
-use crate::{Header, variant::record::samples::series::Value};
+use crate::{
+    Header,
+    header::record::value::map::format::{Number, Type},
+    record::samples::series::value::parse_value_as,
+    variant::record::samples::series::Value,
+};
 
 const DELIMITER: char = ':';
 const MISSING: &str = ".";
@@ -151,6 +156,50 @@ impl crate::variant::record::samples::Sample for Sample<'_> {
         header: &'h Header,
     ) -> impl Iterator<Item = io::Result<(&'a str, Option<Value<'a>>)>> + 'a {
         self.iter(header)
+    }
+
+    fn values_with_definitions<'a, 'h: 'a>(
+        &'a self,
+        header: &'h Header,
+        definitions: &'a [(Number, Type)],
+    ) -> impl Iterator<Item = io::Result<Option<Value<'a>>>> + 'a {
+        let mut is_empty = self.src.is_empty();
+        let mut keys = self.keys.iter();
+        let mut definitions = definitions.iter();
+
+        let mut values = if !is_empty && self.src != MISSING {
+            Some(self.src.split(DELIMITER))
+        } else {
+            None
+        };
+
+        iter::from_fn(move || {
+            if is_empty {
+                is_empty = false;
+
+                return Some(Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "empty field",
+                )));
+            }
+
+            let s = values.as_mut()?.next()?;
+
+            match keys.next() {
+                Some(key) => match definitions.next() {
+                    Some(&(number, ty)) => Some(parse_value_as(s, key, number, ty)),
+                    None => Some(parse_value(s, header, key)),
+                },
+                None => {
+                    values = None;
+
+                    Some(Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "unexpected value",
+                    )))
+                }
+            }
+        })
     }
 }
 
