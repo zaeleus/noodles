@@ -738,58 +738,68 @@ where
     const MISSING_ALLELE: i32 = 0;
 
     let mut raw_values = Vec::with_capacity(values.len());
+    let mut lens = Vec::with_capacity(values.len());
+
     let mut max_len = 0;
     let mut max = 0;
 
     for value in values {
-        let raw_value = match value {
-            Some(Value::String(s)) => encode_genotype_str(s)?,
-            Some(Value::Genotype(genotype)) => encode_genotype(*genotype)?,
-            None => vec![MISSING_ALLELE],
+        let start = raw_values.len();
+
+        match value {
+            Some(Value::String(s)) => encode_genotype_str(s, &mut raw_values)?,
+            Some(Value::Genotype(genotype)) => encode_genotype(*genotype, &mut raw_values)?,
+            None => raw_values.push(MISSING_ALLELE),
             _ => return Err(io::Error::from(io::ErrorKind::InvalidInput)),
-        };
-
-        max_len = max_len.max(raw_value.len());
-
-        if let Some(mx) = raw_value.iter().max() {
-            max = max.max(*mx);
         }
 
-        raw_values.push(raw_value);
+        let sample_values = &raw_values[start..];
+
+        let len = sample_values.len();
+        lens.push(len);
+
+        max_len = max_len.max(len);
+
+        if let Some(mx) = sample_values.iter().max() {
+            max = max.max(*mx);
+        }
     }
 
     if max <= i32::from(Int8::MAX_VALUE) {
-        write_int8_genotype_values(writer, &raw_values, max_len)
+        write_int8_genotype_values(writer, &raw_values, &lens, max_len)
     } else if max <= i32::from(Int16::MAX_VALUE) {
-        write_int16_genotype_values(writer, &raw_values, max_len)
+        write_int16_genotype_values(writer, &raw_values, &lens, max_len)
     } else {
-        write_int32_genotype_values(writer, &raw_values, max_len)
+        write_int32_genotype_values(writer, &raw_values, &lens, max_len)
     }
 }
 
-fn encode_genotype_str(src: &str) -> io::Result<Vec<i32>> {
+fn encode_genotype_str(src: &str, dst: &mut Vec<i32>) -> io::Result<()> {
     use noodles_vcf::variant::record_buf::samples::sample::value::Genotype as GenotypeBuf;
 
     let genotype: GenotypeBuf = src
         .parse()
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
 
-    encode_genotype(Genotype::from(genotype.as_ref()))
+    encode_genotype(Genotype::from(genotype.as_ref()), dst)
 }
 
-fn encode_genotype(genotype: Genotype<'_>) -> io::Result<Vec<i32>> {
-    let values: Vec<_> = genotype
-        .iter()
-        .map(|result| result.and_then(|(position, phasing)| encode_allele(position, phasing)))
-        .collect::<io::Result<_>>()?;
+fn encode_genotype(genotype: Genotype<'_>, dst: &mut Vec<i32>) -> io::Result<()> {
+    let start = dst.len();
 
-    if values.is_empty() {
+    for result in genotype.iter() {
+        let (position, phasing) = result?;
+        let n = encode_allele(position, phasing)?;
+        dst.push(n);
+    }
+
+    if dst.len() == start {
         Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "empty genotype",
         ))
     } else {
-        Ok(values)
+        Ok(())
     }
 }
 
@@ -815,7 +825,8 @@ fn encode_allele(position: Option<usize>, phasing: Phasing) -> io::Result<i32> {
 
 fn write_int8_genotype_values<W>(
     writer: &mut W,
-    raw_values: &[Vec<i32>],
+    raw_values: &[i32],
+    lens: &[usize],
     max_len: usize,
 ) -> io::Result<()>
 where
@@ -823,17 +834,21 @@ where
 {
     write_type(writer, Some(Type::Int8(max_len)))?;
 
-    for raw_value in raw_values {
-        let len = raw_value.len();
+    let mut start = 0;
+
+    for &len in lens {
+        let end = start + len;
         let pad = max_len - len;
 
-        for &n in raw_value {
+        for &n in &raw_values[start..end] {
             write_i8(writer, n as i8)?;
         }
 
         for _ in 0..pad {
             write_i8(writer, i8::from(Int8::EndOfVector))?;
         }
+
+        start = end;
     }
 
     Ok(())
@@ -841,7 +856,8 @@ where
 
 fn write_int16_genotype_values<W>(
     writer: &mut W,
-    raw_values: &[Vec<i32>],
+    raw_values: &[i32],
+    lens: &[usize],
     max_len: usize,
 ) -> io::Result<()>
 where
@@ -849,17 +865,21 @@ where
 {
     write_type(writer, Some(Type::Int16(max_len)))?;
 
-    for raw_value in raw_values {
-        let len = raw_value.len();
+    let mut start = 0;
+
+    for &len in lens {
+        let end = start + len;
         let pad = max_len - len;
 
-        for &n in raw_value {
+        for &n in &raw_values[start..end] {
             write_i16_le(writer, n as i16)?;
         }
 
         for _ in 0..pad {
             write_i16_le(writer, i16::from(Int16::EndOfVector))?;
         }
+
+        start = end;
     }
 
     Ok(())
@@ -867,7 +887,8 @@ where
 
 fn write_int32_genotype_values<W>(
     writer: &mut W,
-    raw_values: &[Vec<i32>],
+    raw_values: &[i32],
+    lens: &[usize],
     max_len: usize,
 ) -> io::Result<()>
 where
@@ -875,17 +896,21 @@ where
 {
     write_type(writer, Some(Type::Int32(max_len)))?;
 
-    for raw_value in raw_values {
-        let len = raw_value.len();
+    let mut start = 0;
+
+    for &len in lens {
+        let end = start + len;
         let pad = max_len - len;
 
-        for &n in raw_value {
+        for &n in &raw_values[start..end] {
             write_i32_le(writer, n)?;
         }
 
         for _ in 0..pad {
             write_i32_le(writer, i32::from(Int32::EndOfVector))?;
         }
+
+        start = end;
     }
 
     Ok(())
@@ -1724,84 +1749,96 @@ mod tests {
 
     #[test]
     fn test_encode_genotype_str() -> io::Result<()> {
-        assert_eq!(encode_genotype_str("0/1")?, [0x02, 0x04]);
-        assert_eq!(encode_genotype_str("0|1")?, [0x03, 0x05]);
-        assert_eq!(encode_genotype_str("./.")?, [0x00, 0x00]);
-        assert_eq!(encode_genotype_str("0")?, [0x03]);
-        assert_eq!(encode_genotype_str("1")?, [0x05]);
-        assert_eq!(encode_genotype_str("0/1/2")?, [0x02, 0x04, 0x06]);
-        assert_eq!(encode_genotype_str("0/1|2")?, [0x02, 0x04, 0x07]);
-        assert_eq!(encode_genotype_str("|0/1")?, [0x03, 0x04]);
-        assert_eq!(encode_genotype_str("/0|1")?, [0x02, 0x05]);
-        assert_eq!(encode_genotype_str(".|.")?, [0x01, 0x01]);
-        assert_eq!(encode_genotype_str("0|.")?, [0x03, 0x01]);
+        fn t(dst: &mut Vec<i32>, src: &str, expected: &[i32]) -> io::Result<()> {
+            dst.clear();
+            encode_genotype_str(src, dst)?;
+            assert_eq!(dst, expected);
+            Ok(())
+        }
+
+        let mut dst = Vec::new();
+
+        t(&mut dst, "0/1", &[0x02, 0x04])?;
+        t(&mut dst, "0|1", &[0x03, 0x05])?;
+        t(&mut dst, "./.", &[0x00, 0x00])?;
+        t(&mut dst, "0", &[0x03])?;
+        t(&mut dst, "1", &[0x05])?;
+        t(&mut dst, "0/1/2", &[0x02, 0x04, 0x06])?;
+        t(&mut dst, "0/1|2", &[0x02, 0x04, 0x07])?;
+        t(&mut dst, "|0/1", &[0x03, 0x04])?;
+        t(&mut dst, "/0|1", &[0x02, 0x05])?;
+        t(&mut dst, ".|.", &[0x01, 0x01])?;
+        t(&mut dst, "0|.", &[0x03, 0x01])?;
 
         Ok(())
     }
 
     #[test]
-    fn test_encode_genotype() -> Result<(), Box<dyn std::error::Error>> {
+    fn test_encode_genotype() -> io::Result<()> {
         use noodles_vcf::variant::{
             record::samples::series::value::genotype::Phasing,
             record_buf::samples::sample::value::genotype::Allele,
         };
 
+        fn t(dst: &mut Vec<i32>, src: &[Allele], expected: &[i32]) -> io::Result<()> {
+            dst.clear();
+            let genotype = Genotype::from(src);
+            encode_genotype(genotype, dst)?;
+            assert_eq!(dst, expected);
+            Ok(())
+        }
+
+        let mut dst = Vec::new();
+
         let src = [
             Allele::new(Some(0), Phasing::Unphased),
             Allele::new(Some(1), Phasing::Unphased),
         ];
-        let genotype = Genotype::from(&src[..]);
-        assert_eq!(encode_genotype(genotype)?, [0x02, 0x04]);
+        t(&mut dst, &src, &[0x02, 0x04])?;
 
         let src = [
             Allele::new(Some(0), Phasing::Phased),
             Allele::new(Some(1), Phasing::Phased),
         ];
-        let genotype = Genotype::from(&src[..]);
-        assert_eq!(encode_genotype(genotype)?, [0x03, 0x05]);
+        t(&mut dst, &src, &[0x03, 0x05])?;
 
         let src = [
             Allele::new(None, Phasing::Unphased),
             Allele::new(None, Phasing::Unphased),
         ];
-        let genotype = Genotype::from(&src[..]);
-        assert_eq!(encode_genotype(genotype)?, [0x00, 0x00]);
+        t(&mut dst, &src, &[0x00, 0x00])?;
 
         let src = [Allele::new(Some(0), Phasing::Phased)];
-        let genotype = Genotype::from(&src[..]);
-        assert_eq!(encode_genotype(genotype)?, [0x03]);
+        t(&mut dst, &src, &[0x03])?;
 
         let src = [Allele::new(Some(1), Phasing::Phased)];
-        let genotype = Genotype::from(&src[..]);
-        assert_eq!(encode_genotype(genotype)?, [0x05]);
+        t(&mut dst, &src, &[0x05])?;
 
         let src = [
             Allele::new(Some(0), Phasing::Unphased),
             Allele::new(Some(1), Phasing::Unphased),
             Allele::new(Some(2), Phasing::Unphased),
         ];
-        let genotype = Genotype::from(&src[..]);
-        assert_eq!(encode_genotype(genotype)?, [0x02, 0x04, 0x06]);
+        t(&mut dst, &src, &[0x02, 0x04, 0x06])?;
 
         let src = [
             Allele::new(Some(0), Phasing::Unphased),
             Allele::new(Some(1), Phasing::Unphased),
             Allele::new(Some(2), Phasing::Phased),
         ];
-        let genotype = Genotype::from(&src[..]);
-        assert_eq!(encode_genotype(genotype)?, [0x02, 0x04, 0x07]);
+        t(&mut dst, &src, &[0x02, 0x04, 0x07])?;
 
         let src = [
             Allele::new(None, Phasing::Phased),
             Allele::new(None, Phasing::Phased),
         ];
-        let genotype = Genotype::from(&src[..]);
-        assert_eq!(encode_genotype(genotype)?, [0x01, 0x01]);
+        t(&mut dst, &src, &[0x01, 0x01])?;
 
+        dst.clear();
         let src = [];
         let genotype = Genotype::from(&src[..]);
         assert!(matches!(
-            encode_genotype(genotype),
+            encode_genotype(genotype, &mut dst),
             Err(e) if e.kind() == io::ErrorKind::InvalidInput
         ));
 
