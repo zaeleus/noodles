@@ -21,13 +21,34 @@ impl<'s> Sample<'s> {
         header: &'h Header,
         i: usize,
     ) -> Option<Option<io::Result<Value<'s>>>> {
+        const DELIMITER: char = ':';
+        const MISSING: &str = ".";
+
         if self.src.is_empty() {
-            Some(Some(Err(io::Error::new(
+            return Some(Some(Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "empty sample",
-            ))))
-        } else {
-            self.values(header).nth(i)
+            ))));
+        } else if self.src == MISSING {
+            return None;
+        }
+
+        let mut keys = self.keys.iter();
+        let mut values = self.src.split(DELIMITER);
+
+        for _ in 0..i {
+            keys.next()?;
+            values.next()?;
+        }
+
+        let s = values.next()?;
+
+        match keys.next() {
+            Some(key) => Some(parse_value(s, header, key).transpose()),
+            None => Some(Some(Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "unexpected value",
+            )))),
         }
     }
 
