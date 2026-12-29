@@ -383,44 +383,18 @@ fn write_float_array_values<W>(writer: &mut W, values: &[Option<Value<'_>>]) -> 
 where
     W: Write,
 {
+    let mut buf = Vec::with_capacity(values.len());
+    let mut lens = Vec::with_capacity(values.len());
+
     let mut max_len: Option<usize> = None;
 
     for value in values {
+        let start = buf.len();
+
         match value {
             Some(Value::Array(Array::Float(vs))) => {
-                if vs.is_empty() {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidInput,
-                        "samples field float array cannot be empty",
-                    ));
-                }
-
-                max_len = Some(max_len.unwrap_or_default().max(vs.len()));
-            }
-            Some(v) => {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    format!("type mismatch: expected Array(Array::Float), got {v:?}"),
-                ));
-            }
-            None => {
-                max_len = Some(max_len.unwrap_or_default().max(1));
-            }
-        }
-    }
-
-    let max_len = max_len
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing float array values"))?;
-
-    write_type(writer, Some(Type::Float(max_len)))?;
-
-    for value in values {
-        let len = match value {
-            Some(Value::Array(Array::Float(vs))) => {
                 for result in vs.iter() {
-                    let v = result?;
-
-                    let raw_value = match v {
+                    let n = match result? {
                         Some(n) => match Float::from(n) {
                             Float::Value(m) => m,
                             _ => {
@@ -433,10 +407,15 @@ where
                         None => f32::from(Float::Missing),
                     };
 
-                    write_f32_le(writer, raw_value)?;
+                    buf.push(n);
                 }
 
-                vs.len()
+                if buf.len() == start {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        "samples field float array cannot be empty",
+                    ));
+                }
             }
             Some(v) => {
                 return Err(io::Error::new(
@@ -444,17 +423,34 @@ where
                     format!("type mismatch: expected Array(Array::Float), got {v:?}"),
                 ));
             }
-            None => {
-                write_f32_le(writer, f32::from(Float::Missing))?;
-                1
-            }
-        };
-
-        if len < max_len {
-            for _ in 0..(max_len - len) {
-                write_f32_le(writer, f32::from(Float::EndOfVector))?;
-            }
+            None => buf.push(f32::from(Float::Missing)),
         }
+
+        let len = buf.len() - start;
+        lens.push(len);
+
+        max_len = Some(max_len.unwrap_or_default().max(len));
+    }
+
+    let max_len = max_len
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing float array values"))?;
+
+    write_type(writer, Some(Type::Float(max_len)))?;
+
+    let mut start = 0;
+
+    for &len in &lens {
+        let end = start + len;
+
+        for &n in &buf[start..end] {
+            write_f32_le(writer, n)?;
+        }
+
+        for _ in 0..(max_len - len) {
+            write_f32_le(writer, f32::from(Float::EndOfVector))?;
+        }
+
+        start = end;
     }
 
     Ok(())
