@@ -175,26 +175,30 @@ fn write_integer_array_values<W>(writer: &mut W, values: &[Option<Value<'_>>]) -
 where
     W: Write,
 {
+    let mut buf = Vec::with_capacity(values.len());
+    let mut lens = Vec::with_capacity(values.len());
+
     let mut max_len: Option<usize> = None;
     let (mut min, mut max) = (i32::MAX, i32::MIN);
 
     for value in values {
+        let start = buf.len();
+
         match value {
             Some(Value::Array(Array::Integer(vs))) => {
-                if vs.is_empty() {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidInput,
-                        "samples field integer array cannot be empty",
-                    ));
-                }
-
-                max_len = Some(max_len.unwrap_or_default().max(vs.len()));
-
                 for result in vs.iter() {
                     let v = result?;
                     let n = v.unwrap_or_default();
                     min = min.min(n);
                     max = max.max(n);
+                    buf.push(v);
+                }
+
+                if buf.len() == start {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        "samples field integer array cannot be empty",
+                    ));
                 }
             }
             Some(v) => {
@@ -203,10 +207,13 @@ where
                     format!("type mismatch: expected Array(Array::Integer), got {v:?}"),
                 ));
             }
-            None => {
-                max_len = Some(max_len.unwrap_or_default().max(1));
-            }
+            None => buf.push(None),
         }
+
+        let len = buf.len() - start;
+        lens.push(len);
+
+        max_len = Some(max_len.unwrap_or_default().max(len));
     }
 
     let max_len = max_len.ok_or_else(|| {
@@ -215,20 +222,20 @@ where
 
     if min >= i32::from(Int8::MIN_VALUE) {
         if max <= i32::from(Int8::MAX_VALUE) {
-            write_int8_array_values(writer, values, max_len)
+            write_int8_array_values(writer, &buf, &lens, max_len)
         } else if max <= i32::from(Int16::MAX_VALUE) {
-            write_int16_array_values(writer, values, max_len)
+            write_int16_array_values(writer, &buf, &lens, max_len)
         } else {
-            write_int32_array_values(writer, values, max_len)
+            write_int32_array_values(writer, &buf, &lens, max_len)
         }
     } else if min >= i32::from(Int16::MIN_VALUE) {
         if max <= i32::from(Int16::MAX_VALUE) {
-            write_int16_array_values(writer, values, max_len)
+            write_int16_array_values(writer, &buf, &lens, max_len)
         } else {
-            write_int32_array_values(writer, values, max_len)
+            write_int32_array_values(writer, &buf, &lens, max_len)
         }
     } else if min >= Int32::MIN_VALUE {
-        write_int32_array_values(writer, values, max_len)
+        write_int32_array_values(writer, &buf, &lens, max_len)
     } else {
         Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -239,7 +246,8 @@ where
 
 fn write_int8_array_values<W>(
     writer: &mut W,
-    values: &[Option<Value<'_>>],
+    values: &[Option<i32>],
+    lens: &[usize],
     max_len: usize,
 ) -> io::Result<()>
 where
@@ -247,40 +255,25 @@ where
 {
     write_type(writer, Some(Type::Int8(max_len)))?;
 
-    for value in values {
-        let len = match value {
-            Some(Value::Array(Array::Integer(vs))) => {
-                for result in vs.iter() {
-                    let v = result?;
+    let mut start = 0;
 
-                    let n = match v {
-                        Some(n) => i8::try_from(n)
-                            .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?,
-                        None => i8::from(Int8::Missing),
-                    };
+    for &len in lens {
+        let end = start + len;
 
-                    write_i8(writer, n)?;
-                }
+        for &v in &values[start..end] {
+            let n = match v {
+                Some(n) => n as i8,
+                None => i8::from(Int8::Missing),
+            };
 
-                vs.len()
-            }
-            Some(v) => {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    format!("type mismatch: expected Array(Array::Integer), got {v:?}"),
-                ));
-            }
-            None => {
-                write_i8(writer, i8::from(Int8::Missing))?;
-                1
-            }
-        };
-
-        if len < max_len {
-            for _ in 0..(max_len - len) {
-                write_i8(writer, i8::from(Int8::EndOfVector))?;
-            }
+            write_i8(writer, n)?;
         }
+
+        for _ in 0..(max_len - len) {
+            write_i8(writer, i8::from(Int8::EndOfVector))?;
+        }
+
+        start = end;
     }
 
     Ok(())
@@ -288,7 +281,8 @@ where
 
 fn write_int16_array_values<W>(
     writer: &mut W,
-    values: &[Option<Value<'_>>],
+    values: &[Option<i32>],
+    lens: &[usize],
     max_len: usize,
 ) -> io::Result<()>
 where
@@ -296,40 +290,25 @@ where
 {
     write_type(writer, Some(Type::Int16(max_len)))?;
 
-    for value in values {
-        let len = match value {
-            Some(Value::Array(Array::Integer(vs))) => {
-                for result in vs.iter() {
-                    let v = result?;
+    let mut start = 0;
 
-                    let n = match v {
-                        Some(n) => i16::try_from(n)
-                            .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?,
-                        None => i16::from(Int16::Missing),
-                    };
+    for &len in lens {
+        let end = start + len;
 
-                    write_i16_le(writer, n)?;
-                }
+        for &v in &values[start..end] {
+            let n = match v {
+                Some(n) => n as i16,
+                None => i16::from(Int16::Missing),
+            };
 
-                vs.len()
-            }
-            Some(v) => {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    format!("type mismatch: expected Array(Array::Integer), got {v:?}"),
-                ));
-            }
-            None => {
-                write_i16_le(writer, i16::from(Int16::Missing))?;
-                1
-            }
-        };
-
-        if len < max_len {
-            for _ in 0..(max_len - len) {
-                write_i16_le(writer, i16::from(Int16::EndOfVector))?;
-            }
+            write_i16_le(writer, n)?;
         }
+
+        for _ in 0..(max_len - len) {
+            write_i16_le(writer, i16::from(Int16::EndOfVector))?;
+        }
+
+        start = end;
     }
 
     Ok(())
@@ -337,7 +316,8 @@ where
 
 fn write_int32_array_values<W>(
     writer: &mut W,
-    values: &[Option<Value<'_>>],
+    values: &[Option<i32>],
+    lens: &[usize],
     max_len: usize,
 ) -> io::Result<()>
 where
@@ -345,39 +325,25 @@ where
 {
     write_type(writer, Some(Type::Int32(max_len)))?;
 
-    for value in values {
-        let len = match value {
-            Some(Value::Array(Array::Integer(vs))) => {
-                for result in vs.iter() {
-                    let v = result?;
+    let mut start = 0;
 
-                    let n = match v {
-                        Some(n) => n,
-                        None => i32::from(Int32::Missing),
-                    };
+    for &len in lens {
+        let end = start + len;
 
-                    write_i32_le(writer, n)?;
-                }
+        for &v in &values[start..end] {
+            let n = match v {
+                Some(n) => n,
+                None => i32::from(Int32::Missing),
+            };
 
-                vs.len()
-            }
-            Some(v) => {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    format!("type mismatch: expected Array(Array::Integer), got {v:?}"),
-                ));
-            }
-            None => {
-                write_i32_le(writer, i32::from(Int32::Missing))?;
-                1
-            }
-        };
-
-        if len < max_len {
-            for _ in 0..(max_len - len) {
-                write_i32_le(writer, i32::from(Int32::EndOfVector))?;
-            }
+            write_i32_le(writer, n)?;
         }
+
+        for _ in 0..(max_len - len) {
+            write_i32_le(writer, i32::from(Int32::EndOfVector))?;
+        }
+
+        start = end;
     }
 
     Ok(())
