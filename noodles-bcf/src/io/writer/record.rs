@@ -1,4 +1,4 @@
-use std::io::{self, Write};
+use std::io;
 
 use noodles_vcf::{
     self as vcf,
@@ -6,40 +6,42 @@ use noodles_vcf::{
     variant::{Record, record::Samples},
 };
 
-use super::num::write_u32_le;
-
-pub fn write_record<W, R>(
-    writer: &mut W,
+pub fn encode_record<R>(
+    dst: &mut Vec<u8>,
     header: &vcf::Header,
     string_maps: &StringMaps,
     record: &R,
 ) -> io::Result<()>
 where
-    W: Write,
     R: Record + ?Sized,
 {
     use crate::record::codec::encoder::{samples::write_samples, site::write_site};
 
-    let mut site_buf = Vec::new();
-    write_site(&mut site_buf, header, string_maps, record)?;
+    const HEADER_SIZE: usize = size_of::<u32>() * 2;
 
-    let l_shared = u32::try_from(site_buf.len())
+    let start = dst.len();
+    dst.resize(start + HEADER_SIZE, 0);
+
+    write_site(dst, header, string_maps, record)?;
+    let site_end = dst.len();
+
+    let l_shared = u32::try_from(site_end - start - HEADER_SIZE)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
 
-    let mut samples_buf = Vec::new();
     let samples = record.samples()?;
 
     if !samples.is_empty() {
-        write_samples(&mut samples_buf, header, string_maps, samples)?;
+        write_samples(dst, header, string_maps, samples)?;
     };
 
-    let l_indiv = u32::try_from(samples_buf.len())
+    let l_indiv = u32::try_from(dst.len() - site_end)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
 
-    write_u32_le(writer, l_shared)?;
-    write_u32_le(writer, l_indiv)?;
-    writer.write_all(&site_buf)?;
-    writer.write_all(&samples_buf)?;
+    let l_shared_end = start + size_of::<u32>();
+    dst[start..l_shared_end].copy_from_slice(&l_shared.to_le_bytes());
+
+    let l_indiv_end = l_shared_end + size_of::<u32>();
+    dst[l_shared_end..l_indiv_end].copy_from_slice(&l_indiv.to_le_bytes());
 
     Ok(())
 }
@@ -49,7 +51,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_write_record() -> Result<(), Box<dyn std::error::Error>> {
+    fn test_encode_record() -> Result<(), Box<dyn std::error::Error>> {
         use noodles_core::Position;
         use vcf::header::record::value::{Map, map::Contig};
 
@@ -66,7 +68,7 @@ mod tests {
             .build();
 
         let mut buf = Vec::new();
-        write_record(&mut buf, &header, &string_maps, &record)?;
+        encode_record(&mut buf, &header, &string_maps, &record)?;
 
         let expected = [
             0x1c, 0x00, 0x00, 0x00, // l_shared = 28

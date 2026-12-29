@@ -8,11 +8,11 @@ mod record;
 use std::io::{self, Write};
 
 use noodles_bgzf as bgzf;
-use noodles_vcf::{self as vcf, header::StringMaps};
+use noodles_vcf::{self as vcf, header::StringMaps, variant::io::Write as _};
 
 pub use self::builder::Builder;
 use self::header::write_header;
-pub(crate) use self::record::write_record;
+pub(crate) use self::record::encode_record;
 use crate::Record;
 
 pub(crate) const MAJOR: u8 = 2;
@@ -22,6 +22,7 @@ pub(crate) const MINOR: u8 = 2;
 pub struct Writer<W> {
     inner: W,
     string_maps: StringMaps,
+    buf: Vec<u8>,
 }
 
 impl<W> Writer<W> {
@@ -126,7 +127,7 @@ where
     /// # Ok::<_, Box<dyn std::error::Error>>(())
     /// ```
     pub fn write_record(&mut self, header: &vcf::Header, record: &Record) -> io::Result<()> {
-        write_record(&mut self.inner, header, &self.string_maps, record)
+        self.write_variant_record(header, record)
     }
 }
 
@@ -173,6 +174,7 @@ impl<W> From<W> for Writer<W> {
         Self {
             inner,
             string_maps: StringMaps::default(),
+            buf: Vec::new(),
         }
     }
 }
@@ -189,7 +191,10 @@ where
     where
         R: vcf::variant::Record,
     {
-        write_record(&mut self.inner, header, &self.string_maps, record)
+        self.buf.clear();
+        encode_record(&mut self.buf, header, &self.string_maps, record)?;
+        self.inner.write_all(&self.buf)?;
+        Ok(())
     }
 }
 

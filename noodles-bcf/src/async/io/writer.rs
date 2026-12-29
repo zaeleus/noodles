@@ -156,10 +156,10 @@ where
     where
         R: vcf::variant::Record,
     {
-        use crate::io::writer::write_record;
+        use crate::io::writer::encode_record;
 
         self.buf.clear();
-        write_record(&mut self.buf, header, &self.string_maps, record)?;
+        encode_record(&mut self.buf, header, &self.string_maps, record)?;
         self.inner.write_all(&self.buf).await
     }
 }
