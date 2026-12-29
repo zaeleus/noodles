@@ -26,7 +26,7 @@ pub struct Parameter {
     pub p_loc: u8,
     pub d_loc: u8,
     quality_map: [u8; QUALITY_MAP_SIZE],
-    qualities_table: Vec<u8>,
+    qualities_table: [u8; QUALITIES_TABLE_SIZE],
     positions_table: Option<Vec<u8>>,
     deltas_table: Option<Vec<u8>>,
 }
@@ -44,7 +44,7 @@ impl Parameter {
         &self.quality_map
     }
 
-    pub fn qualities_table(&self) -> &[u8] {
+    pub fn qualities_table(&self) -> &[u8; QUALITIES_TABLE_SIZE] {
         &self.qualities_table
     }
 
@@ -75,7 +75,7 @@ pub fn fqz_decode_single_param(src: &mut &[u8]) -> io::Result<Parameter> {
     let qualities_table = if flags.has_qualities_table() {
         read_qualities_table(src)?
     } else {
-        IDENTITY_MAP.to_vec()
+        IDENTITY_MAP
     };
 
     let positions_table = if flags.has_positions_table() {
@@ -128,8 +128,10 @@ fn read_quality_map(src: &mut &[u8], max_symbol: u8) -> io::Result<[u8; QUALITY_
     Ok(map)
 }
 
-fn read_qualities_table(src: &mut &[u8]) -> io::Result<Vec<u8>> {
-    read_array(src, QUALITIES_TABLE_SIZE)
+fn read_qualities_table(src: &mut &[u8]) -> io::Result<[u8; QUALITIES_TABLE_SIZE]> {
+    let table = read_array(src, QUALITIES_TABLE_SIZE)?;
+    // SAFETY: `table.len() == QUALITIES_TABLE_SIZE`.
+    Ok(table.try_into().unwrap())
 }
 
 fn read_positions_table(src: &mut &[u8]) -> io::Result<Vec<u8>> {
