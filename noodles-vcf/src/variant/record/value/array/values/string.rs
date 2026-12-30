@@ -1,17 +1,17 @@
 use std::{borrow::Cow, io};
 
+use memchr::{memchr, memchr_iter};
+
 use crate::io::reader::record_buf::value::percent_decode;
 
-const DELIMITER: char = ',';
+const DELIMITER: u8 = b',';
 const MISSING: &str = ".";
 
 pub(super) fn count(s: &str) -> usize {
-    const DELIMITER: u8 = b',';
-
     if s.is_empty() {
         0
     } else {
-        s.as_bytes().iter().filter(|&&b| b == DELIMITER).count() + 1
+        memchr_iter(DELIMITER, s.as_bytes()).count() + 1
     }
 }
 
@@ -37,24 +37,49 @@ pub(super) fn string_iter(src: &str) -> impl Iterator<Item = io::Result<Option<C
     split(src, parse_string)
 }
 
-fn split<'a, T, F>(
-    src: &'a str,
-    mut f: F,
-) -> impl Iterator<Item = io::Result<Option<T>>> + use<'a, T, F>
+fn split<'a, T, F>(src: &'a str, f: F) -> Split<'a, F>
 where
     F: FnMut(&'a str) -> io::Result<T>,
 {
-    let iter = if src.is_empty() {
-        None
-    } else {
-        Some(src.split(DELIMITER).map(move |s| match s {
-            MISSING => Ok(None),
-            _ if s.is_empty() => Err(io::Error::new(io::ErrorKind::InvalidData, "empty value")),
-            _ => f(s).map(Some),
-        }))
-    };
+    let src = if src.is_empty() { None } else { Some(src) };
 
-    iter.into_iter().flatten()
+    Split { src, f }
+}
+
+struct Split<'a, F> {
+    src: Option<&'a str>,
+    f: F,
+}
+
+impl<'a, T, F> Iterator for Split<'a, F>
+where
+    F: FnMut(&'a str) -> io::Result<T>,
+{
+    type Item = io::Result<Option<T>>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let src = self.src?;
+
+        let s = match memchr(DELIMITER, src.as_bytes()) {
+            Some(i) => {
+                let (buf, rest) = src.split_at(i);
+                self.src = Some(&rest[1..]);
+                buf
+            }
+            None => {
+                self.src = None;
+                src
+            }
+        };
+
+        let result = match s {
+            MISSING => Ok(None),
+            "" => Err(io::Error::new(io::ErrorKind::InvalidData, "empty value")),
+            _ => (self.f)(s).map(Some),
+        };
+
+        Some(result)
+    }
 }
 
 fn parse_char(src: &str) -> io::Result<char> {
