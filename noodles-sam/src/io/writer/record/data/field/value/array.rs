@@ -118,7 +118,7 @@ where
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+mod tests {
     use super::*;
     use crate::alignment::record::data::field::value::array::Values;
 
