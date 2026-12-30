@@ -7,7 +7,7 @@ use std::{
 };
 
 use self::{keys::write_keys, sample::write_sample};
-use crate::{Header, variant::record::Samples};
+use crate::{Header, record::samples::series::value::resolve_definition, variant::record::Samples};
 
 /// An error returned when samples fail to write.
 #[derive(Debug)]
@@ -61,13 +61,23 @@ where
     W: Write,
     S: Samples,
 {
-    write_keys(writer, samples.column_names(header)).map_err(WriteError::InvalidKeys)?;
+    let mut definitions = Vec::new();
+
+    write_keys(
+        writer,
+        samples.column_names(header).inspect(|result| {
+            if let Ok(key) = result {
+                definitions.push(resolve_definition(header, key));
+            }
+        }),
+    )
+    .map_err(WriteError::InvalidKeys)?;
 
     let mut actual_sample_count = 0;
 
     for sample in samples.iter() {
         write_separator(writer)?;
-        write_sample(writer, header, sample).map_err(WriteError::InvalidSample)?;
+        write_sample(writer, header, sample, &definitions).map_err(WriteError::InvalidSample)?;
         actual_sample_count += 1;
     }
 

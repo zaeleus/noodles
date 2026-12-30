@@ -6,7 +6,11 @@ use std::{
 };
 
 use self::value::write_value;
-use crate::{Header, io::writer::record::MISSING, variant::record::samples::Sample};
+use crate::{
+    Header,
+    io::writer::record::MISSING,
+    variant::record::samples::{Definition, Sample},
+};
 
 /// An error returned when a record sample fails to write.
 #[derive(Debug)]
@@ -39,6 +43,7 @@ pub(super) fn write_sample<W, S>(
     writer: &mut W,
     header: &Header,
     sample: S,
+    definitions: &[Definition],
 ) -> Result<(), WriteError>
 where
     W: Write,
@@ -46,8 +51,11 @@ where
 {
     let mut is_empty = true;
 
-    for (i, result) in sample.iter(header).enumerate() {
-        let (_, value) = result.map_err(WriteError::Io)?;
+    for (i, result) in sample
+        .values_with_definitions(header, definitions)
+        .enumerate()
+    {
+        let value = result.map_err(WriteError::Io)?;
 
         if i > 0 {
             write_separator(writer)?;
@@ -93,7 +101,7 @@ mod tests {
             expected: &[u8],
         ) -> Result<(), WriteError> {
             buf.clear();
-            write_sample(buf, header, sample)?;
+            write_sample(buf, header, sample, &[])?;
             assert_eq!(buf, expected);
             Ok(())
         }
