@@ -11,7 +11,7 @@ use noodles_core::Position;
 pub(crate) use self::bounds::Bounds;
 use crate::Header;
 
-const DEFAULT_BUF: &[u8] = b"*4*0255**00**";
+const DEFAULT_BUF: &[u8] = b"*\t4\t*\t0\t255\t*\t*\t0\t0\t*\t*";
 const MISSING: &[u8] = b"*";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -124,7 +124,7 @@ impl Fields {
     }
 
     pub fn data(&self) -> &[u8] {
-        &self.buf[self.bounds.data_range()]
+        self.buf.get(self.bounds.data_range()).unwrap_or_default()
     }
 }
 
@@ -166,10 +166,10 @@ mod tests {
     #[test]
     fn test_reset() {
         let mut fields = Fields {
-            buf: Vec::from(b"*4*0255**00NNNN!!!!"),
+            buf: Vec::from(b"*\t4\t*\t0\t255\t*\t*\t0\t0\tNNNN\t!!!!"),
             bounds: Bounds {
-                sequence_end: 15,
-                quality_scores_end: 20,
+                sequence_end: 24,
+                quality_scores_end: 29,
                 ..Default::default()
             },
         };

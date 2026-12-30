@@ -21,47 +21,47 @@ impl Bounds {
     }
 
     pub fn flags_range(&self) -> Range<usize> {
-        self.name_end..self.flags_end
+        (self.name_end + 1)..self.flags_end
     }
 
     pub fn reference_sequence_name_range(&self) -> Range<usize> {
-        self.flags_end..self.reference_sequence_name_end
+        (self.flags_end + 1)..self.reference_sequence_name_end
     }
 
     pub fn alignment_start_range(&self) -> Range<usize> {
-        self.reference_sequence_name_end..self.alignment_start_end
+        (self.reference_sequence_name_end + 1)..self.alignment_start_end
     }
 
     pub fn mapping_quality_range(&self) -> Range<usize> {
-        self.alignment_start_end..self.mapping_quality_end
+        (self.alignment_start_end + 1)..self.mapping_quality_end
     }
 
     pub fn cigar_range(&self) -> Range<usize> {
-        self.mapping_quality_end..self.cigar_end
+        (self.mapping_quality_end + 1)..self.cigar_end
     }
 
     pub fn mate_reference_sequence_name_range(&self) -> Range<usize> {
-        self.cigar_end..self.mate_reference_sequence_name_end
+        (self.cigar_end + 1)..self.mate_reference_sequence_name_end
     }
 
     pub fn mate_alignment_start_range(&self) -> Range<usize> {
-        self.mate_reference_sequence_name_end..self.mate_alignment_start_end
+        (self.mate_reference_sequence_name_end + 1)..self.mate_alignment_start_end
     }
 
     pub fn template_length_range(&self) -> Range<usize> {
-        self.mate_alignment_start_end..self.template_length_end
+        (self.mate_alignment_start_end + 1)..self.template_length_end
     }
 
     pub fn sequence_range(&self) -> Range<usize> {
-        self.template_length_end..self.sequence_end
+        (self.template_length_end + 1)..self.sequence_end
     }
 
     pub fn quality_scores_range(&self) -> Range<usize> {
-        self.sequence_end..self.quality_scores_end
+        (self.sequence_end + 1)..self.quality_scores_end
     }
 
     pub fn data_range(&self) -> RangeFrom<usize> {
-        self.quality_scores_end..
+        (self.quality_scores_end + 1)..
     }
 }
 
@@ -69,16 +69,16 @@ impl Default for Bounds {
     fn default() -> Self {
         Self {
             name_end: 1,
-            flags_end: 2,
-            reference_sequence_name_end: 3,
-            alignment_start_end: 4,
-            mapping_quality_end: 7,
-            cigar_end: 8,
-            mate_reference_sequence_name_end: 9,
-            mate_alignment_start_end: 10,
-            template_length_end: 11,
-            sequence_end: 12,
-            quality_scores_end: 13,
+            flags_end: 3,
+            reference_sequence_name_end: 5,
+            alignment_start_end: 7,
+            mapping_quality_end: 11,
+            cigar_end: 13,
+            mate_reference_sequence_name_end: 15,
+            mate_alignment_start_end: 17,
+            template_length_end: 19,
+            sequence_end: 21,
+            quality_scores_end: 23,
         }
     }
 }
@@ -91,16 +91,16 @@ mod tests {
     fn test_ranges() {
         let bounds = Bounds::default();
         assert_eq!(bounds.name_range(), 0..1);
-        assert_eq!(bounds.flags_range(), 1..2);
-        assert_eq!(bounds.reference_sequence_name_range(), 2..3);
-        assert_eq!(bounds.alignment_start_range(), 3..4);
-        assert_eq!(bounds.mapping_quality_range(), 4..7);
-        assert_eq!(bounds.cigar_range(), 7..8);
-        assert_eq!(bounds.mate_reference_sequence_name_range(), 8..9);
-        assert_eq!(bounds.mate_alignment_start_range(), 9..10);
-        assert_eq!(bounds.template_length_range(), 10..11);
-        assert_eq!(bounds.sequence_range(), 11..12);
-        assert_eq!(bounds.quality_scores_range(), 12..13);
-        assert_eq!(bounds.data_range(), 13..);
+        assert_eq!(bounds.flags_range(), 2..3);
+        assert_eq!(bounds.reference_sequence_name_range(), 4..5);
+        assert_eq!(bounds.alignment_start_range(), 6..7);
+        assert_eq!(bounds.mapping_quality_range(), 8..11);
+        assert_eq!(bounds.cigar_range(), 12..13);
+        assert_eq!(bounds.mate_reference_sequence_name_range(), 14..15);
+        assert_eq!(bounds.mate_alignment_start_range(), 16..17);
+        assert_eq!(bounds.template_length_range(), 18..19);
+        assert_eq!(bounds.sequence_range(), 20..21);
+        assert_eq!(bounds.quality_scores_range(), 22..23);
+        assert_eq!(bounds.data_range(), 24..);
     }
 }

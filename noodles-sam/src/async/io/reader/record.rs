@@ -34,13 +34,13 @@ mod tests {
         let mut src = &b"*\t4\t*\t0\t255\t*\t*\t0\t0\t*\t*\n"[..];
         let mut record = Record::default();
         read_record(&mut src, &mut buf, &mut record).await?;
-        assert_eq!(record.fields().buf, b"*4*0255**00**");
+        assert_eq!(record.fields().buf, b"*\t4\t*\t0\t255\t*\t*\t0\t0\t*\t*");
         assert_eq!(record.fields().bounds, Bounds::default());
 
         let mut src = &b"*\t4\t*\t0\t255\t*\t*\t0\t0\t*\t*\r\n"[..];
         let mut record = Record::default();
         read_record(&mut src, &mut buf, &mut record).await?;
-        assert_eq!(record.fields().buf, b"*4*0255**00**");
+        assert_eq!(record.fields().buf, b"*\t4\t*\t0\t255\t*\t*\t0\t0\t*\t*");
         assert_eq!(record.fields().bounds, Bounds::default());
 
         let mut src = &b"\n"[..];

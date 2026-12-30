@@ -56,6 +56,7 @@ where
     for end in ends {
         len += read_required_field(reader, dst)?;
         *end = dst.len();
+        dst.push(SEPARATOR);
     }
 
     let (n, terminator) = read_last_required_field(reader, dst)?;
@@ -63,6 +64,7 @@ where
     bounds.quality_scores_end = dst.len();
 
     if matches!(terminator, Terminator::Separator) {
+        dst.push(SEPARATOR);
         len += read_data_fields(reader, dst)?;
     }
 
@@ -271,21 +273,30 @@ mod tests {
             &mut &b"*\t4\t*\t0\t255\t*\t*\t0\t0\t*\t*\tNH:i:0\n"[..],
             &mut record,
         )?;
-        assert_eq!(record.fields().buf, b"*4*0255**00**NH:i:0");
+        assert_eq!(
+            record.fields().buf,
+            b"*\t4\t*\t0\t255\t*\t*\t0\t0\t*\t*\tNH:i:0"
+        );
         assert_eq!(record.fields().bounds, Bounds::default());
 
         read_record(
             &mut &b"*\t4\t*\t0\t255\t*\t*\t0\t0\t*\t*\tNH:i:0\tCO:Z:ndls\n"[..],
             &mut record,
         )?;
-        assert_eq!(record.fields().buf, b"*4*0255**00**NH:i:0\tCO:Z:ndls");
+        assert_eq!(
+            record.fields().buf,
+            b"*\t4\t*\t0\t255\t*\t*\t0\t0\t*\t*\tNH:i:0\tCO:Z:ndls"
+        );
         assert_eq!(record.fields().bounds, Bounds::default());
 
         read_record(
             &mut &b"*\t4\t*\t0\t255\t*\t*\t0\t0\t*\t*\tNH:i:0\tCO:Z:ndls\r\n"[..],
             &mut record,
         )?;
-        assert_eq!(record.fields().buf, b"*4*0255**00**NH:i:0\tCO:Z:ndls");
+        assert_eq!(
+            record.fields().buf,
+            b"*\t4\t*\t0\t255\t*\t*\t0\t0\t*\t*\tNH:i:0\tCO:Z:ndls"
+        );
         assert_eq!(record.fields().bounds, Bounds::default());
 
         assert!(matches!(
