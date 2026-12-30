@@ -3,6 +3,7 @@ use std::io;
 use super::RecordBuf;
 use crate::{
     Header,
+    record::samples::series::value::resolve_definition,
     variant::{
         Record,
         record::{AlternateBases, Filters, Ids, Info, ReferenceBases, Samples, samples::Sample},
@@ -113,8 +114,11 @@ impl RecordBuf {
         let dst_samples_keys = dst_samples.keys_mut().as_mut();
         dst_samples_keys.clear();
 
+        let mut definitions = Vec::new();
+
         for result in src_samples.column_names(header) {
             let key = result?;
+            definitions.push(resolve_definition(header, key));
             dst_samples_keys.insert(key.into());
         }
 
@@ -123,8 +127,8 @@ impl RecordBuf {
 
         for src_sample in src_samples.iter() {
             let dst_sample = src_sample
-                .iter(header)
-                .map(|result| result.and_then(|(_, value)| value.map(|v| v.try_into()).transpose()))
+                .values_with_definitions(header, &definitions)
+                .map(|result| result.and_then(|value| value.map(|v| v.try_into()).transpose()))
                 .collect::<io::Result<_>>()?;
 
             dst_samples_values.push(dst_sample);
