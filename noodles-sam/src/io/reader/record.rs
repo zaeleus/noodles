@@ -3,7 +3,7 @@ use std::{
     sync::LazyLock,
 };
 
-use memchr::{memchr, memchr2, memmem};
+use memchr::{memchr, memchr_iter, memmem};
 
 use crate::{Record, record::fields::Bounds};
 
@@ -38,6 +38,15 @@ fn read_record_inner<R>(reader: &mut R, dst: &mut Vec<u8>, bounds: &mut Bounds) 
 where
     R: BufRead,
 {
+    let (len, is_eol) = read_line(reader, dst)?;
+    parse_bounds(dst, is_eol, bounds)?;
+    Ok(len)
+}
+
+fn parse_bounds(src: &[u8], is_eol: bool, bounds: &mut Bounds) -> io::Result<()> {
+    let mut iter = memchr_iter(SEPARATOR, src);
+    let mut start = 0;
+
     let ends = [
         &mut bounds.name_end,
         &mut bounds.flags_end,
@@ -51,87 +60,65 @@ where
         &mut bounds.sequence_end,
     ];
 
-    let mut len = 0;
-
     for end in ends {
-        len += read_required_field(reader, dst)?;
-        *end = dst.len();
-        dst.push(SEPARATOR);
-    }
-
-    let (n, terminator) = read_last_required_field(reader, dst)?;
-    len += n;
-    bounds.quality_scores_end = dst.len();
-
-    if matches!(terminator, Terminator::Separator) {
-        dst.push(SEPARATOR);
-        len += read_data_fields(reader, dst)?;
-    }
-
-    Ok(len)
-}
-
-fn is_eof<R>(reader: &mut R) -> io::Result<bool>
-where
-    R: BufRead,
-{
-    reader.fill_buf().map(|src| src.is_empty())
-}
-
-fn read_required_field<R>(reader: &mut R, dst: &mut Vec<u8>) -> io::Result<usize>
-where
-    R: BufRead,
-{
-    let prev_end = dst.len();
-    let (len, terminator) = read_field(reader, dst)?;
-
-    match terminator {
-        Terminator::Separator => {
-            if dst[prev_end..].is_empty() {
-                Err(io::Error::new(io::ErrorKind::InvalidData, "missing field"))
+        let Some(i) = iter.next() else {
+            if is_eol {
+                return Err(io::Error::new(io::ErrorKind::InvalidData, "unexpected EOL"));
             } else {
-                Ok(len)
+                return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
             }
+        };
+
+        if i == start {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "missing field"));
         }
-        Terminator::Eol => Err(io::Error::new(io::ErrorKind::InvalidData, "unexpected EOL")),
-        Terminator::None => Err(io::Error::from(io::ErrorKind::UnexpectedEof)),
-    }
-}
 
-fn read_last_required_field<R>(reader: &mut R, dst: &mut Vec<u8>) -> io::Result<(usize, Terminator)>
-where
-    R: BufRead,
-{
-    let prev_end = dst.len();
-    let (len, terminator) = read_field(reader, dst)?;
-
-    if len == 0 {
-        return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
-    } else if dst[prev_end..].is_empty() {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "missing field"));
+        *end = i;
+        start = i + 1;
     }
 
-    Ok((len, terminator))
+    match iter.next() {
+        Some(i) => {
+            if i == start {
+                return Err(io::Error::new(io::ErrorKind::InvalidData, "missing field"));
+            }
+
+            bounds.quality_scores_end = i;
+            validate_data_fields(&src[i + 1..], is_eol)?;
+        }
+        None => {
+            if start == src.len() {
+                let kind = if is_eol {
+                    io::ErrorKind::InvalidData
+                } else {
+                    io::ErrorKind::UnexpectedEof
+                };
+
+                return Err(io::Error::new(kind, "missing field"));
+            }
+
+            bounds.quality_scores_end = src.len();
+        }
+    }
+
+    Ok(())
 }
 
-fn read_data_fields<R>(reader: &mut R, dst: &mut Vec<u8>) -> io::Result<usize>
-where
-    R: BufRead,
-{
+fn validate_data_fields(fields: &[u8], is_eol: bool) -> io::Result<()> {
     static FINDER: LazyLock<memmem::Finder<'static>> =
         LazyLock::new(|| memmem::Finder::new(&[SEPARATOR, SEPARATOR]));
 
-    let start = dst.len();
+    if fields.is_empty() {
+        let kind = if is_eol {
+            io::ErrorKind::InvalidData
+        } else {
+            io::ErrorKind::UnexpectedEof
+        };
 
-    let (len, is_eol) = read_line(reader, dst)?;
-
-    if len == 0 {
-        return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
+        return Err(io::Error::new(kind, "missing field"));
     }
 
-    let fields = &dst[start..];
-
-    if fields.is_empty() || fields[0] == SEPARATOR || FINDER.find(fields).is_some() {
+    if fields[0] == SEPARATOR || FINDER.find(fields).is_some() {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "missing field"));
     }
 
@@ -145,7 +132,14 @@ where
         return Err(io::Error::new(kind, "missing field"));
     }
 
-    Ok(len)
+    Ok(())
+}
+
+fn is_eof<R>(reader: &mut R) -> io::Result<bool>
+where
+    R: BufRead,
+{
+    reader.fill_buf().map(|src| src.is_empty())
 }
 
 fn read_line<R>(reader: &mut R, dst: &mut Vec<u8>) -> io::Result<(usize, bool)>
@@ -185,62 +179,6 @@ where
     }
 
     Ok((len, is_eol))
-}
-
-#[derive(Clone, Copy)]
-enum Terminator {
-    Separator,
-    Eol,
-    None,
-}
-
-impl Terminator {
-    fn is_eol(self) -> bool {
-        matches!(self, Terminator::Eol)
-    }
-}
-
-fn read_field<R>(reader: &mut R, dst: &mut Vec<u8>) -> io::Result<(usize, Terminator)>
-where
-    R: BufRead,
-{
-    let prev_end = dst.len();
-
-    let mut terminator = Terminator::None;
-    let mut len = 0;
-
-    while matches!(terminator, Terminator::None) {
-        let src = reader.fill_buf()?;
-
-        if src.is_empty() {
-            break;
-        }
-
-        let (buf, n) = match memchr2(SEPARATOR, LINE_FEED, src) {
-            Some(i) => {
-                terminator = match src[i] {
-                    SEPARATOR => Terminator::Separator,
-                    LINE_FEED => Terminator::Eol,
-                    _ => unreachable!(),
-                };
-
-                (&src[..i], i + 1)
-            }
-            None => (src, src.len()),
-        };
-
-        dst.extend(buf);
-        len += n;
-        reader.consume(n);
-    }
-
-    let field = &dst[prev_end..];
-
-    if terminator.is_eol() && field.ends_with(&[CARRIAGE_RETURN]) {
-        dst.pop();
-    }
-
-    Ok((len, terminator))
 }
 
 #[cfg(test)]
@@ -362,42 +300,6 @@ mod tests {
         assert!(matches!(
             read_record(&mut &b"*\t4\t*\t0\t255\t*\t*\t0\t0\t*\t*\tNH:i:0\t\tCO:Z:ndls\n"[..], &mut record),
             Err(e) if e.kind() == io::ErrorKind::InvalidData,
-        ));
-
-        Ok(())
-    }
-
-    #[test]
-    fn test_read_last_required_field() -> io::Result<()> {
-        let mut buf = Vec::new();
-
-        buf.clear();
-        read_last_required_field(&mut &b"*"[..], &mut buf)?;
-        assert_eq!(buf, b"*");
-
-        buf.clear();
-        assert!(matches!(
-            read_last_required_field(&mut io::empty(), &mut buf),
-            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof
-        ));
-
-        buf.clear();
-        assert!(matches!(
-            read_last_required_field(&mut &b"\t"[..], &mut buf),
-            Err(e) if e.kind() == io::ErrorKind::InvalidData
-        ));
-
-        buf.clear();
-        assert!(matches!(
-            read_last_required_field(&mut &b"\n"[..], &mut buf),
-            Err(e) if e.kind() == io::ErrorKind::InvalidData
-        ));
-
-        buf.clear();
-        buf.extend(b"\r");
-        assert!(matches!(
-            read_last_required_field(&mut &b"\n"[..], &mut buf),
-            Err(e) if e.kind() == io::ErrorKind::InvalidData
         ));
 
         Ok(())
