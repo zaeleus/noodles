@@ -9,7 +9,7 @@ use self::value::write_value;
 use crate::{
     Header,
     io::writer::record::MISSING,
-    variant::record::samples::{Definition, Sample},
+    variant::record::samples::{Definition, Sample, Series},
 };
 
 /// An error returned when a record sample fails to write.
@@ -71,6 +71,43 @@ where
 
     if is_empty {
         writer.write_all(MISSING).map_err(WriteError::Io)?;
+    }
+
+    Ok(())
+}
+
+pub(super) fn write_column_major_sample<W, S>(
+    writer: &mut W,
+    header: &Header,
+    columns: &[S],
+    definitions: &[Definition],
+    sample_index: usize,
+) -> Result<(), WriteError>
+where
+    W: Write,
+    S: Series,
+{
+    if columns.is_empty() {
+        writer.write_all(MISSING).map_err(WriteError::Io)?;
+        return Ok(());
+    }
+
+    for (i, (series, &definition)) in columns.iter().zip(definitions).enumerate() {
+        if i > 0 {
+            write_separator(writer)?;
+        }
+
+        let value = series
+            .get_with_definition(header, definition, sample_index)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "missing value"))
+            .map_err(WriteError::Io)?
+            .transpose()
+            .map_err(WriteError::Io)?;
+
+        match value {
+            Some(v) => write_value(writer, header, &v).map_err(WriteError::InvalidValue)?,
+            None => writer.write_all(MISSING).map_err(WriteError::Io)?,
+        }
     }
 
     Ok(())

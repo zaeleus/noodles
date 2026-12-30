@@ -6,8 +6,18 @@ use std::{
     io::{self, Write},
 };
 
-use self::{keys::write_keys, sample::write_sample};
-use crate::{Header, record::samples::series::value::resolve_definition, variant::record::Samples};
+use self::{
+    keys::write_keys,
+    sample::{write_column_major_sample, write_sample},
+};
+use crate::{
+    Header,
+    record::samples::series::value::resolve_definition,
+    variant::record::{
+        Samples,
+        samples::{Layout, Series},
+    },
+};
 
 /// An error returned when samples fail to write.
 #[derive(Debug)]
@@ -57,6 +67,63 @@ pub(super) fn write_samples<W, S>(
     header: &Header,
     samples: S,
 ) -> Result<(), WriteError>
+where
+    W: Write,
+    S: Samples,
+{
+    match samples.layout() {
+        Layout::ColumnMajor => write_column_major(writer, header, samples),
+        Layout::RowMajor => write_row_major(writer, header, samples),
+    }
+}
+
+fn write_column_major<W, S>(writer: &mut W, header: &Header, samples: S) -> Result<(), WriteError>
+where
+    W: Write,
+    S: Samples,
+{
+    let columns: Vec<_> = samples
+        .series()
+        .collect::<io::Result<_>>()
+        .map_err(keys::WriteError::Io)
+        .map_err(WriteError::InvalidKeys)?;
+
+    let mut definitions = Vec::with_capacity(columns.len());
+
+    write_keys(
+        writer,
+        columns
+            .iter()
+            .map(|series| series.name(header))
+            .inspect(|result| {
+                if let Ok(key) = result {
+                    definitions.push(resolve_definition(header, key));
+                }
+            }),
+    )
+    .map_err(WriteError::InvalidKeys)?;
+
+    let actual_sample_count = samples.len();
+
+    for i in 0..actual_sample_count {
+        write_separator(writer)?;
+        write_column_major_sample(writer, header, &columns, &definitions, i)
+            .map_err(WriteError::InvalidSample)?;
+    }
+
+    let expected_sample_count = header.sample_names().len();
+
+    if actual_sample_count != expected_sample_count {
+        return Err(WriteError::SampleCountMismatch {
+            actual: actual_sample_count,
+            expected: expected_sample_count,
+        });
+    }
+
+    Ok(())
+}
+
+fn write_row_major<W, S>(writer: &mut W, header: &Header, samples: S) -> Result<(), WriteError>
 where
     W: Write,
     S: Samples,
