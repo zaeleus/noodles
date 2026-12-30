@@ -2,83 +2,84 @@ mod subtype;
 
 use std::io::{self, Write};
 
+use lexical_core::ToLexical;
+
 use self::subtype::write_subtype;
 use super::write_float;
-use crate::{
-    alignment::record::data::field::value::{Array, array::Subtype},
-    io::writer::num,
-};
+use crate::alignment::record::data::field::value::{Array, array::Subtype};
+
+const SEPARATOR: u8 = b',';
+const BUF_SIZE: usize = 256;
 
 pub(super) fn write_array<W>(writer: &mut W, array: &Array) -> io::Result<()>
 where
     W: Write,
 {
-    const DELIMITER: u8 = b',';
-
     match array {
         Array::Int8(values) => {
             write_subtype(writer, Subtype::Int8)?;
-
-            for result in values.iter() {
-                let n = result?;
-                writer.write_all(&[DELIMITER])?;
-                num::write_i8(writer, n)?;
-            }
+            write_integer_array_values(writer, values.iter())?;
         }
         Array::UInt8(values) => {
             write_subtype(writer, Subtype::UInt8)?;
-
-            for result in values.iter() {
-                let n = result?;
-                writer.write_all(&[DELIMITER])?;
-                num::write_u8(writer, n)?;
-            }
+            write_integer_array_values(writer, values.iter())?;
         }
         Array::Int16(values) => {
             write_subtype(writer, Subtype::Int16)?;
-
-            for result in values.iter() {
-                let n = result?;
-                writer.write_all(&[DELIMITER])?;
-                num::write_i16(writer, n)?;
-            }
+            write_integer_array_values(writer, values.iter())?;
         }
         Array::UInt16(values) => {
             write_subtype(writer, Subtype::UInt16)?;
-
-            for result in values.iter() {
-                let n = result?;
-                writer.write_all(&[DELIMITER])?;
-                num::write_u16(writer, n)?;
-            }
+            write_integer_array_values(writer, values.iter())?;
         }
         Array::Int32(values) => {
             write_subtype(writer, Subtype::Int32)?;
-
-            for result in values.iter() {
-                let n = result?;
-                writer.write_all(&[DELIMITER])?;
-                num::write_i32(writer, n)?;
-            }
+            write_integer_array_values(writer, values.iter())?;
         }
         Array::UInt32(values) => {
             write_subtype(writer, Subtype::UInt32)?;
-
-            for result in values.iter() {
-                let n = result?;
-                writer.write_all(&[DELIMITER])?;
-                num::write_u32(writer, n)?;
-            }
+            write_integer_array_values(writer, values.iter())?;
         }
         Array::Float(values) => {
             write_subtype(writer, Subtype::Float)?;
 
             for result in values.iter() {
                 let n = result?;
-                writer.write_all(&[DELIMITER])?;
+                writer.write_all(&[SEPARATOR])?;
                 write_float(writer, n)?;
             }
         }
+    }
+
+    Ok(())
+}
+
+fn write_integer_array_values<W, I, N>(writer: &mut W, values: I) -> io::Result<()>
+where
+    W: Write,
+    I: IntoIterator<Item = io::Result<N>>,
+    N: ToLexical,
+{
+    let max_len = size_of_val(&SEPARATOR) + N::FORMATTED_SIZE_DECIMAL;
+    let mut buf = [0; BUF_SIZE];
+    let mut pos = 0;
+
+    for result in values {
+        let n = result?;
+
+        if pos + max_len > BUF_SIZE {
+            writer.write_all(&buf[..pos])?;
+            pos = 0;
+        }
+
+        buf[pos] = SEPARATOR;
+        pos += 1;
+
+        pos += lexical_core::write(n, &mut buf[pos..]).len();
+    }
+
+    if pos > 0 {
+        writer.write_all(&buf[..pos])?;
     }
 
     Ok(())
