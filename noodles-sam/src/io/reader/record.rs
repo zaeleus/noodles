@@ -1,4 +1,7 @@
-use std::io::{self, BufRead};
+use std::{
+    io::{self, BufRead},
+    sync::LazyLock,
+};
 
 use memchr::{memchr, memchr2, memmem};
 
@@ -113,6 +116,9 @@ fn read_data_fields<R>(reader: &mut R, dst: &mut Vec<u8>) -> io::Result<usize>
 where
     R: BufRead,
 {
+    static FINDER: LazyLock<memmem::Finder<'static>> =
+        LazyLock::new(|| memmem::Finder::new(&[SEPARATOR, SEPARATOR]));
+
     let start = dst.len();
     let mut len = 0;
     let mut is_eol = false;
@@ -151,10 +157,7 @@ where
 
     let fields = &dst[start..];
 
-    if fields.is_empty()
-        || fields[0] == SEPARATOR
-        || memmem::find(fields, &[SEPARATOR, SEPARATOR]).is_some()
-    {
+    if fields.is_empty() || fields[0] == SEPARATOR || FINDER.find(fields).is_some() {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "missing field"));
     }
 
