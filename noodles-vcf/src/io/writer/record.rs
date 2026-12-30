@@ -81,7 +81,7 @@ impl fmt::Display for WriteError {
     }
 }
 
-pub(super) fn write_record<W, R>(
+pub(crate) fn write_record<W, R>(
     writer: &mut W,
     header: &Header,
     record: &R,

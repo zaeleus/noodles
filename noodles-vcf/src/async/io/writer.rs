@@ -1,6 +1,6 @@
 use tokio::io::{self, AsyncWrite, AsyncWriteExt};
 
-use crate::{Header, Record, variant::io::Write};
+use crate::{Header, Record};
 
 /// An async VCF writer.
 ///
@@ -108,8 +108,7 @@ where
     /// ```
     pub async fn write_header(&mut self, header: &Header) -> io::Result<()> {
         self.buf.clear();
-        let mut writer = crate::io::Writer::new(&mut self.buf);
-        writer.write_header(header)?;
+        crate::io::writer::write_header(&mut self.buf, header)?;
         self.inner.write_all(&self.buf).await
     }
 
@@ -133,10 +132,11 @@ where
     /// ```
     pub async fn write_record(&mut self, header: &Header, record: &Record) -> io::Result<()> {
         self.buf.clear();
-        let mut writer = crate::io::Writer::new(&mut self.buf);
-        writer.write_record(header, record)?;
-        self.inner.write_all(&self.buf).await?;
-        Ok(())
+
+        crate::io::writer::write_record(&mut self.buf, header, record)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+
+        self.inner.write_all(&self.buf).await
     }
 
     /// Writes a variant record.
@@ -167,9 +167,10 @@ where
         R: crate::variant::Record,
     {
         self.buf.clear();
-        let mut writer = crate::io::Writer::new(&mut self.buf);
-        writer.write_variant_record(header, record)?;
-        self.inner.write_all(&self.buf).await?;
-        Ok(())
+
+        crate::io::writer::write_record(&mut self.buf, header, record)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+
+        self.inner.write_all(&self.buf).await
     }
 }

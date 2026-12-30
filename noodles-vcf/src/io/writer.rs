@@ -7,7 +7,7 @@ mod record;
 use std::io::{self, Write};
 
 pub use self::builder::Builder;
-use self::{header::write_header, record::write_record};
+pub(crate) use self::{header::write_header, record::write_record};
 use crate::{Header, Record};
 
 /// A VCF writer.
@@ -55,6 +55,7 @@ use crate::{Header, Record};
 #[derive(Debug)]
 pub struct Writer<W> {
     inner: W,
+    buf: Vec<u8>,
 }
 
 impl<W> Writer<W>
@@ -70,7 +71,10 @@ where
     /// let writer = vcf::io::Writer::new(Vec::new());
     /// ```
     pub fn new(inner: W) -> Self {
-        Self { inner }
+        Self {
+            inner,
+            buf: Vec::new(),
+        }
     }
 
     /// Returns a reference to the underlying writer.
@@ -148,8 +152,12 @@ where
     /// # Ok::<_, std::io::Error>(())
     /// ```
     pub fn write_record(&mut self, header: &Header, record: &Record) -> io::Result<()> {
-        write_record(&mut self.inner, header, record)
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))
+        self.buf.clear();
+
+        write_record(&mut self.buf, header, record)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+
+        self.inner.write_all(&self.buf)
     }
 }
 
@@ -165,8 +173,12 @@ where
     where
         R: crate::variant::Record,
     {
-        write_record(&mut self.inner, header, record)
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))
+        self.buf.clear();
+
+        write_record(&mut self.buf, header, record)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+
+        self.inner.write_all(&self.buf)
     }
 }
 

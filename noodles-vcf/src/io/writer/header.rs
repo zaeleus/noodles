@@ -8,7 +8,7 @@ use self::record::{
 };
 use crate::{Header, header::SampleNames};
 
-pub(super) fn write_header<W>(writer: &mut W, header: &Header) -> io::Result<()>
+pub(crate) fn write_header<W>(writer: &mut W, header: &Header) -> io::Result<()>
 where
     W: Write,
 {
