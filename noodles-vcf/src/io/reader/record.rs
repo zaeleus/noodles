@@ -171,7 +171,10 @@ where
 
     let fields = &dst[start..];
 
-    if fields.is_empty() || fields[0] == SEPARATOR {
+    if fields.is_empty()
+        || fields[0] == SEPARATOR
+        || memmem::find(fields, &[SEPARATOR, SEPARATOR]).is_some()
+    {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "missing field"));
     }
 
@@ -183,10 +186,6 @@ where
         };
 
         return Err(io::Error::new(kind, "missing field"));
-    }
-
-    if memmem::find(fields, &[SEPARATOR, SEPARATOR]).is_some() {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "missing field"));
     }
 
     Ok(len)
@@ -346,6 +345,16 @@ mod tests {
 
         assert!(matches!(
             read_record(&mut &b".\t1\t.\tN\t.\t.\t.\t.\tGT\t.\t\n"[..], &mut record),
+            Err(e) if e.kind() == io::ErrorKind::InvalidData
+        ));
+
+        assert!(matches!(
+            read_record(&mut &b".\t1\t.\tN\t.\t.\t.\t.\tGT\t.\t\t"[..], &mut record),
+            Err(e) if e.kind() == io::ErrorKind::InvalidData
+        ));
+
+        assert!(matches!(
+            read_record(&mut &b".\t1\t.\tN\t.\t.\t.\t.\tGT\t.\t\t.\t"[..], &mut record),
             Err(e) if e.kind() == io::ErrorKind::InvalidData
         ));
 
