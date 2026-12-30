@@ -3,9 +3,8 @@ use std::{io, iter};
 use super::{Keys, series::value::parse_value};
 use crate::{
     Header,
-    header::record::value::map::format::{Number, Type},
     record::samples::series::value::parse_value_as,
-    variant::record::samples::series::Value,
+    variant::record::samples::{Definition, series::Value},
 };
 
 const DELIMITER: char = ':';
@@ -161,11 +160,11 @@ impl crate::variant::record::samples::Sample for Sample<'_> {
     fn values_with_definitions<'a, 'h: 'a>(
         &'a self,
         header: &'h Header,
-        definitions: &'a [(Number, Type)],
+        definitions: &'a [Definition],
     ) -> impl Iterator<Item = io::Result<Option<Value<'a>>>> + 'a {
         let mut is_empty = self.src.is_empty();
-        let mut keys = self.keys.iter();
         let mut definitions = definitions.iter();
+        let mut i = 0;
 
         let mut values = if !is_empty && self.src != MISSING {
             Some(self.src.split(DELIMITER))
@@ -184,12 +183,15 @@ impl crate::variant::record::samples::Sample for Sample<'_> {
             }
 
             let s = values.as_mut()?.next()?;
+            let index = i;
+            i += 1;
 
-            match keys.next() {
-                Some(key) => match definitions.next() {
-                    Some(&(number, ty)) => Some(parse_value_as(s, key, number, ty)),
-                    None => Some(parse_value(s, header, key)),
-                },
+            if let Some(&definition) = definitions.next() {
+                return Some(parse_value_as(s, definition));
+            }
+
+            match self.keys.iter().nth(index) {
+                Some(key) => Some(parse_value(s, header, key)),
                 None => {
                     values = None;
 

@@ -7,6 +7,7 @@ use crate::{
     header::record::value::map::format::{Number, Type, definition::definition},
     io::reader::record_buf::value::percent_decode,
     variant::record::samples::{
+        Definition,
         keys::key,
         series::{
             Value,
@@ -22,57 +23,57 @@ pub(crate) fn parse_value<'a>(
     header: &Header,
     key: &str,
 ) -> io::Result<Option<Value<'a>>> {
-    let (number, ty) = if src.is_empty() || src == MISSING {
-        Default::default()
-    } else {
-        resolve_definition(header, key)
-    };
-
-    parse_value_as(src, key, number, ty)
-}
-
-pub(crate) fn resolve_definition(header: &Header, key: &str) -> (Number, Type) {
-    if key == key::GENOTYPE {
-        return Default::default();
+    if src.is_empty() {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "empty value"));
+    } else if src == MISSING {
+        return Ok(None);
     }
 
-    header
+    let definition = resolve_definition(header, key);
+    parse_value_as(src, definition)
+}
+
+pub(crate) fn resolve_definition(header: &Header, key: &str) -> Definition {
+    if key == key::GENOTYPE {
+        return Definition::Genotype;
+    }
+
+    let (number, ty) = header
         .formats()
         .get(key)
         .map(|format| (format.number(), format.ty()))
         .or_else(|| definition(header.file_format(), key).map(|(n, t, _)| (n, t)))
-        .unwrap_or_default()
+        .unwrap_or_default();
+
+    Definition::Value(number, ty)
 }
 
 pub(crate) fn parse_value_as<'a>(
     src: &'a str,
-    key: &str,
-    number: Number,
-    ty: Type,
+    definition: Definition,
 ) -> io::Result<Option<Value<'a>>> {
     if src.is_empty() {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "empty value"));
     } else if src == MISSING {
         return Ok(None);
-    } else if key == key::GENOTYPE {
-        return Ok(Some(parse_genotype_value(src)));
     }
 
-    let value = match (number, ty) {
-        (Number::Count(0), _) => {
+    let value = match definition {
+        Definition::Genotype => parse_genotype_value(src),
+        Definition::Value(Number::Count(0), _) => {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "invalid number for type",
             ));
         }
-        (Number::Count(1), Type::Integer) => parse_integer_value(src)?,
-        (Number::Count(1), Type::Float) => parse_float_value(src)?,
-        (Number::Count(1), Type::Character) => parse_character_value(src)?,
-        (Number::Count(1), Type::String) => parse_string_value(src)?,
-        (_, Type::Integer) => parse_integer_array_value(src),
-        (_, Type::Float) => parse_float_array_value(src),
-        (_, Type::Character) => parse_character_array_value(src),
-        (_, Type::String) => parse_string_array_value(src),
+        Definition::Value(Number::Count(1), Type::Integer) => parse_integer_value(src)?,
+        Definition::Value(Number::Count(1), Type::Float) => parse_float_value(src)?,
+        Definition::Value(Number::Count(1), Type::Character) => parse_character_value(src)?,
+        Definition::Value(Number::Count(1), Type::String) => parse_string_value(src)?,
+        Definition::Value(_, Type::Integer) => parse_integer_array_value(src),
+        Definition::Value(_, Type::Float) => parse_float_array_value(src),
+        Definition::Value(_, Type::Character) => parse_character_array_value(src),
+        Definition::Value(_, Type::String) => parse_string_array_value(src),
     };
 
     Ok(Some(value))

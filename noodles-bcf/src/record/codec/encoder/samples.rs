@@ -10,17 +10,11 @@ use noodles_vcf::{
     self as vcf,
     header::{
         StringMaps,
-        record::value::{
-            Map,
-            map::{
-                Format,
-                format::{Number, Type},
-            },
-        },
+        record::value::{Map, map::Format},
     },
     variant::record::{
         Samples,
-        samples::{Layout, Sample, Series},
+        samples::{Definition, Layout, Sample, Series, keys},
     },
 };
 
@@ -29,7 +23,7 @@ use crate::record::codec::encoder::string_map::write_string_map_index;
 
 #[derive(Default)]
 pub(crate) struct Encoder {
-    definitions: Vec<(Number, Type)>,
+    definitions: Vec<Definition>,
     columns: Vec<(usize, usize, Column)>,
     bufs: Vec<Option<Column>>,
 }
@@ -120,7 +114,13 @@ impl Encoder {
                 io::Error::new(io::ErrorKind::InvalidInput, "missing FORMAT header record")
             })?;
 
-            self.definitions.push((format.number(), format.ty()));
+            let definition = if key == keys::key::GENOTYPE {
+                Definition::Genotype
+            } else {
+                Definition::Value(format.number(), format.ty())
+            };
+
+            self.definitions.push(definition);
 
             let col = self.take_column(i, key, format);
             self.columns.push((id, i, col));

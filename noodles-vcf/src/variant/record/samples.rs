@@ -6,6 +6,8 @@ pub mod series;
 
 use std::io;
 
+#[doc(hidden)]
+pub use self::sample::Definition;
 pub use self::{sample::Sample, series::Series};
 use crate::Header;
 

@@ -6,6 +6,13 @@ use crate::{
     header::record::value::map::format::{Number, Type},
 };
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[doc(hidden)]
+pub enum Definition {
+    Genotype,
+    Value(Number, Type),
+}
+
 /// Variant record samples sample.
 pub trait Sample {
     /// Returns the value with the given key.
@@ -32,7 +39,7 @@ pub trait Sample {
     fn values_with_definitions<'a, 'h: 'a>(
         &'a self,
         header: &'h Header,
-        _definitions: &'a [(Number, Type)],
+        _definitions: &'a [Definition],
     ) -> impl Iterator<Item = io::Result<Option<Value<'a>>>> + 'a {
         self.iter(header)
             .map(|result| result.map(|(_, value)| value))
