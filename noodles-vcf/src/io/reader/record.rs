@@ -138,6 +138,37 @@ where
         LazyLock::new(|| memmem::Finder::new(&[SEPARATOR, SEPARATOR]));
 
     let start = dst.len();
+
+    let (len, is_eol) = read_line(reader, dst)?;
+
+    if len == 0 {
+        return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
+    }
+
+    let fields = &dst[start..];
+
+    if fields.is_empty() || fields[0] == SEPARATOR || FINDER.find(fields).is_some() {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "missing field"));
+    }
+
+    if fields[fields.len() - 1] == SEPARATOR {
+        let kind = if is_eol {
+            io::ErrorKind::InvalidData
+        } else {
+            io::ErrorKind::UnexpectedEof
+        };
+
+        return Err(io::Error::new(kind, "missing field"));
+    }
+
+    Ok(len)
+}
+
+fn read_line<R>(reader: &mut R, dst: &mut Vec<u8>) -> io::Result<(usize, bool)>
+where
+    R: BufRead,
+{
+    let start = dst.len();
     let mut len = 0;
     let mut is_eol = false;
 
@@ -165,31 +196,11 @@ where
         }
     }
 
-    if len == 0 {
-        return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
-    }
-
     if is_eol && dst[start..].ends_with(&[CARRIAGE_RETURN]) {
         dst.pop();
     }
 
-    let fields = &dst[start..];
-
-    if fields.is_empty() || fields[0] == SEPARATOR || FINDER.find(fields).is_some() {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "missing field"));
-    }
-
-    if fields[fields.len() - 1] == SEPARATOR {
-        let kind = if is_eol {
-            io::ErrorKind::InvalidData
-        } else {
-            io::ErrorKind::UnexpectedEof
-        };
-
-        return Err(io::Error::new(kind, "missing field"));
-    }
-
-    Ok(len)
+    Ok((len, is_eol))
 }
 
 #[derive(Clone, Copy)]
