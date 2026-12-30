@@ -1,6 +1,7 @@
 use std::io::{self, Write};
 
 use bstr::ByteSlice;
+use lexical_core::ToLexical;
 
 use crate::{alignment::record::data::field::Tag, io::writer::num};
 
@@ -284,15 +285,12 @@ where
 {
     write_array_field_prefix(writer, tag, INT8_TYPE_VALUE)?;
 
-    let len = count;
-    let buf = src.split_off(..len).ok_or_else(unexpected_eof)?;
-
-    for &n in buf {
-        writer.write_all(&[ARRAY_ITEM_SEPARATOR])?;
-        num::write_i8(writer, n as i8)?;
+    if count == 0 {
+        return Ok(());
     }
 
-    Ok(())
+    let buf = src.split_off(..count).ok_or_else(unexpected_eof)?;
+    write_integer_array_values(writer, buf.iter().map(|&n| n as i8))
 }
 
 fn write_u8_array_field<W>(
@@ -306,15 +304,12 @@ where
 {
     write_array_field_prefix(writer, tag, UINT8_TYPE_VALUE)?;
 
-    let len = count;
-    let buf = src.split_off(..len).ok_or_else(unexpected_eof)?;
-
-    for &n in buf {
-        writer.write_all(&[ARRAY_ITEM_SEPARATOR])?;
-        num::write_u8(writer, n)?;
+    if count == 0 {
+        return Ok(());
     }
 
-    Ok(())
+    let buf = src.split_off(..count).ok_or_else(unexpected_eof)?;
+    write_integer_array_values(writer, buf.iter().copied())
 }
 
 fn write_i16_array_field<W>(
@@ -328,6 +323,10 @@ where
 {
     write_array_field_prefix(writer, tag, INT16_TYPE_VALUE)?;
 
+    if count == 0 {
+        return Ok(());
+    }
+
     let size = size_of::<i16>();
     let len = size.checked_mul(count).ok_or_else(unexpected_eof)?;
     let buf = src.split_off(..len).ok_or_else(unexpected_eof)?;
@@ -336,14 +335,10 @@ where
         unreachable!();
     };
 
-    for chunk in chunks {
-        writer.write_all(&[ARRAY_ITEM_SEPARATOR])?;
-
-        let n = i16::from_le_bytes(*chunk);
-        num::write_i16(writer, n)?;
-    }
-
-    Ok(())
+    write_integer_array_values(
+        writer,
+        chunks.iter().map(|chunk| i16::from_le_bytes(*chunk)),
+    )
 }
 
 fn write_u16_array_field<W>(
@@ -357,6 +352,10 @@ where
 {
     write_array_field_prefix(writer, tag, UINT16_TYPE_VALUE)?;
 
+    if count == 0 {
+        return Ok(());
+    }
+
     let size = size_of::<u16>();
     let len = size.checked_mul(count).ok_or_else(unexpected_eof)?;
     let buf = src.split_off(..len).ok_or_else(unexpected_eof)?;
@@ -365,14 +364,10 @@ where
         unreachable!();
     };
 
-    for chunk in chunks {
-        writer.write_all(&[ARRAY_ITEM_SEPARATOR])?;
-
-        let n = u16::from_le_bytes(*chunk);
-        num::write_u16(writer, n)?;
-    }
-
-    Ok(())
+    write_integer_array_values(
+        writer,
+        chunks.iter().map(|chunk| u16::from_le_bytes(*chunk)),
+    )
 }
 
 fn write_i32_array_field<W>(
@@ -386,6 +381,10 @@ where
 {
     write_array_field_prefix(writer, tag, INT32_TYPE_VALUE)?;
 
+    if count == 0 {
+        return Ok(());
+    }
+
     let size = size_of::<i32>();
     let len = size.checked_mul(count).ok_or_else(unexpected_eof)?;
     let buf = src.split_off(..len).ok_or_else(unexpected_eof)?;
@@ -394,14 +393,10 @@ where
         unreachable!();
     };
 
-    for chunk in chunks {
-        writer.write_all(&[ARRAY_ITEM_SEPARATOR])?;
-
-        let n = i32::from_le_bytes(*chunk);
-        num::write_i32(writer, n)?;
-    }
-
-    Ok(())
+    write_integer_array_values(
+        writer,
+        chunks.iter().map(|chunk| i32::from_le_bytes(*chunk)),
+    )
 }
 
 fn write_u32_array_field<W>(
@@ -415,6 +410,10 @@ where
 {
     write_array_field_prefix(writer, tag, UINT32_TYPE_VALUE)?;
 
+    if count == 0 {
+        return Ok(());
+    }
+
     let size = size_of::<u32>();
     let len = size.checked_mul(count).ok_or_else(unexpected_eof)?;
     let buf = src.split_off(..len).ok_or_else(unexpected_eof)?;
@@ -423,11 +422,38 @@ where
         unreachable!();
     };
 
-    for chunk in chunks {
-        writer.write_all(&[ARRAY_ITEM_SEPARATOR])?;
+    write_integer_array_values(
+        writer,
+        chunks.iter().map(|chunk| u32::from_le_bytes(*chunk)),
+    )
+}
 
-        let n = u32::from_le_bytes(*chunk);
-        num::write_u32(writer, n)?;
+fn write_integer_array_values<W, I, N>(writer: &mut W, values: I) -> io::Result<()>
+where
+    W: Write,
+    I: IntoIterator<Item = N>,
+    N: ToLexical,
+{
+    const BUF_SIZE: usize = 256;
+
+    let max_len = size_of_val(&ARRAY_ITEM_SEPARATOR) + N::FORMATTED_SIZE_DECIMAL;
+    let mut buf = [0; BUF_SIZE];
+    let mut pos = 0;
+
+    for n in values {
+        if pos + max_len > BUF_SIZE {
+            writer.write_all(&buf[..pos])?;
+            pos = 0;
+        }
+
+        buf[pos] = ARRAY_ITEM_SEPARATOR;
+        pos += 1;
+
+        pos += lexical_core::write(n, &mut buf[pos..]).len();
+    }
+
+    if pos > 0 {
+        writer.write_all(&buf[..pos])?;
     }
 
     Ok(())
