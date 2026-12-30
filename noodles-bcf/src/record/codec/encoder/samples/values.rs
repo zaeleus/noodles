@@ -1,11 +1,17 @@
 use std::io::{self, Write};
 
 use noodles_vcf::{
-    header::record::value::{Map, map::Format},
-    variant::record::samples::series::{
-        Value,
-        value::Array,
-        value::{Genotype, genotype::Phasing},
+    header::record::value::{
+        Map,
+        map::{Format, format},
+    },
+    variant::record::samples::{
+        keys::key,
+        series::{
+            Value,
+            value::Array,
+            value::{Genotype, genotype::Phasing},
+        },
     },
 };
 
@@ -21,226 +27,606 @@ const DELIMITER: char = ',';
 const MISSING: char = '.';
 const NUL: u8 = 0x00;
 
-pub(super) fn write_values<W>(
-    writer: &mut W,
-    format: &Map<Format>,
-    values: &[Option<Value<'_>>],
-) -> io::Result<()>
-where
-    W: Write,
-{
-    use noodles_vcf::header::record::value::map::format::{self, Number};
+#[derive(Default)]
+pub(super) struct StringBuf {
+    buf: String,
+    lens: Vec<usize>,
+    max_len: Option<usize>,
+}
 
-    match format.ty() {
-        format::Type::Integer => match format.number() {
-            Number::Count(1) => write_integer_values(writer, values),
-            _ => write_integer_array_values(writer, values),
-        },
-        format::Type::Float => match format.number() {
-            Number::Count(1) => write_float_values(writer, values),
-            _ => write_float_array_values(writer, values),
-        },
-        format::Type::Character => match format.number() {
-            Number::Count(1) => write_character_values(writer, values),
-            _ => write_character_array_values(writer, values),
-        },
-        format::Type::String => match format.number() {
-            Number::Count(1) => write_string_values(writer, values),
-            _ => write_string_array_values(writer, values),
-        },
+impl StringBuf {
+    fn clear(&mut self) {
+        self.buf.clear();
+        self.lens.clear();
+        self.max_len = None;
+    }
+
+    fn finish_sample(&mut self, start: usize) {
+        let len = self.buf.len() - start;
+        self.lens.push(len);
+        self.max_len = Some(self.max_len.unwrap_or_default().max(len));
+    }
+
+    fn write<W>(&self, writer: &mut W) -> io::Result<()>
+    where
+        W: Write,
+    {
+        let max_len = self
+            .max_len
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing string values"))?;
+
+        write_padded_string_values(writer, self.buf.as_bytes(), &self.lens, max_len)
     }
 }
 
-fn write_integer_values<W>(writer: &mut W, values: &[Option<Value<'_>>]) -> io::Result<()>
-where
-    W: Write,
-{
-    let (mut min, mut max) = (i32::MAX, i32::MIN);
-
-    for value in values {
-        let n = match value {
-            Some(Value::Integer(n)) => *n,
-            Some(v) => {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    format!("type mismatch: expected Integer, got {v:?}"),
-                ));
-            }
-            None => 0,
-        };
-
-        min = min.min(n);
-        max = max.max(n);
-    }
-
-    if min >= i32::from(Int8::MIN_VALUE) {
-        if max <= i32::from(Int8::MAX_VALUE) {
-            write_int8_values(writer, values)
-        } else if max <= i32::from(Int16::MAX_VALUE) {
-            write_int16_values(writer, values)
-        } else {
-            write_int32_values(writer, values)
-        }
-    } else if min >= i32::from(Int16::MIN_VALUE) {
-        if max <= i32::from(Int16::MAX_VALUE) {
-            write_int16_values(writer, values)
-        } else {
-            write_int32_values(writer, values)
-        }
-    } else if min >= Int32::MIN_VALUE {
-        write_int32_values(writer, values)
-    } else {
-        Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            format!("invalid samples field integer value: {min}"),
-        ))
-    }
+pub(super) enum Column {
+    Genotype {
+        values: Vec<i32>,
+        lens: Vec<usize>,
+        max: i32,
+        max_len: usize,
+    },
+    Integer {
+        values: Vec<Option<i32>>,
+        min: i32,
+        max: i32,
+    },
+    IntegerArray {
+        values: Vec<Option<i32>>,
+        lens: Vec<usize>,
+        min: i32,
+        max: i32,
+        max_len: Option<usize>,
+    },
+    Float(Vec<f32>),
+    FloatArray {
+        values: Vec<f32>,
+        lens: Vec<usize>,
+        max_len: Option<usize>,
+    },
+    Character(StringBuf),
+    CharacterArray(StringBuf),
+    String(StringBuf),
+    StringArray(StringBuf),
 }
 
-fn write_int8_values<W>(writer: &mut W, values: &[Option<Value<'_>>]) -> io::Result<()>
-where
-    W: Write,
-{
-    write_type(writer, Some(Type::Int8(1)))?;
+impl Column {
+    pub(super) fn new(name: &str, format: &Map<Format>) -> Self {
+        if name == key::GENOTYPE {
+            return Self::Genotype {
+                values: Vec::new(),
+                lens: Vec::new(),
+                max: 0,
+                max_len: 0,
+            };
+        }
 
-    for value in values {
-        match value {
-            Some(Value::Integer(n)) => {
-                let m =
-                    i8::try_from(*n).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
-                write_i8(writer, m)?;
+        match (format.ty(), format.number()) {
+            (format::Type::Integer, format::Number::Count(1)) => Self::Integer {
+                values: Vec::new(),
+                min: i32::MAX,
+                max: i32::MIN,
+            },
+            (format::Type::Integer, _) => Self::IntegerArray {
+                values: Vec::new(),
+                lens: Vec::new(),
+                min: i32::MAX,
+                max: i32::MIN,
+                max_len: None,
+            },
+            (format::Type::Float, format::Number::Count(1)) => Self::Float(Vec::new()),
+            (format::Type::Float, _) => Self::FloatArray {
+                values: Vec::new(),
+                lens: Vec::new(),
+                max_len: None,
+            },
+            (format::Type::Character, format::Number::Count(1)) => {
+                Self::Character(StringBuf::default())
             }
-            Some(v) => {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    format!("type mismatch: expected Integer, got {v:?}"),
-                ));
-            }
-            None => write_i8(writer, i8::from(Int8::Missing))?,
+            (format::Type::Character, _) => Self::CharacterArray(StringBuf::default()),
+            (format::Type::String, format::Number::Count(1)) => Self::String(StringBuf::default()),
+            (format::Type::String, _) => Self::StringArray(StringBuf::default()),
         }
     }
 
-    Ok(())
-}
+    pub(super) fn matches(&self, name: &str, format: &Map<Format>) -> bool {
+        if name == key::GENOTYPE {
+            return matches!(self, Self::Genotype { .. });
+        }
 
-fn write_int16_values<W>(writer: &mut W, values: &[Option<Value<'_>>]) -> io::Result<()>
-where
-    W: Write,
-{
-    write_type(writer, Some(Type::Int16(1)))?;
-
-    for value in values {
-        match value {
-            Some(Value::Integer(n)) => {
-                let m = i16::try_from(*n)
-                    .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
-                write_i16_le(writer, m)?;
+        match (format.ty(), format.number()) {
+            (format::Type::Integer, format::Number::Count(1)) => {
+                matches!(self, Self::Integer { .. })
             }
-            Some(v) => {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    format!("type mismatch: expected Integer, got {v:?}"),
-                ));
+            (format::Type::Integer, _) => matches!(self, Self::IntegerArray { .. }),
+            (format::Type::Float, format::Number::Count(1)) => matches!(self, Self::Float(_)),
+            (format::Type::Float, _) => matches!(self, Self::FloatArray { .. }),
+            (format::Type::Character, format::Number::Count(1)) => {
+                matches!(self, Self::Character(_))
             }
-            None => write_i16_le(writer, i16::from(Int16::Missing))?,
+            (format::Type::Character, _) => matches!(self, Self::CharacterArray(_)),
+            (format::Type::String, format::Number::Count(1)) => matches!(self, Self::String(_)),
+            (format::Type::String, _) => matches!(self, Self::StringArray(_)),
         }
     }
 
-    Ok(())
-}
-
-fn write_int32_values<W>(writer: &mut W, values: &[Option<Value<'_>>]) -> io::Result<()>
-where
-    W: Write,
-{
-    write_type(writer, Some(Type::Int32(1)))?;
-
-    for value in values {
-        match value {
-            Some(Value::Integer(n)) => write_i32_le(writer, *n)?,
-            Some(v) => {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    format!("type mismatch: expected Integer, got {v:?}"),
-                ));
+    pub(super) fn clear(&mut self) {
+        match self {
+            Self::Genotype {
+                values,
+                lens,
+                max,
+                max_len,
+            } => {
+                values.clear();
+                lens.clear();
+                *max = 0;
+                *max_len = 0;
             }
-            None => write_i32_le(writer, i32::from(Int32::Missing))?,
+            Self::Integer { values, min, max } => {
+                values.clear();
+                *min = i32::MAX;
+                *max = i32::MIN;
+            }
+            Self::IntegerArray {
+                values,
+                lens,
+                min,
+                max,
+                max_len,
+            } => {
+                values.clear();
+                lens.clear();
+                *min = i32::MAX;
+                *max = i32::MIN;
+                *max_len = None;
+            }
+            Self::Float(values) => values.clear(),
+            Self::FloatArray {
+                values,
+                lens,
+                max_len,
+            } => {
+                values.clear();
+                lens.clear();
+                *max_len = None;
+            }
+            Self::Character(s)
+            | Self::CharacterArray(s)
+            | Self::String(s)
+            | Self::StringArray(s) => s.clear(),
         }
     }
 
-    Ok(())
-}
+    pub(super) fn push(&mut self, value: Option<&Value<'_>>) -> io::Result<()> {
+        match self {
+            Self::Genotype {
+                values,
+                lens,
+                max,
+                max_len,
+            } => {
+                const MISSING_ALLELE: i32 = 0;
 
-fn write_integer_array_values<W>(writer: &mut W, values: &[Option<Value<'_>>]) -> io::Result<()>
-where
-    W: Write,
-{
-    let mut buf = Vec::with_capacity(values.len());
-    let mut lens = Vec::with_capacity(values.len());
+                let start = values.len();
 
-    let mut max_len: Option<usize> = None;
-    let (mut min, mut max) = (i32::MAX, i32::MIN);
-
-    for value in values {
-        let start = buf.len();
-
-        match value {
-            Some(Value::Array(Array::Integer(vs))) => {
-                for result in vs.iter() {
-                    let v = result?;
-                    let n = v.unwrap_or_default();
-                    min = min.min(n);
-                    max = max.max(n);
-                    buf.push(v);
+                match value {
+                    Some(Value::String(s)) => encode_genotype_str(s, values)?,
+                    Some(Value::Genotype(genotype)) => encode_genotype(*genotype, values)?,
+                    None => values.push(MISSING_ALLELE),
+                    _ => return Err(io::Error::from(io::ErrorKind::InvalidInput)),
                 }
 
-                if buf.len() == start {
-                    return Err(io::Error::new(
+                let sample = &values[start..];
+
+                let len = sample.len();
+                lens.push(len);
+
+                *max_len = (*max_len).max(len);
+
+                if let Some(mx) = sample.iter().max() {
+                    *max = (*max).max(*mx);
+                }
+            }
+            Self::Integer { values, min, max } => {
+                let (v, n) = match value {
+                    Some(Value::Integer(n)) => (Some(*n), *n),
+                    Some(v) => {
+                        return Err(io::Error::new(
+                            io::ErrorKind::InvalidInput,
+                            format!("type mismatch: expected Integer, got {v:?}"),
+                        ));
+                    }
+                    None => (None, 0),
+                };
+
+                *min = (*min).min(n);
+                *max = (*max).max(n);
+
+                values.push(v);
+            }
+            Self::IntegerArray {
+                values,
+                lens,
+                min,
+                max,
+                max_len,
+            } => {
+                let start = values.len();
+
+                match value {
+                    Some(Value::Array(Array::Integer(vs))) => {
+                        for result in vs.iter() {
+                            let v = result?;
+                            let n = v.unwrap_or_default();
+                            *min = (*min).min(n);
+                            *max = (*max).max(n);
+                            values.push(v);
+                        }
+
+                        if values.len() == start {
+                            return Err(io::Error::new(
+                                io::ErrorKind::InvalidInput,
+                                "samples field integer array cannot be empty",
+                            ));
+                        }
+                    }
+                    Some(v) => {
+                        return Err(io::Error::new(
+                            io::ErrorKind::InvalidInput,
+                            format!("type mismatch: expected Array(Array::Integer), got {v:?}"),
+                        ));
+                    }
+                    None => values.push(None),
+                }
+
+                let len = values.len() - start;
+                lens.push(len);
+
+                *max_len = Some(max_len.unwrap_or_default().max(len));
+            }
+            Self::Float(values) => {
+                let n = match value {
+                    Some(Value::Float(n)) => match Float::from(*n) {
+                        Float::Value(m) => m,
+                        _ => {
+                            return Err(io::Error::new(
+                                io::ErrorKind::InvalidInput,
+                                format!("invalid samples field float value: {n}"),
+                            ));
+                        }
+                    },
+                    Some(v) => {
+                        return Err(io::Error::new(
+                            io::ErrorKind::InvalidInput,
+                            format!("type mismatch: expected Float, got {v:?}"),
+                        ));
+                    }
+                    None => f32::from(Float::Missing),
+                };
+
+                values.push(n);
+            }
+            Self::FloatArray {
+                values,
+                lens,
+                max_len,
+            } => {
+                let start = values.len();
+
+                match value {
+                    Some(Value::Array(Array::Float(vs))) => {
+                        for result in vs.iter() {
+                            let n = match result? {
+                                Some(n) => match Float::from(n) {
+                                    Float::Value(m) => m,
+                                    _ => {
+                                        return Err(io::Error::new(
+                                            io::ErrorKind::InvalidInput,
+                                            format!("invalid samples field float array value: {n}"),
+                                        ));
+                                    }
+                                },
+                                None => f32::from(Float::Missing),
+                            };
+
+                            values.push(n);
+                        }
+
+                        if values.len() == start {
+                            return Err(io::Error::new(
+                                io::ErrorKind::InvalidInput,
+                                "samples field float array cannot be empty",
+                            ));
+                        }
+                    }
+                    Some(v) => {
+                        return Err(io::Error::new(
+                            io::ErrorKind::InvalidInput,
+                            format!("type mismatch: expected Array(Array::Float), got {v:?}"),
+                        ));
+                    }
+                    None => values.push(f32::from(Float::Missing)),
+                }
+
+                let len = values.len() - start;
+                lens.push(len);
+
+                *max_len = Some(max_len.unwrap_or_default().max(len));
+            }
+            Self::Character(s) => {
+                let start = s.buf.len();
+
+                match value {
+                    Some(Value::Character(c)) => {
+                        if matches!(*c, MISSING | '\0') {
+                            return Err(io::Error::new(
+                                io::ErrorKind::InvalidInput,
+                                format!("invalid samples field character value: {c:?}"),
+                            ));
+                        }
+
+                        s.buf.push(*c);
+                    }
+                    Some(v) => {
+                        return Err(io::Error::new(
+                            io::ErrorKind::InvalidInput,
+                            format!("type mismatch: expected Character, got {v:?}"),
+                        ));
+                    }
+                    None => s.buf.push(MISSING),
+                }
+
+                s.finish_sample(start);
+            }
+            Self::CharacterArray(s) => {
+                let start = s.buf.len();
+
+                match value {
+                    Some(Value::Array(Array::Character(cs))) => {
+                        let mut count = 0;
+
+                        for result in cs.iter() {
+                            if count > 0 {
+                                s.buf.push(DELIMITER);
+                            }
+
+                            match result? {
+                                Some(c) if !matches!(c, MISSING | DELIMITER | '\0') => {
+                                    s.buf.push(c)
+                                }
+                                Some(c) => {
+                                    return Err(io::Error::new(
+                                        io::ErrorKind::InvalidInput,
+                                        format!(
+                                            "invalid samples field character array value: {c:?}"
+                                        ),
+                                    ));
+                                }
+                                None => s.buf.push(MISSING),
+                            }
+
+                            count += 1;
+                        }
+
+                        if count == 0 {
+                            return Err(io::Error::new(
+                                io::ErrorKind::InvalidInput,
+                                "samples field character array cannot be empty",
+                            ));
+                        }
+                    }
+                    Some(v) => {
+                        return Err(io::Error::new(
+                            io::ErrorKind::InvalidInput,
+                            format!("type mismatch: expected Array(Array::Character), got {v:?}"),
+                        ));
+                    }
+                    None => s.buf.push(MISSING),
+                }
+
+                s.finish_sample(start);
+            }
+            Self::String(s) => {
+                let start = s.buf.len();
+
+                match value {
+                    Some(Value::String(t)) => {
+                        if t.is_empty() || t == "." || t.contains('\0') {
+                            return Err(io::Error::new(
+                                io::ErrorKind::InvalidInput,
+                                format!("invalid samples field string value: {t:?}"),
+                            ));
+                        }
+
+                        s.buf.push_str(t);
+                    }
+                    Some(v) => {
+                        return Err(io::Error::new(
+                            io::ErrorKind::InvalidInput,
+                            format!("type mismatch: expected String, got {v:?}"),
+                        ));
+                    }
+                    None => s.buf.push(MISSING),
+                }
+
+                s.finish_sample(start);
+            }
+            Self::StringArray(s) => {
+                let start = s.buf.len();
+
+                match value {
+                    Some(Value::Array(Array::String(vs))) => {
+                        let mut count = 0;
+
+                        for result in vs.iter() {
+                            if count > 0 {
+                                s.buf.push(DELIMITER);
+                            }
+
+                            match result? {
+                                Some(t)
+                                    if !t.is_empty()
+                                        && t != "."
+                                        && !t.contains([DELIMITER, '\0']) =>
+                                {
+                                    s.buf.push_str(&t);
+                                }
+                                Some(t) => {
+                                    return Err(io::Error::new(
+                                        io::ErrorKind::InvalidInput,
+                                        format!("invalid samples field string array value: {t:?}"),
+                                    ));
+                                }
+                                None => s.buf.push(MISSING),
+                            }
+
+                            count += 1;
+                        }
+
+                        if count == 0 {
+                            return Err(io::Error::new(
+                                io::ErrorKind::InvalidInput,
+                                "samples field string array cannot be empty",
+                            ));
+                        }
+                    }
+                    Some(v) => {
+                        return Err(io::Error::new(
+                            io::ErrorKind::InvalidInput,
+                            format!("type mismatch: expected Array(Array::String), got {v:?}"),
+                        ));
+                    }
+                    None => s.buf.push(MISSING),
+                }
+
+                s.finish_sample(start);
+            }
+        }
+
+        Ok(())
+    }
+
+    pub(super) fn write<W>(&self, writer: &mut W) -> io::Result<()>
+    where
+        W: Write,
+    {
+        match self {
+            Column::Genotype {
+                values,
+                lens,
+                max,
+                max_len,
+            } => {
+                if *max <= i32::from(Int8::MAX_VALUE) {
+                    write_int8_genotype_values(writer, values, lens, *max_len)
+                } else if *max <= i32::from(Int16::MAX_VALUE) {
+                    write_int16_genotype_values(writer, values, lens, *max_len)
+                } else {
+                    write_int32_genotype_values(writer, values, lens, *max_len)
+                }
+            }
+            Column::Integer { values, min, max } => {
+                if *min >= i32::from(Int8::MIN_VALUE) && *max <= i32::from(Int8::MAX_VALUE) {
+                    write_type(writer, Some(Type::Int8(1)))?;
+
+                    for &v in values {
+                        write_i8(writer, v.map_or(i8::from(Int8::Missing), |n| n as i8))?;
+                    }
+
+                    Ok(())
+                } else if *min >= i32::from(Int16::MIN_VALUE) && *max <= i32::from(Int16::MAX_VALUE)
+                {
+                    write_type(writer, Some(Type::Int16(1)))?;
+
+                    for &v in values {
+                        write_i16_le(writer, v.map_or(i16::from(Int16::Missing), |n| n as i16))?;
+                    }
+
+                    Ok(())
+                } else if *min >= Int32::MIN_VALUE {
+                    write_type(writer, Some(Type::Int32(1)))?;
+
+                    for &v in values {
+                        write_i32_le(writer, v.unwrap_or_else(|| i32::from(Int32::Missing)))?;
+                    }
+
+                    Ok(())
+                } else {
+                    Err(io::Error::new(
                         io::ErrorKind::InvalidInput,
-                        "samples field integer array cannot be empty",
-                    ));
+                        format!("invalid samples field integer value: {min}"),
+                    ))
                 }
             }
-            Some(v) => {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    format!("type mismatch: expected Array(Array::Integer), got {v:?}"),
-                ));
+            Column::IntegerArray {
+                values,
+                lens,
+                min,
+                max,
+                max_len,
+            } => {
+                let max_len = max_len.ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::InvalidInput, "missing integer array values")
+                })?;
+
+                if *min >= i32::from(Int8::MIN_VALUE) && *max <= i32::from(Int8::MAX_VALUE) {
+                    write_int8_array_values(writer, values, lens, max_len)
+                } else if *min >= i32::from(Int16::MIN_VALUE) && *max <= i32::from(Int16::MAX_VALUE)
+                {
+                    write_int16_array_values(writer, values, lens, max_len)
+                } else if *min >= Int32::MIN_VALUE {
+                    write_int32_array_values(writer, values, lens, max_len)
+                } else {
+                    Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        format!("invalid samples field integer array value: {min}"),
+                    ))
+                }
             }
-            None => buf.push(None),
+            Column::Float(values) => {
+                write_type(writer, Some(Type::Float(1)))?;
+
+                for &n in values {
+                    write_f32_le(writer, n)?;
+                }
+
+                Ok(())
+            }
+            Column::FloatArray {
+                values,
+                lens,
+                max_len,
+            } => {
+                let max_len = max_len.ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::InvalidInput, "missing float array values")
+                })?;
+
+                write_type(writer, Some(Type::Float(max_len)))?;
+
+                let mut start = 0;
+
+                for &len in lens {
+                    let end = start + len;
+
+                    for &n in &values[start..end] {
+                        write_f32_le(writer, n)?;
+                    }
+
+                    for _ in 0..(max_len - len) {
+                        write_f32_le(writer, f32::from(Float::EndOfVector))?;
+                    }
+
+                    start = end;
+                }
+
+                Ok(())
+            }
+            Column::Character(s)
+            | Column::CharacterArray(s)
+            | Column::String(s)
+            | Column::StringArray(s) => s.write(writer),
         }
-
-        let len = buf.len() - start;
-        lens.push(len);
-
-        max_len = Some(max_len.unwrap_or_default().max(len));
-    }
-
-    let max_len = max_len.ok_or_else(|| {
-        io::Error::new(io::ErrorKind::InvalidInput, "missing integer array values")
-    })?;
-
-    if min >= i32::from(Int8::MIN_VALUE) {
-        if max <= i32::from(Int8::MAX_VALUE) {
-            write_int8_array_values(writer, &buf, &lens, max_len)
-        } else if max <= i32::from(Int16::MAX_VALUE) {
-            write_int16_array_values(writer, &buf, &lens, max_len)
-        } else {
-            write_int32_array_values(writer, &buf, &lens, max_len)
-        }
-    } else if min >= i32::from(Int16::MIN_VALUE) {
-        if max <= i32::from(Int16::MAX_VALUE) {
-            write_int16_array_values(writer, &buf, &lens, max_len)
-        } else {
-            write_int32_array_values(writer, &buf, &lens, max_len)
-        }
-    } else if min >= Int32::MIN_VALUE {
-        write_int32_array_values(writer, &buf, &lens, max_len)
-    } else {
-        Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            format!("invalid samples field integer array value: {min}"),
-        ))
     }
 }
 
@@ -349,347 +735,6 @@ where
     Ok(())
 }
 
-fn write_float_values<W>(writer: &mut W, values: &[Option<Value<'_>>]) -> io::Result<()>
-where
-    W: Write,
-{
-    write_type(writer, Some(Type::Float(1)))?;
-
-    for value in values {
-        match value {
-            Some(Value::Float(n)) => match Float::from(*n) {
-                Float::Value(m) => write_f32_le(writer, m)?,
-                _ => {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidInput,
-                        format!("invalid samples field float value: {n}"),
-                    ));
-                }
-            },
-            Some(v) => {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    format!("type mismatch: expected Float, got {v:?}"),
-                ));
-            }
-            None => write_f32_le(writer, f32::from(Float::Missing))?,
-        }
-    }
-
-    Ok(())
-}
-
-fn write_float_array_values<W>(writer: &mut W, values: &[Option<Value<'_>>]) -> io::Result<()>
-where
-    W: Write,
-{
-    let mut buf = Vec::with_capacity(values.len());
-    let mut lens = Vec::with_capacity(values.len());
-
-    let mut max_len: Option<usize> = None;
-
-    for value in values {
-        let start = buf.len();
-
-        match value {
-            Some(Value::Array(Array::Float(vs))) => {
-                for result in vs.iter() {
-                    let n = match result? {
-                        Some(n) => match Float::from(n) {
-                            Float::Value(m) => m,
-                            _ => {
-                                return Err(io::Error::new(
-                                    io::ErrorKind::InvalidInput,
-                                    format!("invalid samples field float array value: {n}"),
-                                ));
-                            }
-                        },
-                        None => f32::from(Float::Missing),
-                    };
-
-                    buf.push(n);
-                }
-
-                if buf.len() == start {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidInput,
-                        "samples field float array cannot be empty",
-                    ));
-                }
-            }
-            Some(v) => {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    format!("type mismatch: expected Array(Array::Float), got {v:?}"),
-                ));
-            }
-            None => buf.push(f32::from(Float::Missing)),
-        }
-
-        let len = buf.len() - start;
-        lens.push(len);
-
-        max_len = Some(max_len.unwrap_or_default().max(len));
-    }
-
-    let max_len = max_len
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing float array values"))?;
-
-    write_type(writer, Some(Type::Float(max_len)))?;
-
-    let mut start = 0;
-
-    for &len in &lens {
-        let end = start + len;
-
-        for &n in &buf[start..end] {
-            write_f32_le(writer, n)?;
-        }
-
-        for _ in 0..(max_len - len) {
-            write_f32_le(writer, f32::from(Float::EndOfVector))?;
-        }
-
-        start = end;
-    }
-
-    Ok(())
-}
-
-fn write_character_values<W>(writer: &mut W, values: &[Option<Value<'_>>]) -> io::Result<()>
-where
-    W: Write,
-{
-    // TODO: Use `char::MAX_LEN_UTF8` when MSRV >= 1.93.0.
-    const MAX_LEN_UTF8: usize = 4;
-
-    let mut max_len: Option<usize> = None;
-
-    for value in values {
-        let len = match value {
-            Some(Value::Character(c)) => {
-                if matches!(*c, MISSING | '\0') {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidInput,
-                        format!("invalid samples field character value: {c:?}"),
-                    ));
-                }
-
-                c.len_utf8()
-            }
-            Some(v) => {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    format!("type mismatch: expected Character, got {v:?}"),
-                ));
-            }
-            None => 1,
-        };
-
-        max_len = Some(max_len.unwrap_or_default().max(len));
-    }
-
-    let max_len = max_len
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing character values"))?;
-
-    write_type(writer, Some(Type::String(max_len)))?;
-
-    for value in values {
-        let mut dst = [NUL; MAX_LEN_UTF8];
-
-        match value {
-            Some(Value::Character(c)) => {
-                c.encode_utf8(&mut dst);
-            }
-            None => dst[0] = b'.',
-            Some(_) => unreachable!(),
-        }
-
-        writer.write_all(&dst[..max_len])?;
-    }
-
-    Ok(())
-}
-
-fn write_character_array_values<W>(writer: &mut W, values: &[Option<Value<'_>>]) -> io::Result<()>
-where
-    W: Write,
-{
-    let mut buf = String::with_capacity(values.len());
-    let mut lens = Vec::with_capacity(values.len());
-    let mut max_len: Option<usize> = None;
-
-    for value in values {
-        let start = buf.len();
-
-        match value {
-            Some(Value::Array(Array::Character(cs))) => {
-                if cs.is_empty() {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidInput,
-                        "samples field character array cannot be empty",
-                    ));
-                }
-
-                for (i, result) in cs.iter().enumerate() {
-                    if i > 0 {
-                        buf.push(DELIMITER);
-                    }
-
-                    match result? {
-                        Some(c) => {
-                            if matches!(c, MISSING | DELIMITER | '\0') {
-                                return Err(io::Error::new(
-                                    io::ErrorKind::InvalidInput,
-                                    format!("invalid samples field character array value: {c:?}"),
-                                ));
-                            }
-
-                            buf.push(c);
-                        }
-                        None => buf.push(MISSING),
-                    }
-                }
-            }
-            Some(v) => {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    format!("type mismatch: expected Array(Array::Character), got {v:?}"),
-                ));
-            }
-            None => buf.push(MISSING),
-        }
-
-        let len = buf.len() - start;
-        lens.push(len);
-
-        max_len = Some(max_len.unwrap_or_default().max(len));
-    }
-
-    let max_len = max_len.ok_or_else(|| {
-        io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "missing character array values",
-        )
-    })?;
-
-    write_padded_string_values(writer, buf.as_bytes(), &lens, max_len)
-}
-
-fn write_string_values<W>(writer: &mut W, values: &[Option<Value<'_>>]) -> io::Result<()>
-where
-    W: Write,
-{
-    let mut max_len: Option<usize> = None;
-
-    for value in values {
-        let len = match value {
-            Some(Value::String(s)) => {
-                if s.is_empty() || s == "." || s.contains('\0') {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidInput,
-                        format!("invalid samples field string value: {s:?}"),
-                    ));
-                }
-
-                s.len()
-            }
-            Some(v) => {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    format!("type mismatch: expected String, got {v:?}"),
-                ));
-            }
-            None => 1,
-        };
-
-        max_len = Some(max_len.unwrap_or_default().max(len));
-    }
-
-    let max_len = max_len
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing string values"))?;
-
-    write_type(writer, Some(Type::String(max_len)))?;
-
-    for value in values {
-        match value {
-            Some(Value::String(s)) => {
-                writer.write_all(s.as_bytes())?;
-                write_nul_padding(writer, max_len - s.len())?;
-            }
-            None => {
-                writer.write_all(b".")?;
-                write_nul_padding(writer, max_len - 1)?;
-            }
-            Some(_) => unreachable!(),
-        }
-    }
-
-    Ok(())
-}
-
-fn write_string_array_values<W>(writer: &mut W, values: &[Option<Value<'_>>]) -> io::Result<()>
-where
-    W: Write,
-{
-    let mut buf = String::with_capacity(values.len());
-    let mut lens = Vec::with_capacity(values.len());
-    let mut max_len: Option<usize> = None;
-
-    for value in values {
-        let start = buf.len();
-
-        match value {
-            Some(Value::Array(Array::String(vs))) => {
-                if vs.is_empty() {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidInput,
-                        "samples field string array cannot be empty",
-                    ));
-                }
-
-                for (i, result) in vs.iter().enumerate() {
-                    if i > 0 {
-                        buf.push(DELIMITER);
-                    }
-
-                    match result? {
-                        Some(t) => {
-                            if t.is_empty() || t == "." || t.contains([DELIMITER, '\0']) {
-                                return Err(io::Error::new(
-                                    io::ErrorKind::InvalidInput,
-                                    format!("invalid samples field string array value: {t:?}"),
-                                ));
-                            }
-
-                            buf.push_str(&t);
-                        }
-                        None => buf.push(MISSING),
-                    }
-                }
-            }
-            Some(v) => {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    format!("type mismatch: expected Array(Array::String), got {v:?}"),
-                ));
-            }
-            None => buf.push(MISSING),
-        }
-
-        let len = buf.len() - start;
-        lens.push(len);
-
-        max_len = Some(max_len.unwrap_or_default().max(len));
-    }
-
-    let max_len = max_len.ok_or_else(|| {
-        io::Error::new(io::ErrorKind::InvalidInput, "missing string array values")
-    })?;
-
-    write_padded_string_values(writer, buf.as_bytes(), &lens, max_len)
-}
-
 fn write_padded_string_values<W>(
     writer: &mut W,
     src: &[u8],
@@ -726,52 +771,6 @@ where
     }
 
     Ok(())
-}
-
-pub(super) fn write_genotype_values<W>(
-    writer: &mut W,
-    values: &[Option<Value<'_>>],
-) -> io::Result<()>
-where
-    W: Write,
-{
-    const MISSING_ALLELE: i32 = 0;
-
-    let mut raw_values = Vec::with_capacity(values.len());
-    let mut lens = Vec::with_capacity(values.len());
-
-    let mut max_len = 0;
-    let mut max = 0;
-
-    for value in values {
-        let start = raw_values.len();
-
-        match value {
-            Some(Value::String(s)) => encode_genotype_str(s, &mut raw_values)?,
-            Some(Value::Genotype(genotype)) => encode_genotype(*genotype, &mut raw_values)?,
-            None => raw_values.push(MISSING_ALLELE),
-            _ => return Err(io::Error::from(io::ErrorKind::InvalidInput)),
-        }
-
-        let sample_values = &raw_values[start..];
-
-        let len = sample_values.len();
-        lens.push(len);
-
-        max_len = max_len.max(len);
-
-        if let Some(mx) = sample_values.iter().max() {
-            max = max.max(*mx);
-        }
-    }
-
-    if max <= i32::from(Int8::MAX_VALUE) {
-        write_int8_genotype_values(writer, &raw_values, &lens, max_len)
-    } else if max <= i32::from(Int16::MAX_VALUE) {
-        write_int16_genotype_values(writer, &raw_values, &lens, max_len)
-    } else {
-        write_int32_genotype_values(writer, &raw_values, &lens, max_len)
-    }
 }
 
 fn encode_genotype_str(src: &str, dst: &mut Vec<i32>) -> io::Result<()> {
@@ -924,6 +923,36 @@ mod tests {
     };
 
     use super::*;
+
+    fn write_values<W>(
+        writer: &mut W,
+        format: &Map<Format>,
+        values: &[Option<Value<'_>>],
+    ) -> io::Result<()>
+    where
+        W: Write,
+    {
+        let mut column = Column::new("", format);
+
+        for value in values {
+            column.push(value.as_ref())?;
+        }
+
+        column.write(writer)
+    }
+
+    fn write_genotype_values<W>(writer: &mut W, values: &[Option<Value<'_>>]) -> io::Result<()>
+    where
+        W: Write,
+    {
+        let mut column = Column::new(key::GENOTYPE, &Map::from(key::GENOTYPE));
+
+        for value in values {
+            column.push(value.as_ref())?
+        }
+
+        column.write(writer)
+    }
 
     #[test]
     fn test_write_values_with_integer_values() -> Result<(), Box<dyn std::error::Error>> {
