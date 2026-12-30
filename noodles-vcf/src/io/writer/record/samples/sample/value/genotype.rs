@@ -16,8 +16,31 @@ pub(super) fn write_genotype<W>(
 where
     W: Write,
 {
-    let alleles: Vec<_> = genotype.iter().collect::<io::Result<_>>()?;
-    write_alleles(writer, header.file_format(), &alleles)
+    const BUF_LEN: usize = 8;
+
+    let mut buf = [(None, Phasing::Unphased); BUF_LEN];
+    let mut i = 0;
+    let mut iter = genotype.iter();
+
+    for result in &mut iter {
+        let allele = result?;
+
+        if i < BUF_LEN {
+            buf[i] = allele;
+            i += 1;
+        } else {
+            let mut alleles = buf.to_vec();
+            alleles.push(allele);
+
+            for result in iter {
+                alleles.push(result?);
+            }
+
+            return write_alleles(writer, header.file_format(), &alleles);
+        }
+    }
+
+    write_alleles(writer, header.file_format(), &buf[..i])
 }
 
 fn write_alleles<W>(
