@@ -1,10 +1,12 @@
 use std::io::{self, Write};
 
+use crate::io::writer::num;
+
 pub(super) fn write_float<W>(writer: &mut W, n: f32) -> io::Result<()>
 where
     W: Write,
 {
-    write!(writer, "{n}")
+    num::write_f32(writer, n)
 }
 
 #[cfg(test)]

@@ -5,6 +5,8 @@ use std::{
 
 use noodles_core::Position;
 
+use crate::io::writer::num;
+
 /// An error returned when a position fails to write.
 #[derive(Debug)]
 pub enum WriteError {
@@ -47,7 +49,7 @@ where
     // § 1.6.1.2 "POS" (2026-02-25): "Integer, Required" and § 1.3 "Data types" (2026-02-25):
     // "Integer (32-bit, signed)..."
     if let Ok(m) = i32::try_from(n) {
-        write!(writer, "{m}").map_err(WriteError::Io)
+        num::write_i32(writer, m).map_err(WriteError::Io)
     } else {
         Err(WriteError::InvalidPosition(position))
     }

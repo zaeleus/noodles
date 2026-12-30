@@ -1,18 +1,17 @@
 use std::io::{self, Write};
 
 use super::MISSING;
+use crate::io::writer::num;
 
 pub(super) fn write_quality_score<W>(writer: &mut W, quality_score: Option<f32>) -> io::Result<()>
 where
     W: Write,
 {
     if let Some(n) = quality_score {
-        write!(writer, "{n}")?;
+        num::write_f32(writer, n)
     } else {
-        writer.write_all(MISSING)?;
+        writer.write_all(MISSING)
     }
-
-    Ok(())
 }
 
 #[cfg(test)]

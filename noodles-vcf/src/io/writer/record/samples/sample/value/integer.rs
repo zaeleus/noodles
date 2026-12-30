@@ -3,6 +3,8 @@ use std::{
     io::{self, Write},
 };
 
+use crate::io::writer::num;
+
 /// An error returned when a sample integer value fails to write.
 #[derive(Debug)]
 pub enum WriteError {
@@ -35,7 +37,7 @@ where
     W: Write,
 {
     if is_valid(n) {
-        write!(writer, "{n}").map_err(WriteError::Io)
+        num::write_i32(writer, n).map_err(WriteError::Io)
     } else {
         Err(WriteError::Invalid(n))
     }

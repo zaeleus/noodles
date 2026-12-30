@@ -22,6 +22,7 @@ async = [
 
 [dependencies]
 indexmap.workspace = true
+lexical-core.workspace = true
 memchr.workspace = true
 noodles-bgzf = { path = "../noodles-bgzf", version = "0.55.0" }
 noodles-core = { path = "../noodles-core", version = "0.21.0" }
