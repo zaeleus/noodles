@@ -6,7 +6,7 @@ use noodles_core::Position;
 
 pub(crate) use self::bounds::Bounds;
 
-const DEFAULT_BUF: &str = ".1.N....";
+const DEFAULT_BUF: &str = ".\t1\t.\tN\t.\t.\t.\t.";
 const MISSING: &str = ".";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -86,7 +86,9 @@ impl Fields {
     }
 
     pub(super) fn samples_values(&self) -> &str {
-        &self.buf[self.bounds.samples_values_range()]
+        self.buf
+            .get(self.bounds.samples_values_range())
+            .unwrap_or_default()
     }
 }
 
@@ -106,9 +108,9 @@ mod tests {
     #[test]
     fn test_reset() {
         let mut fields = Fields {
-            buf: String::from(".1.N....GT0|0"),
+            buf: String::from(".\t1\t.\tN\t.\t.\t.\t.\tGT\t0|0"),
             bounds: Bounds {
-                samples_keys_end: 10,
+                samples_keys_end: 18,
                 ..Default::default()
             },
         };
@@ -125,9 +127,9 @@ mod tests {
         assert!(fields.samples_values().is_empty());
 
         let fields = Fields {
-            buf: String::from(".1.N....GT0|0"),
+            buf: String::from(".\t1\t.\tN\t.\t.\t.\t.\tGT\t0|0"),
             bounds: Bounds {
-                samples_keys_end: 10,
+                samples_keys_end: 18,
                 ..Default::default()
             },
         };
@@ -135,9 +137,9 @@ mod tests {
         assert_eq!(fields.samples_values(), "0|0");
 
         let fields = Fields {
-            buf: String::from(".1.N......"),
+            buf: String::from(".\t1\t.\tN\t.\t.\t.\t.\t.\t."),
             bounds: Bounds {
-                samples_keys_end: 9,
+                samples_keys_end: 17,
                 ..Default::default()
             },
         };

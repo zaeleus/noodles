@@ -69,6 +69,7 @@ where
     for end in ends {
         len += read_required_field(reader, dst)?;
         *end = dst.len();
+        dst.push(SEPARATOR);
     }
 
     let (n, terminator) = read_last_required_field(reader, dst)?;
@@ -76,8 +77,10 @@ where
     bounds.info_end = dst.len();
 
     bounds.samples_keys_end = if matches!(terminator, Terminator::Separator) {
+        dst.push(SEPARATOR);
         len += read_required_field(reader, dst)?;
         let end = dst.len();
+        dst.push(SEPARATOR);
         len += read_sample_fields(reader, dst)?;
         end
     } else {
@@ -291,11 +294,11 @@ mod tests {
         assert_eq!(record, Record::default());
 
         read_record(&mut &b".\t1\t.\tN\t.\t.\t.\t.\tGT\t.\n"[..], &mut record)?;
-        assert_eq!(record.fields().buf, ".1.N....GT.");
+        assert_eq!(record.fields().buf, ".\t1\t.\tN\t.\t.\t.\t.\tGT\t.");
         assert_eq!(
             record.fields().bounds,
             Bounds {
-                samples_keys_end: 10,
+                samples_keys_end: 18,
                 ..Default::default()
             }
         );

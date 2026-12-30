@@ -19,39 +19,40 @@ impl Bounds {
     }
 
     pub fn variant_start_range(&self) -> Range<usize> {
-        self.reference_sequence_name_end..self.variant_start_end
+        (self.reference_sequence_name_end + 1)..self.variant_start_end
     }
 
     pub fn ids_range(&self) -> Range<usize> {
-        self.variant_start_end..self.ids_end
+        (self.variant_start_end + 1)..self.ids_end
     }
 
     pub fn reference_bases_range(&self) -> Range<usize> {
-        self.ids_end..self.reference_bases_end
+        (self.ids_end + 1)..self.reference_bases_end
     }
 
     pub fn alternate_bases_range(&self) -> Range<usize> {
-        self.reference_bases_end..self.alternate_bases_end
+        (self.reference_bases_end + 1)..self.alternate_bases_end
     }
 
     pub fn quality_score_range(&self) -> Range<usize> {
-        self.alternate_bases_end..self.quality_score_end
+        (self.alternate_bases_end + 1)..self.quality_score_end
     }
 
     pub fn filters_range(&self) -> Range<usize> {
-        self.quality_score_end..self.filters_end
+        (self.quality_score_end + 1)..self.filters_end
     }
 
     pub fn info_range(&self) -> Range<usize> {
-        self.filters_end..self.info_end
+        (self.filters_end + 1)..self.info_end
     }
 
     pub fn samples_keys_range(&self) -> Range<usize> {
-        self.info_end..self.samples_keys_end
+        let start = (self.info_end + 1).min(self.samples_keys_end);
+        start..self.samples_keys_end
     }
 
     pub fn samples_values_range(&self) -> RangeFrom<usize> {
-        self.samples_keys_end..
+        (self.samples_keys_end + 1)..
     }
 }
 
@@ -59,14 +60,14 @@ impl Default for Bounds {
     fn default() -> Self {
         Self {
             reference_sequence_name_end: 1,
-            variant_start_end: 2,
-            ids_end: 3,
-            reference_bases_end: 4,
-            alternate_bases_end: 5,
-            quality_score_end: 6,
-            filters_end: 7,
-            info_end: 8,
-            samples_keys_end: 8,
+            variant_start_end: 3,
+            ids_end: 5,
+            reference_bases_end: 7,
+            alternate_bases_end: 9,
+            quality_score_end: 11,
+            filters_end: 13,
+            info_end: 15,
+            samples_keys_end: 15,
         }
     }
 }
@@ -79,14 +80,14 @@ mod tests {
     fn test_ranges() {
         let bounds = Bounds::default();
         assert_eq!(bounds.reference_sequence_name_range(), 0..1);
-        assert_eq!(bounds.variant_start_range(), 1..2);
-        assert_eq!(bounds.ids_range(), 2..3);
-        assert_eq!(bounds.reference_bases_range(), 3..4);
-        assert_eq!(bounds.alternate_bases_range(), 4..5);
-        assert_eq!(bounds.quality_score_range(), 5..6);
-        assert_eq!(bounds.filters_range(), 6..7);
-        assert_eq!(bounds.info_range(), 7..8);
-        assert_eq!(bounds.samples_keys_range(), 8..8);
-        assert_eq!(bounds.samples_values_range(), 8..);
+        assert_eq!(bounds.variant_start_range(), 2..3);
+        assert_eq!(bounds.ids_range(), 4..5);
+        assert_eq!(bounds.reference_bases_range(), 6..7);
+        assert_eq!(bounds.alternate_bases_range(), 8..9);
+        assert_eq!(bounds.quality_score_range(), 10..11);
+        assert_eq!(bounds.filters_range(), 12..13);
+        assert_eq!(bounds.info_range(), 14..15);
+        assert_eq!(bounds.samples_keys_range(), 15..15);
+        assert_eq!(bounds.samples_values_range(), 16..);
     }
 }
