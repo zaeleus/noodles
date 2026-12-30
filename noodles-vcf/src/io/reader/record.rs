@@ -3,7 +3,7 @@ use std::{
     mem,
 };
 
-use memchr::{memchr, memchr_iter, memchr2};
+use memchr::{memchr, memchr2, memmem};
 
 use crate::{
     Record,
@@ -185,7 +185,7 @@ where
         return Err(io::Error::new(kind, "missing field"));
     }
 
-    if memchr_iter(SEPARATOR, fields).any(|i| fields[i + 1] == SEPARATOR) {
+    if memmem::find(fields, &[SEPARATOR, SEPARATOR]).is_some() {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "missing field"));
     }
 
