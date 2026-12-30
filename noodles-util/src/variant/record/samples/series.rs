@@ -1,7 +1,10 @@
 use std::io;
 
 use noodles_bcf as bcf;
-use noodles_vcf::{self as vcf, variant::record::samples::series::Value};
+use noodles_vcf::{
+    self as vcf,
+    variant::record::samples::{Definition, series::Value},
+};
 
 use super::Iter;
 
@@ -49,6 +52,18 @@ impl vcf::variant::record::samples::Series for Series<'_> {
         match &self.0 {
             Inner::Vcf(series) => Iter::Vcf(series.iter(header)),
             Inner::Bcf(series) => Iter::Bcf(series.iter(header)),
+        }
+    }
+
+    fn get_with_definition<'a, 'h: 'a>(
+        &'a self,
+        header: &'h vcf::Header,
+        definition: Definition,
+        i: usize,
+    ) -> Option<Option<io::Result<Value<'a>>>> {
+        match &self.0 {
+            Inner::Vcf(series) => series.get_with_definition(header, definition, i),
+            Inner::Bcf(series) => series.get_with_definition(header, definition, i),
         }
     }
 }

@@ -7,6 +7,7 @@ use noodles_vcf::{
     self as vcf,
     header::record::value::map::format::{self, Number},
     variant::record::samples::{
+        Definition,
         keys::key,
         series::{
             Value,
@@ -53,15 +54,35 @@ impl<'r> Series<'r> {
             Err(e) => return Some(Some(Err(e))),
         };
 
-        if name == key::GENOTYPE {
-            return get_genotype_value(self.src, self.ty, header, i);
+        let definition = if name == key::GENOTYPE {
+            Definition::Genotype
+        } else {
+            let (number, ty) = header
+                .formats()
+                .get(name)
+                .map(|format| (format.number(), format.ty()))
+                .expect("missing type definition");
+
+            Definition::Value(number, ty)
+        };
+
+        self.get_with_definition(header, definition, i)
+    }
+
+    fn get_with_definition(
+        &self,
+        header: &vcf::Header,
+        definition: Definition,
+        i: usize,
+    ) -> Option<Option<io::Result<Value<'r>>>> {
+        if i >= self.len() {
+            return None;
         }
 
-        let (number, ty) = header
-            .formats()
-            .get(name)
-            .map(|format| (format.number(), format.ty()))
-            .expect("missing type definition");
+        let (number, ty) = match definition {
+            Definition::Genotype => return get_genotype_value(self.src, self.ty, header, i),
+            Definition::Value(number, ty) => (number, ty),
+        };
 
         match (number, ty, self.ty) {
             (Number::Count(0), _, _) => todo!("invalid number for type"),
@@ -133,6 +154,15 @@ impl vcf::variant::record::samples::Series for Series<'_> {
                 .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidData))?
                 .transpose()
         })
+    }
+
+    fn get_with_definition<'a, 'h: 'a>(
+        &'a self,
+        header: &'h vcf::Header,
+        definition: Definition,
+        i: usize,
+    ) -> Option<Option<io::Result<Value<'a>>>> {
+        self.get_with_definition(header, definition, i)
     }
 }
 
