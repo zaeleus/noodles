@@ -28,14 +28,14 @@ use self::{key::write_key, values::Column};
 use crate::record::codec::encoder::string_map::write_string_map_index;
 
 #[derive(Default)]
-struct Encoder {
+pub(crate) struct Encoder {
     definitions: Vec<(Number, Type)>,
     columns: Vec<(usize, usize, Column)>,
     bufs: Vec<Option<Column>>,
 }
 
 impl Encoder {
-    fn write_samples<W, S>(
+    pub(crate) fn write_samples<W, S>(
         &mut self,
         writer: &mut W,
         header: &vcf::Header,
@@ -202,25 +202,25 @@ impl Encoder {
     }
 }
 
-pub fn write_samples<W, S>(
-    writer: &mut W,
-    header: &vcf::Header,
-    string_maps: &StringMaps,
-    samples: S,
-) -> io::Result<()>
-where
-    W: Write,
-    S: Samples,
-{
-    let mut encoder = Encoder::default();
-    encoder.write_samples(writer, header, string_maps, samples)
-}
-
 #[cfg(test)]
 mod tests {
     use noodles_vcf::header::StringMaps;
 
     use super::*;
+
+    fn write_samples<W, S>(
+        writer: &mut W,
+        header: &vcf::Header,
+        string_maps: &StringMaps,
+        samples: S,
+    ) -> io::Result<()>
+    where
+        W: Write,
+        S: Samples,
+    {
+        let mut encoder = Encoder::default();
+        encoder.write_samples(writer, header, string_maps, samples)
+    }
 
     #[test]
     fn test_write_samples() -> Result<(), Box<dyn std::error::Error>> {
