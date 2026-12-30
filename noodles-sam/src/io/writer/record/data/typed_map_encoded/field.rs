@@ -1,7 +1,7 @@
 use std::io::{self, Write};
 
 use bstr::ByteSlice;
-use lexical_core::ToLexical;
+use lexical_core::{FormattedSize, ToLexical};
 
 use crate::{alignment::record::data::field::Tag, io::writer::num};
 
@@ -24,6 +24,8 @@ const ARRAY_TYPE_VALUE: u8 = b'B';
 const INTEGER_TYPE_VALUE: u8 = INT32_TYPE_VALUE;
 
 const NUL: u8 = 0x00;
+
+const ARRAY_BUF_SIZE: usize = 256;
 
 pub(super) fn write_field<W>(writer: &mut W, src: &mut &[u8]) -> io::Result<()>
 where
@@ -434,14 +436,12 @@ where
     I: IntoIterator<Item = N>,
     N: ToLexical,
 {
-    const BUF_SIZE: usize = 256;
-
     let max_len = size_of_val(&ARRAY_ITEM_SEPARATOR) + N::FORMATTED_SIZE_DECIMAL;
-    let mut buf = [0; BUF_SIZE];
+    let mut buf = [0; ARRAY_BUF_SIZE];
     let mut pos = 0;
 
     for n in values {
-        if pos + max_len > BUF_SIZE {
+        if pos + max_len > ARRAY_BUF_SIZE {
             writer.write_all(&buf[..pos])?;
             pos = 0;
         }
@@ -468,7 +468,13 @@ fn write_f32_array_field<W>(
 where
     W: Write,
 {
+    const MAX_LEN: usize = size_of_val(&ARRAY_ITEM_SEPARATOR) + f32::FORMATTED_SIZE_DECIMAL;
+
     write_array_field_prefix(writer, tag, FLOAT_TYPE_VALUE)?;
+
+    if count == 0 {
+        return Ok(());
+    }
 
     let size = size_of::<f32>();
     let len = size.checked_mul(count).ok_or_else(unexpected_eof)?;
@@ -478,16 +484,29 @@ where
         unreachable!();
     };
 
-    for chunk in chunks {
-        writer.write_all(&[ARRAY_ITEM_SEPARATOR])?;
+    let mut dst = [0; ARRAY_BUF_SIZE];
+    let mut pos = 0;
 
+    for chunk in chunks {
         let n = f32::from_le_bytes(*chunk);
 
         if !n.is_finite() {
             return Err(io::Error::from(io::ErrorKind::InvalidInput));
         }
 
-        num::write_f32(writer, n)?;
+        if pos + MAX_LEN > ARRAY_BUF_SIZE {
+            writer.write_all(&dst[..pos])?;
+            pos = 0;
+        }
+
+        dst[pos] = ARRAY_ITEM_SEPARATOR;
+        pos += 1;
+
+        pos += num::encode_f32(&mut dst[pos..], n);
+    }
+
+    if pos > 0 {
+        writer.write_all(&dst[..pos])?;
     }
 
     Ok(())

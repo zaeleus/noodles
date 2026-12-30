@@ -65,19 +65,23 @@ where
     writer.write_all(buf)
 }
 
-pub fn write_f32<W>(writer: &mut W, n: f32) -> io::Result<()>
-where
-    W: Write,
-{
+pub fn encode_f32(dst: &mut [u8], n: f32) -> usize {
     const FORMAT: u128 = lexical_core::format::STANDARD;
 
     const OPTIONS: lexical_core::WriteFloatOptions = lexical_core::WriteFloatOptionsBuilder::new()
         .trim_floats(true)
         .build_strict();
 
+    lexical_core::write_with_options::<_, FORMAT>(n, dst, &OPTIONS).len()
+}
+
+pub fn write_f32<W>(writer: &mut W, n: f32) -> io::Result<()>
+where
+    W: Write,
+{
     let mut dst = [0; f32::FORMATTED_SIZE_DECIMAL];
-    let buf = lexical_core::write_with_options::<_, FORMAT>(n, &mut dst, &OPTIONS);
-    writer.write_all(buf)
+    let len = encode_f32(&mut dst, n);
+    writer.write_all(&dst[..len])
 }
 
 #[cfg(test)]
