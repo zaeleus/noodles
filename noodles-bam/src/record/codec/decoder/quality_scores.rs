@@ -48,17 +48,8 @@ pub fn read_quality_scores(
 
 pub(crate) fn is_missing_quality_scores(src: &[u8]) -> bool {
     const MISSING: u8 = 0xff;
-    const MISSING_CHUNK: [u8; 16] = [MISSING; 16];
-
-    if let Some(b) = src.first()
-        && *b != MISSING
-    {
-        return false;
-    }
-
-    let (chunks, remainder) = src.as_chunks();
-
-    chunks.iter().all(|&chunk| chunk == MISSING_CHUNK) && remainder.iter().all(|&b| b == MISSING)
+    // Like HTSlib and htsjdk, only the first score is checked.
+    src.first() == Some(&MISSING)
 }
 
 #[cfg(test)]
@@ -94,5 +85,15 @@ mod tests {
         assert!(quality_scores.is_empty());
 
         Ok(())
+    }
+
+    #[test]
+    fn test_is_missing_quality_scores() {
+        assert!(is_missing_quality_scores(&[0xff; 4]));
+        assert!(is_missing_quality_scores(&[0xff, 0x1e, 0x1e, 0x1e]));
+
+        assert!(!is_missing_quality_scores(&[]));
+        assert!(!is_missing_quality_scores(&[0x1e, 0xff, 0xff, 0xff]));
+        assert!(!is_missing_quality_scores(&[0x1e; 4]));
     }
 }
