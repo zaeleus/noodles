@@ -1,10 +1,14 @@
 pub mod field;
 
 pub(crate) use self::field::read_field;
+use self::field::read_field_into;
 
 use std::{error, fmt};
 
-use noodles_sam::alignment::{record::data::field::Tag, record_buf::Data};
+use noodles_sam::alignment::{
+    record::data::field::Tag,
+    record_buf::{Data, data::field::Value},
+};
 
 /// An error when raw BAM record data fail to parse.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -42,14 +46,37 @@ impl fmt::Display for DecodeError {
 }
 
 pub(crate) fn read_data(src: &mut &[u8], data: &mut Data) -> Result<(), DecodeError> {
-    data.clear();
+    let fields = data.as_mut_vec();
+    let mut len = 0;
 
+    let result = read_fields(src, fields, &mut len);
+    fields.truncate(len);
+
+    result
+}
+
+// This overwrites existing fields to reuse their allocations.
+fn read_fields(
+    src: &mut &[u8],
+    fields: &mut Vec<(Tag, Value)>,
+    len: &mut usize,
+) -> Result<(), DecodeError> {
     while !src.is_empty() {
-        let (tag, value) = read_field(src).map_err(DecodeError::InvalidField)?;
-
-        if let Some((t, _)) = data.insert(tag, value) {
-            return Err(DecodeError::DuplicateTag(t));
+        if let Some(field) = fields.get_mut(*len) {
+            read_field_into(src, field).map_err(DecodeError::InvalidField)?;
+        } else {
+            fields.push(read_field(src).map_err(DecodeError::InvalidField)?);
         }
+
+        let (prev_fields, [(tag, _), ..]) = fields.split_at(*len) else {
+            unreachable!();
+        };
+
+        if prev_fields.iter().any(|(t, _)| t == tag) {
+            return Err(DecodeError::DuplicateTag(*tag));
+        }
+
+        *len += 1;
     }
 
     Ok(())
@@ -109,6 +136,38 @@ mod tests {
             read_data(&mut src, &mut buf),
             Err(DecodeError::DuplicateTag(Tag::ALIGNMENT_HIT_COUNT))
         );
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_read_data_with_existing_fields() -> Result<(), DecodeError> {
+        let mut data: Data = [
+            (Tag::READ_GROUP, Value::from("rg0")),
+            (Tag::ALIGNMENT_HIT_COUNT, Value::from(1)),
+            (Tag::COMMENT, Value::from("noodles")),
+        ]
+        .into_iter()
+        .collect();
+
+        let mut src = &b"COZnd\x00RGZrg1\x00"[..];
+        read_data(&mut src, &mut data)?;
+        let expected = [
+            (Tag::COMMENT, Value::from("nd")),
+            (Tag::READ_GROUP, Value::from("rg1")),
+        ]
+        .into_iter()
+        .collect();
+        assert_eq!(data, expected);
+
+        let mut src = &b"NHC\x01NHC\x02"[..];
+        assert_eq!(
+            read_data(&mut src, &mut data),
+            Err(DecodeError::DuplicateTag(Tag::ALIGNMENT_HIT_COUNT))
+        );
+
+        read_data(&mut &[][..], &mut data)?;
+        assert!(data.is_empty());
 
         Ok(())
     }

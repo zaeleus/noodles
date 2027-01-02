@@ -54,6 +54,19 @@ pub fn read_value(src: &mut &[u8], ty: Type) -> Result<Value, DecodeError> {
     }
 }
 
+pub fn read_value_into(src: &mut &[u8], ty: Type, dst: &mut Value) -> Result<(), DecodeError> {
+    if let (Type::String, Value::String(s)) = (ty, &mut *dst) {
+        let i = memchr(0x00, src).ok_or(DecodeError::StringNotNulTerminated)?;
+        s.clear();
+        s.extend_from_slice(&src[..i]);
+        *src = &src[i + 1..];
+    } else {
+        *dst = read_value(src, ty)?;
+    }
+
+    Ok(())
+}
+
 fn read_u8(src: &mut &[u8]) -> Result<u8, DecodeError> {
     let (n, rest) = src.split_first().ok_or(DecodeError::UnexpectedEof)?;
     *src = rest;

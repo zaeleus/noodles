@@ -60,6 +60,15 @@ pub(crate) fn read_field(src: &mut &[u8]) -> Result<(Tag, Value), DecodeError> {
     Ok((tag, value))
 }
 
+pub(crate) fn read_field_into(
+    src: &mut &[u8],
+    (tag, value): &mut (Tag, Value),
+) -> Result<(), DecodeError> {
+    *tag = read_tag(src).map_err(DecodeError::InvalidTag)?;
+    let ty = read_type(src).map_err(|e| DecodeError::InvalidType(*tag, e))?;
+    value::read_value_into(src, ty, value).map_err(|e| DecodeError::InvalidValue(*tag, e))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
